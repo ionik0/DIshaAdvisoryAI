@@ -70,12 +70,56 @@ Disha has no consultant time for the build, so knowledge-base building, evaluati
 ## Repo layout
 
 ```
-frontend/   Next.js app
-backend/    FastAPI API, orchestrator, agents, Celery workers, Alembic migrations
+frontend/   Next.js app (vertical slices under src/features/)
+backend/    FastAPI API, orchestrator, agents, Celery workers, Alembic migrations (slices under app/features/)
 kb/         RAG knowledge base service (ingestion, retrieval, KB answers); called by backend over HTTP
 infra/      compose files per role (app, stage, backup), Caddyfile, terraform, backup jobs
 docs/       design docs (this file links them)
 ```
+
+## Code structure: vertical slices everywhere
+
+All code is organised **by feature (vertical slice), not by layer**. A feature owns everything it needs
+(models, logic, routes, DB access, tests, UI) in one folder, so it can be changed, tested or removed alone.
+`kb/` already follows this; `backend/` and `frontend/` must follow it too.
+
+**Backend (`backend/`)**, same pattern as `kb/`:
+```
+backend/
+  app/
+    core/        config (pydantic-settings), ports.py (interfaces), container.py (wiring),
+                 logging, db.py (logical DB name -> pool; nothing else knows hosts)
+    adapters/    one folder per kind: oracle/, groq/, redis/, tavily/, kb_client/, ... plus fake/ for tests
+    features/
+      <feature>/ models.py   Pydantic models for this feature
+                 service.py  the ONLY entry point other features may call
+                 repository.py  DB access for this feature (via core/db.py logical names)
+                 routes.py   HTTP endpoints, if any
+                 tasks.py    Celery tasks, if any
+  migrations/    Alembic: alpha/ and stage/ (stage runs on stage1-stage4)
+  tests/features/<feature>/  mirrors app/features
+```
+Expected features (names may change): `auth`, `businesses`, `stages`, `sessions`, `boardroom` (orchestrator),
+`agents`, `verdicts`, `memory`, `quotas`, `voice`, `uploads`, `consultant`, `privacy` (DPDP deletion).
+
+**Frontend (`frontend/`)**:
+```
+frontend/src/
+  app/              Next.js routes only: thin pages that compose feature components
+  features/<feature>/  components/, hooks/, api.ts (calls to backend), types.ts, index.ts (public exports)
+  shared/           ui/ (design-system primitives), lib/ (generic helpers), only if used by 2+ features
+```
+
+**Slice rules:**
+1. A feature calls another feature only through its `service.py` (backend) or `index.ts` (frontend).
+   Never import another feature's internal files, repository or components directly.
+2. External services are reached only through ports in `core/ports.py` and adapters picked by config.
+   Feature code never imports `oracledb`, `httpx`, `groq`, `redis`, etc. directly.
+3. Every adapter has a fake; feature tests use fakes and never touch a real DB (see Rule 0).
+4. Code moves into `core/` or `shared/` only when two or more features need it. No speculative shared code.
+5. Removing a feature should mean deleting its folder plus one line where its router/page is mounted.
+6. The stage→agents config is owned by the backend `stages` feature and served to the frontend by API,
+   so there is one source of truth.
 
 ## RULE 0: Never delete or damage data without the user's explicit confirmation
 

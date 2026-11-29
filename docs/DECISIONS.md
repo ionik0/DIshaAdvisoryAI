@@ -9,18 +9,23 @@ Ask the user before acting on any of these.
 1. **Prototype repo** (`protoype2`): reuse parts of it in `frontend/`, or start fresh?
 2. **Auth:** the prototype uses Clerk; the system design says FastAPI JWT + Google sign-in (Authlib).
 3. **Visual style:** the prototype brief says black background; the current screens are light.
-4. **Backend code structure:** should `backend/` follow the same vertical-slice + ports/adapters layout as `kb/`?
-   (Suggested: yes.)
-5. **Verdict size limit:** the system design says 6 KB; another note says "6008 Kb". Confirm with Disha.
-6. **"LD"** in the old backup list: assumed to mean the Alpha DB copy. Confirm.
-7. **Maintenance DB** structure is not decided.
-8. **Pay As You Go:** the system design suggests it later; the RAG repo rule says never. Current rule: not
+4. **Verdict size limit:** the system design says 6 KB; another note says "6008 Kb". Confirm with Disha.
+5. **"LD"** in the old backup list: assumed to mean the Alpha DB copy. Confirm.
+6. **Maintenance DB** structure is not decided.
+7. **Pay As You Go:** the system design suggests it later; the RAG repo rule says never. Current rule: not
    until Disha approves a paid step.
-9. **Groq tokens-per-minute** per model vs 4–7+ calls of up to 8K tokens per session. Verify before building
+8. **Groq tokens-per-minute** per model vs 4–7+ calls of up to 8K tokens per session. Verify before building
    the orchestrator.
-10. **Model memory on VM-A:** bge-m3 and bge-reranker-v2-m3 at query time, next to Oracle DB Free, Redis and
-    FastAPI on a 2 OCPU / 12 GB ARM VM. Measure latency and RAM before committing.
-11. Who writes the real KB content, and in which languages.
+9. **Model memory on VM-B:** the KB service loads bge-m3 and bge-reranker-v2-m3 next to Oracle DB Free (4 PDBs)
+   and Celery workers on a 2 OCPU / 12 GB ARM VM. Measure latency and RAM before committing.
+10. Who writes the real KB content, and in which languages.
+
+## 2026-11-29: Vertical slices in every part of the repo
+- **Decision:** `backend/` and `frontend/` are organised by feature, like `kb/`: one folder per feature,
+  features talk only through `service.py` / `index.ts`, external services behind ports and adapters with fakes.
+  Layout and rules are in CLAUDE.md, "Code structure".
+- **Why:** Scales over the long term and stays flexible: features can be added, changed or removed alone, and
+  infra (accounts, DBs, models) can be swapped by config.
 
 ## 2026-11-29: RAG pipeline moved into this repo as `kb/`; KB DB on Account C
 - **Decision:** `farhangit12/RAG-KB-system` branch `rag-pipeline` imported under `kb/` with full history
