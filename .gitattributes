@@ -1,0 +1,6 @@
+# Store text files with LF in the repo so Windows and Linux/macOS checkouts don't fight over line endings.
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.pdf binary
