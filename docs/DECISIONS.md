@@ -6,13 +6,11 @@ Short log of deliberate choices. Newest first. Format: date, decision, why, cons
 
 Ask the user before acting on any of these.
 
-1. **Existing repos:** do the RAG pipeline (`RAG-KB-system`, branch `rag-pipeline`) and the prototype
-   (`protoype2`) move into this repo, or stay separate? The RAG repo has its own rules (vertical slices under
-   `app/features/<name>/`, ports and adapters, offline tests with fakes).
+1. **Prototype repo** (`protoype2`): reuse parts of it in `frontend/`, or start fresh?
 2. **Auth:** the prototype uses Clerk; the system design says FastAPI JWT + Google sign-in (Authlib).
 3. **Visual style:** the prototype brief says black background; the current screens are light.
-4. **KB location:** the RAG notes put the KB on Account 1's (A's) Autonomous DB with JSONL backups to Object
-   Storage; ARCHITECTURE.md puts it on C. Current decision: C.
+4. **Backend code structure:** should `backend/` follow the same vertical-slice + ports/adapters layout as `kb/`?
+   (Suggested: yes.)
 5. **Verdict size limit:** the system design says 6 KB; another note says "6008 Kb". Confirm with Disha.
 6. **"LD"** in the old backup list: assumed to mean the Alpha DB copy. Confirm.
 7. **Maintenance DB** structure is not decided.
@@ -23,6 +21,14 @@ Ask the user before acting on any of these.
 10. **Model memory on VM-A:** bge-m3 and bge-reranker-v2-m3 at query time, next to Oracle DB Free, Redis and
     FastAPI on a 2 OCPU / 12 GB ARM VM. Measure latency and RAM before committing.
 11. Who writes the real KB content, and in which languages.
+
+## 2026-11-29: RAG pipeline moved into this repo as `kb/`; KB DB on Account C
+- **Decision:** `farhangit12/RAG-KB-system` branch `rag-pipeline` imported under `kb/` with full history
+  (git subtree), with the owner's agreement. KB DB is Account C's Autonomous DB #1. The KB service runs on VM-B
+  and the main backend calls it over HTTP with `X-API-Key`. The `dev0` branch is not imported (paid stack).
+- **Why:** One repo for all code and context. C keeps A from holding two primaries (Alpha and KB).
+- **Consequence:** `kb/` keeps its own `CLAUDE.md` and `docs/decisions.md` (its decision 016 records this).
+  Its JSONL backups go to B2 and C's block volume.
 
 ## 2026-11-29: Oracle for all databases, vectors in Oracle AI Vector Search
 - **Decision:** No Postgres and no separate vector DB. Vectors are `VECTOR(1024, FLOAT32)` columns (bge-m3).

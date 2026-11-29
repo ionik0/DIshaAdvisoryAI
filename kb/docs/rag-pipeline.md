@@ -71,5 +71,5 @@ Replace the example with real founder questions written by Disha.
 
 ## Backups
 
-`python -m app.cli backup` writes `data/backups/kb-<time>.jsonl.gz`. Copy it to Object
-Storage in Account 4. `python -m app.cli restore <file>` loads it back.
+`python -m app.cli backup` writes `data/backups/kb-<time>.jsonl.gz`. Copy it to Backblaze B2
+and to C's block volume (decision 016). `python -m app.cli restore <file>` loads it back.

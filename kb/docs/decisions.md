@@ -45,10 +45,10 @@ rows with the header repeated). `TOKENIZER=estimate` errs high and needs no down
 
 ## 009. KB lives in the Autonomous database, not in VM-A's Oracle Database Free
 Oracle Database Free caps user data at 12 GB and allows one installation per machine.
-VM-A's database already holds Alpha DB (up to 8 GB), so the 6 GB KB goes into Account 1's
+VM-A's database already holds Alpha DB (up to 8 GB), so the 6 GB KB goes into an
 Always Free Autonomous AI Database (20 GB). That database has no backup or restore of its
-own, so `app.cli backup` exports JSONL (text, metadata, vectors) for Account 4's Object
-Storage, and the original files are kept so the KB can always be rebuilt.
+own, so `app.cli backup` exports JSONL (text, metadata, vectors), and the original files are
+kept so the KB can always be rebuilt. (Account placement updated by 016.)
 
 ## 010. Docling instead of PyMuPDF
 PyMuPDF is AGPL: a closed-source web service would have to publish its source or buy a
@@ -78,3 +78,11 @@ invents are removed, and an answer with no valid citation is flagged `low_confid
 The API saves uploads there and indexes them with `visibility: private`. Every API call
 needs `X-API-Key` when `SERVICE_API_KEY` is set: the main Disha backend calls this service,
 founders never call it directly.
+
+## 016. Moved into the Disha monorepo as `kb/`; KB DB on Account C (29 Nov 2026)
+This code moved from `farhangit12/RAG-KB-system` (branch `rag-pipeline`) into the main repo
+under `kb/`, with its history. The team now runs 3 OCI accounts, not 4 (see the root
+`docs/ARCHITECTURE.md`). The KB is Account C's Always Free Autonomous Database #1. JSONL
+backups go to Backblaze B2 and C's block volume (there is no Account 4). The KB service runs
+on VM-B next to the Celery workers; the main backend calls it over HTTP. Root `CLAUDE.md`
+rules, including Rule 0 (no data deletion without explicit confirmation), apply here too.

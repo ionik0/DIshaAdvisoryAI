@@ -1,8 +1,7 @@
 """Backups: export every chunk with its vector to a JSONL file, and restore from one.
 
 The Always Free Autonomous database has no backup or restore of its own, so this export is
-the backup. Copy the file to Object Storage in Account 4 (for example with the free OCI
-CLI: ``oci os object put --bucket-name disha-kb-backup --file <file>``). The original
+the backup. Copy the file to Backblaze B2 and to C's block volume (decision 016). The original
 files are kept too, so the KB can always be rebuilt with ``ingest`` as a last resort.
 """
 

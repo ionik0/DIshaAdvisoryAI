@@ -1,6 +1,6 @@
 """Oracle AI Vector Search store (production KB DB).
 
-Runs on the Always Free Autonomous AI Database in Account 1 (20 GB). Oracle Database Free on
+Runs on the Always Free Autonomous AI Database in Account C (20 GB). Oracle Database Free on
 a VM is NOT used for the KB: it allows 12 GB of user data and one installation per machine,
 and VM-A's database already holds Alpha DB (decision 009).
 

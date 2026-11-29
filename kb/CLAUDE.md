@@ -1,5 +1,10 @@
 # CLAUDE.md: Disha RAG knowledge base
 
+Part of the Disha monorepo. The root `../CLAUDE.md` applies here too, especially **Rule 0:
+never delete or damage data (KB chunks, uploads, backups, manifests) without the user's
+explicit confirmation**. This service is the KB used by the boardroom; the KB DB is Account C's
+Always Free Autonomous Database (decision 016). Run all commands below from inside `kb/`.
+
 RAG assistant that answers founder questions from Disha's own content (`content/`),
 in Disha's warm, direct voice, with citations. Zero budget: no paid service anywhere
 (decision 007). Pipeline: `docs/rag-pipeline.md`.
@@ -60,7 +65,12 @@ the registry in `app/core/container.py`, add a test.
 ## Safety
 - Never commit secrets. Keys come only from env vars / `.env` (gitignored).
 - Ask the user before adding paid services or major new dependencies. Never upgrade an
-  Oracle account to Pay As You Go, and never add billing details to Groq.
+  Oracle account to Pay As You Go, and never add billing details to Groq, unless Disha
+  approves a paid step.
+- `ingest` deletes a changed or removed file's old chunks, `DELETE /businesses/{id}/documents/{name}`
+  deletes a founder's file and vectors, and `restore` writes into the KB table. Never run these
+  against the real KB DB without the user's explicit confirmation (root Rule 0). Tests use the
+  `memory` store only.
 
 ## Build status
 - [x] Slice 0: skeleton

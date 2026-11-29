@@ -29,16 +29,17 @@ later, once clients pay (Vercel Pro, then paid capacity as monthly revenue grows
 
 Disha has no consultant time for the build, so knowledge-base building, evaluation and review are automated.
 
-## Related repos (outside this one)
+## What already exists
 
-- **RAG knowledge base**: https://github.com/farhangit12/RAG-KB-system. Branch `rag-pipeline` is the
-  zero-budget pipeline (bge-m3 embeddings, Oracle AI Vector Search, hybrid search, reranker, citation check;
-  offline-tested, not yet run against a live Oracle DB). Branch `dev0` uses paid Claude + Render and does
-  **not** meet the zero-budget rule.
-- **Prototype website**: https://github.com/farhangit12/protoype2, live at https://dishaprotoype2.vercel.app.
-  Next.js 16, Clerk, Groq from a server route, localStorage. Upload and voice are simulated; no RAG, no memory.
-
-How (and whether) these merge into this repo is an open question; see [docs/DECISIONS.md](docs/DECISIONS.md).
+- **`kb/`: RAG knowledge base service** (in this repo). Moved in with its history from
+  `farhangit12/RAG-KB-system`, branch `rag-pipeline`. Zero-budget: bge-m3 embeddings, Oracle AI Vector Search,
+  hybrid search, reranker, citation check. 78 offline tests; not yet run against a live Oracle DB, real models
+  or live Groq. Slices 6 (feedback) and 7 (deploy readiness) not done. Content is SAMPLE only.
+  **When working in `kb/`, also follow [kb/CLAUDE.md](kb/CLAUDE.md).**
+  The old repo's `dev0` branch (paid Claude + Render) is not used; it breaks the zero-budget rule.
+- **Prototype website** (separate repo): https://github.com/farhangit12/protoype2, live at
+  https://dishaprotoype2.vercel.app. Next.js 16, Clerk, Groq from a server route, localStorage. Upload and voice
+  are simulated; no RAG, no memory. Reference only for now.
 
 ## Read these before working on the matching area
 
@@ -56,7 +57,8 @@ How (and whether) these merge into this repo is an open question; see [docs/DECI
 - **frontend/**: Next.js (App Router), TypeScript, `.tsx` components, pnpm. Hosted on Vercel.
 - **backend/**: Python, FastAPI + Pydantic, asyncio orchestrator (LangGraph later only if needed),
   Celery + Redis, uv. Oracle via `python-oracledb` (thin mode), SQLAlchemy Oracle dialect, Alembic.
-- **Databases**: Oracle Database Free (23ai) on the VMs and Oracle Always Free Autonomous Database.
+- **kb/**: Python RAG service (FastAPI, pip/venv or uv, ruff, pytest), its own rules in `kb/CLAUDE.md`.
+- **Databases**: Oracle AI Database 26ai (formerly 23ai): Oracle Database Free on the VMs and Oracle Always Free Autonomous Database.
   **Not Postgres.** Vectors use Oracle AI Vector Search (`VECTOR` columns) in the same databases;
   there is no separate vector DB.
 - **LLM**: Groq free tier. `openai/gpt-oss-120b` for the Strategist, `openai/gpt-oss-20b` for specialists.
@@ -70,6 +72,7 @@ How (and whether) these merge into this repo is an open question; see [docs/DECI
 ```
 frontend/   Next.js app
 backend/    FastAPI API, orchestrator, agents, Celery workers, Alembic migrations
+kb/         RAG knowledge base service (ingestion, retrieval, KB answers); called by backend over HTTP
 infra/      compose files per role (app, stage, backup), Caddyfile, terraform, backup jobs
 docs/       design docs (this file links them)
 ```

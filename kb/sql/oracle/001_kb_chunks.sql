@@ -1,4 +1,4 @@
--- Disha KB chunks for Oracle AI Database 26ai (Always Free Autonomous AI Database, Account 1).
+-- Disha KB chunks for Oracle AI Database 26ai (Always Free Autonomous AI Database, Account C).
 -- Created by `python -m app.cli init-db`, or run by hand as the KB schema owner.
 -- No semicolons inside statements: the loader splits on them.
 

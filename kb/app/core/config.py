@@ -51,7 +51,7 @@ class Settings(BaseSettings):
     rerank_model: str = "BAAI/bge-reranker-v2-m3"
     model_device: str = "cpu"
 
-    # Oracle KB DB (Account 1 Always Free Autonomous AI Database)
+    # Oracle KB DB (Account C Always Free Autonomous AI Database)
     oracle_user: str = ""
     oracle_password: SecretStr | None = None
     oracle_dsn: str = ""
@@ -80,7 +80,7 @@ class Settings(BaseSettings):
     pack_token_budget: int = Field(default=1500, gt=0)
     max_input_tokens: int = Field(default=6000, gt=0)
 
-    # Backups (JSONL export; copy the folder to Account 4 Object Storage)
+    # Backups (JSONL export; copy the folder to Backblaze B2 and C's block volume)
     backup_dir: Path = Path("data/backups")
 
     # API: when set, every request must send it in the X-API-Key header.

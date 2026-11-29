@@ -13,7 +13,7 @@ depend on it (see "Logical databases" below).
 | Account | Role | Runs |
 |---|---|---|
 | **A: App** (VM-A) | Serves every API request, holds identity | Caddy, FastAPI, orchestrator, Redis, Presidio, **Alpha DB** (Oracle DB Free), Object Storage (uploads) |
-| **B: Stage data** (VM-B) | Advisory data | **DB1–DB4** as 4 pluggable DBs in one Oracle DB Free instance, Celery workers (memory extraction, OCR, ingestion, scheme refresh, embeddings) |
+| **B: Stage data** (VM-B) | Advisory data | **DB1–DB4** as 4 pluggable DBs in one Oracle DB Free instance, Celery workers (memory extraction, OCR, ingestion, scheme refresh, embeddings), **KB service** (`kb/`, with the bge-m3 and reranker models) |
 | **C: Backup, KB, maintenance** (VM-C) | Copies + supporting data | Oracle DB Free with **Alpha copy** and **DB1–DB4 copies**; Always Free Autonomous DB #1 = **KB DB** (vectors); Always Free Autonomous DB #2 = **Maintenance DB** |
 
 Each account belongs to a different teammate, in their own name, with their own card (Oracle allows one Free
@@ -27,7 +27,8 @@ Errors go to **Sentry free** (the old plan self-hosted GlitchTip on account D, w
 ```
 Browser ─pages─> Vercel (Next.js)
 Browser ─API──> Cloudflare (DNS, TLS, rate limit) ─> VM-A Caddy ─/api/*─> FastAPI
-FastAPI ─> Alpha DB (A) · stage DBs (B) · KB DB (C) · Redis (A) · Groq / Tavily / Firecrawl
+FastAPI ─> Alpha DB (A) · stage DBs (B) · Redis (A) · Groq / Tavily / Firecrawl
+FastAPI ─HTTP + X-API-Key─> KB service on VM-B ─> KB DB (C)
 FastAPI ─SSE─> browser
 FastAPI ─Celery job via Redis─> workers on VM-B ─> stage DB, Maintenance DB
 ```
@@ -79,7 +80,7 @@ C's shared 12 GB is not a practical limit for a long time. Alerts fire at 80% of
 |---|---|---|---|
 | Alpha DB | C (Alpha copy) | every 6 h | Data Pump export → import |
 | DB1–DB4 | C (stage copies) | nightly | Data Pump export per PDB → import |
-| KB DB | B2 (and C block volume) | nightly | Data Pump export; public sources can be re-ingested |
+| KB DB | B2 (and C block volume) | nightly | `python -m app.cli backup` in `kb/` (JSONL with vectors); source files are kept so the KB can be re-ingested |
 | Maintenance DB | B2 | nightly | Data Pump export |
 | All dumps, compressed | Backblaze B2 | nightly, latest kept | upload |
 | Restore test | C | monthly | restore a dump into a test schema |

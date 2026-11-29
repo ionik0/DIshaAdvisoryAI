@@ -39,7 +39,7 @@ python -m app.cli init-db                      # once: create the Oracle table a
 python -m app.cli ingest                       # index content/ (only new or changed files)
 python -m app.cli ask "Which grants can an early-stage startup apply for?" --sector edtech
 python -m app.cli eval eval/questions.example.yaml   # hit rate at 3 and MRR
-python -m app.cli backup                       # JSONL export for Account 4 Object Storage
+python -m app.cli backup                       # JSONL export; copy to B2 and C's block volume
 uvicorn app.main:app --port 8100               # HTTP API
 ```
 

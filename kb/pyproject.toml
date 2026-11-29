@@ -17,7 +17,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# Production: Oracle AI Vector Search (Account 1 Autonomous AI Database).
+# Production: Oracle AI Vector Search (Account C Autonomous AI Database).
 oracle = ["oracledb>=2.2"]
 # Local models: bge-m3 embeddings, bge-reranker-v2-m3, exact token counts.
 models = ["sentence-transformers>=3.0"]

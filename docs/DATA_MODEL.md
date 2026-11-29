@@ -32,14 +32,16 @@ chat_summaries  (chat_id PK, business_id, summary, embedding VECTOR, updated_at)
 
 ## Database engine and vectors
 
-- **Engine: Oracle, not Postgres.** Oracle Database Free (23ai) on the VMs for Alpha and the stage DBs; Oracle
+- **Engine: Oracle, not Postgres.** Oracle AI Database 26ai (formerly 23ai): Oracle Database Free on the VMs for Alpha and the stage DBs; Oracle
   Always Free Autonomous Database for KB and Maintenance. Postgres + pgvector (Supabase) was the earlier plan and
   was dropped because Supabase's free tier pauses when idle and Oracle Always Free gives far more storage at ₹0.
 - **No separate vector DB.** Vectors live in `VECTOR` columns (Oracle AI Vector Search) next to the rows they
   describe, so a vector search and a `business_id` filter run in one SQL query.
 - **Where vectors are:**
-  - `kb`: knowledge chunks, schemes, and private client-document chunks. Built by the RAG pipeline
-    (`rag-pipeline` branch of the RAG-KB-system repo).
+  - `kb`: knowledge chunks, schemes, and private client-document chunks, in one `kb_chunks` table
+    (text CLOB, JSON metadata, `VECTOR(1024, FLOAT32)`, Oracle Text index). Owned by the `kb/` service; schema in
+    [kb/sql/oracle/001_kb_chunks.sql](../kb/sql/oracle/001_kb_chunks.sql). No vector index until about 50,000
+    chunks (exact search is fine below that); then an IVF (neighbor partitions) index.
   - Stage DBs: `chat_summaries.embedding`, for retrieving past sessions of the same business.
 - **Embedding model:** `bge-m3`, 1,024 dimensions, run locally on the VM (no API cost), stored as
   `VECTOR(1024, FLOAT32)`. Use the same model for chat summaries so only one model is loaded.
