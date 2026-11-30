@@ -65,6 +65,8 @@ Disha has no consultant time for the build, so knowledge-base building, evaluati
   The `llama-3.3-70b-versatile` and `llama-3.1-8b-instant` models were shut down on 16 Aug 2026; never use them.
 - **infra/**: Docker Compose per role, Caddy, Terraform, backup scripts. Oracle Cloud (OCI) Always Free
   Ampere A1 VMs in Mumbai or Hyderabad, currently **3 accounts** (see ARCHITECTURE.md).
+- **Auth**: Clerk (free tier). Frontend uses Clerk sign-in; backend verifies Clerk session tokens
+  through the `clerk/` adapter and never trusts a user or business ID sent by the browser alone.
 - **External (free tiers)**: Groq Whisper, Tavily + Firecrawl, Langfuse, Sentry, Brevo, Cloudflare, Backblaze B2.
 
 ## Repo layout
@@ -99,8 +101,9 @@ backend/
   migrations/    Alembic: alpha/ and stage/ (stage runs on stage1-stage4)
   tests/features/<feature>/  mirrors app/features
 ```
-Expected features (names may change): `auth`, `businesses`, `stages`, `sessions`, `boardroom` (orchestrator),
-`agents`, `verdicts`, `memory`, `quotas`, `voice`, `uploads`, `consultant`, `privacy` (DPDP deletion).
+Features (folders exist in `backend/app/features/`, see `backend/README.md`): `auth`, `consent`, `businesses`,
+`stages`, `sessions`, `boardroom` (orchestrator), `agents`, `calculators` (all numbers), `verdicts`, `memory`,
+`quotas`, `voice`, `uploads`, `consultant`, `privacy` (DPDP deletion).
 
 **Frontend (`frontend/`)**:
 ```

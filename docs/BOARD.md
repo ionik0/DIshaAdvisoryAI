@@ -104,7 +104,7 @@ empty, rebuild the window from the last four `verdicts` rows.
    Voice is recorded in the browser and uploaded.
 2. **Edge.** Cloudflare terminates TLS, filters attacks, rate-limits by IP, forwards to VM-A.
 3. **Proxy.** Caddy sends `/api/*` to FastAPI. No frontend code runs on the VM.
-4. **Auth and quota.** FastAPI checks the JWT, then daily/monthly quota in Alpha.
+4. **Auth and quota.** FastAPI verifies the Clerk session token, then daily/monthly quota in Alpha.
 5. **Voice.** Audio goes to Groq Whisper; the transcript returns to the client for confirmation.
 6. **Guardrails.** Presidio redacts IDs; a small Groq model classifies the request.
 7. **Context.** Resolve the chat's stage DB via Alpha; load business profile (Alpha), rolling window and chat

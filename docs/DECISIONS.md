@@ -7,7 +7,8 @@ Short log of deliberate choices. Newest first. Format: date, decision, why, cons
 Ask the user before acting on any of these.
 
 1. **Prototype repo** (`protoype2`): reuse parts of it in `frontend/`, or start fresh?
-2. **Auth:** the prototype uses Clerk; the system design says FastAPI JWT + Google sign-in (Authlib).
+2. **Clerk data location:** Clerk stores user accounts (name, email) outside India. Confirm this is
+   acceptable under rule 10 and the DPDP Act, and say so in the consent screen. Business data stays in Oracle.
 3. **Visual style:** the prototype brief says black background; the current screens are light.
 4. **Verdict size limit:** the system design says 6 KB; another note says "6008 Kb". Confirm with Disha.
 5. **"LD"** in the old backup list: assumed to mean the Alpha DB copy. Confirm.
@@ -19,6 +20,14 @@ Ask the user before acting on any of these.
 9. **Model memory on VM-B:** the KB service loads bge-m3 and bge-reranker-v2-m3 next to Oracle DB Free (4 PDBs)
    and Celery workers on a 2 OCPU / 12 GB ARM VM. Measure latency and RAM before committing.
 10. Who writes the real KB content, and in which languages.
+
+## 2026-11-30: Clerk for auth; backend folder structure created
+- **Decision:** Sign-in uses Clerk (free tier), as in the prototype, not FastAPI JWT + Authlib. The backend
+  verifies Clerk session tokens in the `auth` feature through a `clerk/` adapter; Alpha keeps our own user
+  and business rows keyed by the Clerk user ID. `backend/` now has one empty folder per feature and adapter
+  (`backend/README.md`); features are built one at a time when the user asks.
+- **Why:** Clerk was already used in the prototype and saves building sign-in, sessions and Google login.
+- **Consequence:** Clerk's free-tier user limit becomes a limit to watch. Data location is open question 2.
 
 ## 2026-11-29: Vertical slices in every part of the repo
 - **Decision:** `backend/` and `frontend/` are organised by feature, like `kb/`: one folder per feature,

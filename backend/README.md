@@ -1,0 +1,51 @@
+# backend
+
+FastAPI API, boardroom orchestrator, agents and Celery workers. Organised in vertical slices:
+read the "Code structure" section of the root `CLAUDE.md` first.
+
+Status: folder structure only. No code yet. Features are built one at a time.
+
+```
+backend/
+  app/
+    core/              config, ports.py, container.py, logging, db.py (logical DB names only)
+    adapters/          one folder per external service, each with a fake in fake/
+      oracle/          python-oracledb pools for alpha, stage1-4, maint
+      groq/            LLM calls (gpt-oss-120b, gpt-oss-20b)
+      redis/           cache, rolling window, Celery broker
+      clerk/           verify Clerk session tokens
+      kb_client/       HTTP client for the kb/ service
+      tavily/          web search
+      firecrawl/       page fetch
+      whisper/         Groq Whisper speech to text
+      presidio/        PII redaction before LLM and tracing
+      object_storage/  OCI Object Storage for uploads
+      brevo/           email
+      langfuse/        LLM tracing
+      fake/            fakes for every adapter, used by tests
+    features/
+      auth/            current user from the Clerk token
+      consent/         first sign-in consent (India storage, disclaimer, anonymised use)
+      businesses/      create and list businesses, startup stage, stage fit warning
+      stages/          stage -> allowed agents config (served to the frontend)
+      sessions/        chats per business, messages, stage DB routing
+      boardroom/       Strategist plan, parallel agents, consolidated answer
+      agents/          CMO, CFO, Funding Finder, CEO, COO, CCO, Arguers
+      calculators/     margin, runway, break-even, CAC, LTV (all numbers come from here)
+      verdicts/        Viable / Viable with conditions / Not viable, pivots on request
+      memory/          confirmed business facts, rolling window
+      quotas/          per-user limits and Groq rate limiting
+      voice/           voice questions (English, Hinglish)
+      uploads/         founder documents
+      consultant/      Personalised Call requests
+      privacy/         DPDP deletion job (only hard-delete path)
+  migrations/
+    alpha/             Alembic for the Alpha DB
+    stage/             Alembic for stage1-stage4 (same schema)
+  tests/
+    adapters/
+    features/<feature>/  mirrors app/features
+```
+
+Each feature folder will hold `models.py`, `service.py` (the only entry point for other features),
+`repository.py`, and `routes.py` / `tasks.py` when needed.
