@@ -21,6 +21,32 @@ Ask the user before acting on any of these.
    and Celery workers on a 2 OCPU / 12 GB ARM VM. Measure latency and RAM before committing.
 10. Who writes the real KB content, and in which languages.
 
+## 2026-11-30: Calculator rules
+- **Decision:** `calculators` does all money maths (rule 19) with these rules:
+  - Inputs are per month, in rupees. Percentages are typed as whole numbers: 5 means 5%.
+  - Maths runs on exact `Decimal` values; only the final result is rounded.
+  - Results round half up to 2 decimals (2.345 -> 2.35). Break-even units always round up (41.3 -> 42).
+  - When a result would be meaningless (0% churn, negative margin, no revenue, 0 new customers, not
+    burning cash), it says it can't be calculated and why. Nothing is guessed: 0% churn asks the founder
+    for an expected churn.
+  - Gross margin and contribution per unit still show negative values, because those are real answers
+    (each sale loses money). Results built on a negative margin (LTV, LTV:CAC, CAC payback, break-even)
+    can't be calculated.
+  - Only maths. No "good" or "bad" thresholds in code; those are advice and belong in the KB.
+- **Why:** The AI must never make up numbers, and the same inputs must always give the same answer.
+- **Consequence:** Values are JSON strings such as `"2.35"` so no precision is lost; the frontend
+  parses them.
+
+## 2026-11-30: Per-stage data lives in the feature that uses it; pricing before quotas
+- **Decision:** `stages` keeps only the stage table, in one file. Per-stage prompts live with the agent
+  that uses them (`agents/<agent>/prompts/<stage>.md`; the Strategist's in `boardroom/prompts/<stage>.md`).
+  Per-stage plans and prices go in a new `pricing` feature, built just before `quotas`, since quotas
+  enforce what a plan allows.
+- **Why:** Things that change together stay together. `stages` stays small and stable because many
+  features depend on it, and pricing can be reworked or removed in one folder (slice rule 5).
+- **Consequence:** Prices are demo values until Disha confirms them (rule 7). Taking payments is not
+  part of `pricing` and needs a separate yes, since payment gateways charge a fee per payment (rule 3).
+
 ## 2026-11-30: Clerk for auth; backend folder structure created
 - **Decision:** Sign-in uses Clerk (free tier), as in the prototype, not FastAPI JWT + Authlib. The backend
   verifies Clerk session tokens in the `users` feature (named `users`, not `auth`, since Clerk does sign-in) through a `clerk/` adapter; Alpha keeps our own user

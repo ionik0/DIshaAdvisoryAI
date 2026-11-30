@@ -103,7 +103,7 @@ backend/
 ```
 Features (folders exist in `backend/app/features/`, see `backend/README.md`): `users` (current user from Clerk), `consent`, `businesses`,
 `stages`, `sessions`, `boardroom` (orchestrator), `agents`, `calculators` (all numbers), `verdicts`, `memory`,
-`quotas`, `voice`, `uploads`, `consultant`, `privacy` (DPDP deletion).
+`pricing` (per-stage plans), `quotas`, `voice`, `uploads`, `consultant`, `privacy` (DPDP deletion).
 
 **Frontend (`frontend/`)**:
 ```
@@ -134,6 +134,8 @@ Build order is in `backend/README.md`. For each feature:
    `uv run ruff check .` must pass.
 4. **Manual check**: run the API and try each endpoint in the Swagger UI at
    `http://localhost:8000/docs` (built into FastAPI; Postman also works). Show the user what to try.
+   Claude's own server checks use port 8001 and stop only the exact process they started. Port 8000
+   is the user's dev server: never stop it or any process found by a name or pattern match.
 5. **Report** test results honestly (failures included), update `backend/README.md` "Built features" and any
    doc the feature changes, then **stop and wait for approval**. Commit only when asked.
 

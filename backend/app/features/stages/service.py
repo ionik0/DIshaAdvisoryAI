@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
+from app.core.formatting import group_indian, inr
 from app.features.stages.config import STAGES
 from app.features.stages.models import (
     AgentRole,
@@ -113,23 +114,8 @@ def check_plan(stage_id: int, executives: Sequence[AgentRole], deep: bool = Fals
         raise StageRuleError(f"Too many agents: {1 + len(executives)} picked, limit is {limit}.")
 
 
-def _indian(number: int) -> str:
-    """Group digits the Indian way: 2500000 -> 25,00,000."""
-    digits = str(number)
-    if len(digits) <= 3:
-        return digits
-    head, tail = digits[:-3], digits[-3:]
-    groups: list[str] = []
-    while len(head) > 2:
-        groups.insert(0, head[-2:])
-        head = head[:-2]
-    if head:
-        groups.insert(0, head)
-    return ",".join(groups) + "," + tail
-
-
 def _show(value: int, money: bool) -> str:
-    return ("₹" if money else "") + _indian(value)
+    return inr(value) if money else group_indian(value)
 
 
 def _describe(expected: Range, money: bool) -> str:
