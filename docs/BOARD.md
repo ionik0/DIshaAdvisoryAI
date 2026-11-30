@@ -4,7 +4,8 @@
 
 The business's stage (chosen per business at creation) decides which agents the Strategist may call.
 This table is the source of truth; implement it as **one config** that the orchestrator and the frontend
-(stage cards, boardroom view) both read.
+(stage cards, boardroom view) both read. It lives in `backend/app/features/stages/config.py` and is
+served at `GET /api/stages`; change the code and this table together.
 
 | Stage | Capital | Team | Users / paying | Agents available | Max agents per query | Debate |
 |---|---|---|---|---|---|---|

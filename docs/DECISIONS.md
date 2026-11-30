@@ -23,7 +23,7 @@ Ask the user before acting on any of these.
 
 ## 2026-11-30: Clerk for auth; backend folder structure created
 - **Decision:** Sign-in uses Clerk (free tier), as in the prototype, not FastAPI JWT + Authlib. The backend
-  verifies Clerk session tokens in the `auth` feature through a `clerk/` adapter; Alpha keeps our own user
+  verifies Clerk session tokens in the `users` feature (named `users`, not `auth`, since Clerk does sign-in) through a `clerk/` adapter; Alpha keeps our own user
   and business rows keyed by the Clerk user ID. `backend/` now has one empty folder per feature and adapter
   (`backend/README.md`); features are built one at a time when the user asks.
 - **Why:** Clerk was already used in the prototype and saves building sign-in, sessions and Google login.

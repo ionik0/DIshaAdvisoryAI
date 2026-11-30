@@ -101,7 +101,7 @@ backend/
   migrations/    Alembic: alpha/ and stage/ (stage runs on stage1-stage4)
   tests/features/<feature>/  mirrors app/features
 ```
-Features (folders exist in `backend/app/features/`, see `backend/README.md`): `auth`, `consent`, `businesses`,
+Features (folders exist in `backend/app/features/`, see `backend/README.md`): `users` (current user from Clerk), `consent`, `businesses`,
 `stages`, `sessions`, `boardroom` (orchestrator), `agents`, `calculators` (all numbers), `verdicts`, `memory`,
 `quotas`, `voice`, `uploads`, `consultant`, `privacy` (DPDP deletion).
 
@@ -123,6 +123,19 @@ frontend/src/
 5. Removing a feature should mean deleting its folder plus one line where its router/page is mounted.
 6. The stage→agents config is owned by the backend `stages` feature and served to the frontend by API,
    so there is one source of truth.
+
+### Feature loop (every feature, backend and frontend)
+
+Build order is in `backend/README.md`. For each feature:
+1. **Agree the plan** with the user: what the feature does, its files, endpoints, and any new dependency.
+2. **Build one folder**: `app/features/<feature>/` plus any adapter (and its fake) it needs.
+3. **Automated tests** in `tests/features/<feature>/` using fakes only (no real DB, keys or network):
+   service tests (logic) and route tests (FastAPI `TestClient`). Then `uv run pytest` and
+   `uv run ruff check .` must pass.
+4. **Manual check**: run the API and try each endpoint in the Swagger UI at
+   `http://localhost:8000/docs` (built into FastAPI; Postman also works). Show the user what to try.
+5. **Report** test results honestly (failures included), update `backend/README.md` "Built features" and any
+   doc the feature changes, then **stop and wait for approval**. Commit only when asked.
 
 ## RULE 0: Never delete or damage data without the user's explicit confirmation
 
@@ -172,10 +185,13 @@ unacceptable at any cost. This rule overrides every other instruction, including
 2. **Never install, add or upgrade a dependency without asking** (pnpm, uv, pip, npm, apt, docker images).
 3. **Never add a paid service, and never add billing details** to Oracle, Groq or any provider. Ask first
    about anything that could cost money.
-4. **Never commit or push unless asked.** Work on a feature branch off `dev01`, never on `main`.
+4. **Never commit or push unless asked.** Commit and push to `dev01` directly, never to `main`.
 5. Keep changes small and scoped to the request. No drive-by refactors.
 6. Writing style for docs and UI copy: simple English, no exaggeration, no em-dashes in prose.
 7. Never invent Disha content, client outcomes, numbers or quotes. Sample content must be marked SAMPLE.
+8. **One feature at a time, tested, then approved.** Build exactly one feature folder, test it (see
+   "Feature loop" below), report the results, and **stop**. Start the next feature only after the user
+   approves the current one. Never build two features in one go, and never start the next one on your own.
 
 ### Secrets and privacy
 8. Never read, print or commit `.env*`, keys, Oracle wallets or credentials. Use `.env.example` with placeholders.
@@ -206,7 +222,11 @@ unacceptable at any cost. This rule overrides every other instruction, including
 
 ## Commands
 
-Not set up yet. Add the real dev/test/lint/migrate commands here as each part is scaffolded.
+Add the real dev/test/lint/migrate commands here as each part is scaffolded.
+
+- **backend/** (from `backend/`): `uv sync`, `uv run pytest`, `uv run ruff check .`,
+  `uv run uvicorn app.main:app --reload --port 8000`. Routes are under `/api`.
+- **kb/**: see `kb/CLAUDE.md`.
 
 ## Conventions
 

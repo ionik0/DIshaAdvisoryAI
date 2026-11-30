@@ -3,7 +3,35 @@
 FastAPI API, boardroom orchestrator, agents and Celery workers. Organised in vertical slices:
 read the "Code structure" section of the root `CLAUDE.md` first.
 
-Status: folder structure only. No code yet. Features are built one at a time.
+Status: features are built one at a time. Built so far: `stages`.
+
+## Build order
+
+One feature at a time; each is tested and approved before the next (CLAUDE.md, "Feature loop").
+
+0. stages (built) -> 1. calculators -> 2. DB foundation (core/db.py, oracle adapter, Alembic alpha) ->
+3. users -> 4. consent -> 5. businesses -> 6. sessions -> 7. quotas -> 8. agents ->
+9. boardroom + verdicts -> 10. memory -> 11. uploads -> 12. voice -> 13. consultant -> 14. privacy
+
+## Commands (run from `backend/`)
+
+```
+uv sync                                        # install (Python 3.11+)
+uv run pytest                                  # tests (no DB, no keys, no network)
+uv run ruff check .                            # lint
+uv run uvicorn app.main:app --reload --port 8000
+```
+
+Settings come from env vars or `backend/.env` (gitignored): `APP_NAME`, `LOG_LEVEL`, `LOG_JSON`,
+`CORS_ORIGINS` (JSON list). All have safe defaults.
+
+## Built features
+
+### stages
+The stage -> agents table from docs/BOARD.md, in `app/features/stages/config.py` (the only copy).
+- `GET /api/stages`, `GET /api/stages/{id}`: stage ranges, allowed agents, max agents, debate, Deep mode.
+- `POST /api/stages/{id}/fit-check`: soft warning when New Business numbers don't fit the stage. Saves nothing.
+- `service.check_plan(stage_id, executives, deep)`: the boardroom calls this before running agents (rule 18).
 
 ```
 backend/
@@ -24,7 +52,8 @@ backend/
       langfuse/        LLM tracing
       fake/            fakes for every adapter, used by tests
     features/
-      auth/            current user from the Clerk token
+      users/           current user from the Clerk token, our user row in Alpha
+                       (Clerk does sign-in and sign-up; no passwords here)
       consent/         first sign-in consent (India storage, disclaimer, anonymised use)
       businesses/      create and list businesses, startup stage, stage fit warning
       stages/          stage -> allowed agents config (served to the frontend)
