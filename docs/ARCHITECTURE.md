@@ -53,6 +53,8 @@ Code uses logical names only. Physical placement lives in env/config.
 | `kb` | `DB_KB_DSN` | C, Autonomous DB #1 | dump to B2 nightly | knowledge chunks, schemes, client document chunks (all with vectors) |
 | `maint` | `DB_MAINT_DSN` | C, Autonomous DB #2 | dump to B2 nightly | usage, costs, eval results, feedback, job logs |
 
+Each `DB_<NAME>_DSN` has matching `DB_<NAME>_USER` and `DB_<NAME>_PASSWORD` vars (backend
+`app/core/db.py`). The backend has no `kb` settings: it reaches the KB through the `kb/` service.
 Backup jobs use separate `*_COPY_DSN` vars for the copy targets.
 
 **Rule:** the API never assumes two logical DBs are on the same server, and never derives a host from a

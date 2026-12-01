@@ -11,7 +11,8 @@ def test_list_stages():
     body = response.json()
     assert [s["id"] for s in body] == [1, 2, 3, 4]
     assert body[0]["agents"] == ["strategist", "cmo", "funding_finder"]
-    assert body[3]["max_agents_deep"] == 11
+    assert body[0]["deep"] is None
+    assert body[3]["deep"] == {"max_agents": 11, "debate": "arguer_pairs"}
 
 
 def test_get_one_stage():
@@ -35,6 +36,17 @@ def test_fit_check():
 
 def test_fit_check_rejects_negative_numbers():
     assert client.post("/api/stages/1/fit-check", json={"users": -1}).status_code == 422
+
+
+def test_fit_check_rejects_unknown_fields():
+    # A typo used to be ignored and the answer said "fits". Now it is a 422.
+    response = client.post("/api/stages/1/fit-check", json={"teamsize": 12})
+    assert response.status_code == 422
+    assert response.json()["detail"][0]["type"] == "extra_forbidden"
+
+
+def test_fit_check_rejects_absurd_numbers():
+    assert client.post("/api/stages/1/fit-check", json={"team_size": 10**8}).status_code == 422
 
 
 def test_health():

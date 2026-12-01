@@ -1,0 +1,118 @@
+# Security updates
+
+What has been done for security, in which file, and why. Newest first. Add to this file in the same change
+as any security work (CLAUDE.md rules 21-33). File paths are relative to `backend/app/` unless shown in full.
+
+## Standards we follow
+
+| Standard | What it covers for us |
+|---|---|
+| OWASP ASVS 5.0, **Level 2** | Requirements for the application code. Chapters are cited as V1 to V17 (for example V2 Validation and Business Logic, V16 Security Logging and Error Handling). |
+| OWASP API Security Top 10 (2023) | The most common API attacks, cited as API1 to API10. |
+| OWASP Top 10 for LLM Applications (2025) | Model risks such as prompt injection (LLM01) and improper output handling (LLM05). |
+| NIST SSDF (SP 800-218) | How we build software: practices PO, PS, PW and RV. |
+| NIST CSF 2.0 | How we run and respond: Govern, Identify, Protect, Detect, Respond, Recover. |
+| CISA Secure by Design | Secure defaults, removing whole classes of bugs, being open about security. |
+| CIS Benchmarks | Hardening for servers, Docker, Oracle DB and the OCI accounts, once infra is built. |
+
+## Status at a glance (2026-12-01)
+
+| Area | Status |
+|---|---|
+| SQL injection | The only way to run SQL is the `Database` port: bind variables, fixed SQL text (`LiteralString`), statement checks before each run, ruff S608. No tables or queries exist yet. |
+| Database safety | Done for the foundation: no DDL at runtime, no UPDATE/DELETE without WHERE, row limits, downgrades off, tests can't reach a real database. |
+| Input validation | Done for every current endpoint: unknown fields rejected, limits on every number. |
+| Sign-in and access control | Not built yet (`users` feature). Current endpoints are public and hold no personal data. |
+| Security headers, body limits, error handling, request log | Done. |
+| Secrets | Database passwords are `SecretStr` settings from env vars; never in code, URLs or logs. `.env.example` still to do. |
+| Rate limiting | Not yet (Cloudflare rules and the `quotas` feature). |
+| Dependency vulnerability scanning | Not yet (a new tool needs the user's OK). |
+| Infra hardening (CIS) | Not yet (no infra built). |
+
+## 2026-12-01: Database foundation
+
+New packages (approved by the user): `oracledb` 26.2.0 and `alembic` 1.20.1 (with SQLAlchemy 2.1.9,
+Mako 1.4.3, MarkupSafe 3.0.4, cryptography 50.0.2). Checked on PyPI's vulnerability data before
+adding: no known vulnerabilities. Pinned with hashes in `backend/uv.lock`.
+
+| Control | What it does | Files | Standards | Tests |
+|---|---|---|---|---|
+| Bind variables only | SQL uses `:name` placeholders; values travel separately. SQL parameters are typed `LiteralString`, so editors flag SQL built from variables; ruff S608 flags SQL built with f-strings or `+`. | `core/ports.py`, `adapters/oracle/database.py` | ASVS V1; API8; rule 21 | ruff; adapter tests |
+| Statement allow-list | Reads must start with SELECT or WITH; writes with INSERT, UPDATE, DELETE or MERGE. CREATE, ALTER, DROP, TRUNCATE, GRANT and PL/SQL blocks are refused at runtime. Checked before a connection is taken. | `core/db.py`, both adapters | CISA Secure by Design (deny by default); Rule 0 | `test_reads_refused`, `test_writes_refused`, `test_unsafe_sql_never_reaches_the_database` |
+| No mass UPDATE or DELETE | UPDATE and DELETE without WHERE are refused. | `core/db.py` | Rule 0; rule 9 | `test_writes_refused` |
+| Row limits | List queries must end with `FETCH FIRST :limit ROWS ONLY`; limit 1 to 1,000. | `core/db.py` | API4; rule 36 | `test_lists_refused` |
+| Same rules in the fake | Feature tests use `FakeDatabase`, which applies the same checks, so unsafe SQL fails in tests. | `adapters/fake/database.py` | SSDF PW.8 | `test_unsafe_sql_is_refused_before_it_is_recorded` |
+| Time limits and small pools | Connect and pool wait 5 s, each query 10 s, at most 4 connections per database (max 5). | `adapters/oracle/database.py`, `core/config.py` | API4; rules 16, 37 | `test_pool_is_small_with_time_limits`, `test_pool_size_is_kept_small` |
+| Credentials | DSN, user and password per logical name from env vars; password is `SecretStr` (hidden when printed); a DSN without user or password stops startup; Alembic passes the password in `connect_args`, never in a URL. | `core/config.py`, `core/db.py`, `migrations/alpha/env.py` | ASVS V13; SSDF PS.1; rule 27 | `test_dsn_without_user_or_password_stops_startup`, `test_password_is_hidden_when_printed` |
+| 503 without details | A database that is not set up, is down, rejects the password or has no free connection gives 503 "Service temporarily unavailable." with the request ID. The log gets the logical name and a short error code (such as ORA-01017), never the host or the driver message. | `core/security.py`, `core/db.py`, `adapters/oracle/database.py`, `main.py` | ASVS V16; API8; rule 24 | `test_database_unavailable_is_a_clean_503`, `test_no_connection_is_503_with_only_the_error_code`, `test_real_driver_unreachable_database_is_503` |
+| Startup check without leaks | Each database is checked at startup with `SELECT 1 FROM dual`; the log shows only names and codes. | `core/container.py` | CSF DE.CM; rule 26 | `test_opens_and_checks_each_configured_database` |
+| Exact numbers | NUMBER columns are fetched as `Decimal`, never `float`. | `adapters/oracle/database.py` | rule 25 | `test_fetch_one_returns_a_dict_with_decimals` |
+| Migrations only add | Every new migration's `downgrade` raises. A test fails if a migration file drops, truncates, deletes or renames, unless it is on a reviewed allow-list (empty). Alembic has no default section, so a command must name its database. | `migrations/alpha/script.py.mako`, `alembic.ini`, `tests/migrations/test_migrations.py` | Rule 0; CSF PR.DS | `test_a_new_migration_only_adds_and_cannot_go_back`, `test_migrations_only_add`, `test_no_command_runs_without_naming_the_database` |
+| Tests can't reach real data | `tests/conftest.py` blanks every `DB_*` setting before the app loads (env vars win over `backend/.env`). The live test needs `DB_TEST_*` and refuses a user whose name doesn't end in `_TEST`; it only reads from DUAL. | `tests/conftest.py`, `tests/adapters/oracle/test_live.py` | Rule 0 | all tests run without a database |
+
+Not done yet (added to the table below): separate database users for migrations and for the
+app, TLS to every database, and Oracle VPD policies.
+
+## 2026-11-30: Security baseline for the backend
+
+### Problems found and fixed
+
+Before the changes, the running app was probed in memory with crafted requests (no data touched).
+Five problems were found:
+
+| # | Problem | Risk | Fix | Files | Proved by |
+|---|---|---|---|---|---|
+| 1 | A huge number (`1e40`) in a calculator crashed it with a 500 error. | Anyone could cause errors at will; unbounded input (API4; ASVS V2). | Limits on every number; rounding with 50-digit precision. | `features/calculators/models.py`, `features/calculators/service.py`, `core/formatting.py` | `test_bad_input_is_422`, `test_extreme_inputs_never_crash` |
+| 2 | A misspelled field (`"teamsize"`) was ignored, and the fit check wrongly said "fits". | Wrong advice; unexpected fields accepted (API3; ASVS V2). | Request models reject unknown fields. | `core/models.py`, `features/stages/models.py`, `features/calculators/models.py` | `test_fit_check_rejects_unknown_fields` |
+| 3 | 422 errors echoed the submitted values back. | Personal data copied into responses and browser logs (ASVS V14, V16). | 422 responses carry only location, message and type. | `core/security.py`, `main.py` | `test_validation_errors_do_not_echo_input` |
+| 4 | No security headers. | Clickjacking, MIME sniffing, private data cached (ASVS V3, V14). | Security headers on every response, errors included. | `core/security.py` | `test_security_headers_on_every_response` |
+| 5 | API docs open by default. | Shows every endpoint to attackers (API9; ASVS V13). | Production is the default; docs only with `APP_ENV=development`. | `core/config.py`, `main.py` | `test_docs_off_in_production`, `test_production_is_the_default` |
+
+### Controls added
+
+| Control | What it does | Files | Standards | Tests |
+|---|---|---|---|---|
+| Secure by default | With no settings the app runs as production: docs off, JSON logs, no cross-origin access, HSTS on. | `core/config.py`, `main.py` | CISA Secure by Design (secure defaults); SSDF PW.9; ASVS V13 | `test_production_is_the_default`, `test_docs_off_in_production`, `test_docs_on_in_development` |
+| Fail closed on unsafe settings | In production, any CORS origin that is not `https://` (including `*`) stops the app at startup. | `core/config.py` | ASVS V3, V13; API8 | `test_production_refuses_unsafe_cors_origins` |
+| CORS allow-list | Only listed origins; methods GET and POST; headers Authorization and Content-Type; no cookies; preflight cached for 10 minutes. | `main.py` | ASVS V3; API8 | `test_cors_allows_only_listed_origins`, `test_no_cors_by_default` |
+| Security headers | `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'`, `Referrer-Policy: no-referrer`, `Cache-Control: no-store`, `Cross-Origin-Opener-Policy: same-origin`, `Permissions-Policy`, and `Strict-Transport-Security` in production. | `core/security.py` | ASVS V3, V14; CSF PR.PS | `test_security_headers_on_every_response`, `test_no_hsts_in_development` |
+| Body size limits | Bodies over 64 KB get 413. POST, PUT and PATCH without `Content-Length` get 411. A malformed length gets 400. | `core/security.py`, `core/config.py` | API4; ASVS V4 | `test_body_too_large_is_413`, `test_body_without_length_is_411`, `test_invalid_content_length_is_400` |
+| Request IDs | Every request gets a random ID in `X-Request-ID`, also in error bodies and logs, so a problem report can be traced. | `core/security.py` | ASVS V16; CSF DE.AE | `test_each_request_gets_its_own_id` |
+| Request log without personal data | One line per request: ID, method, path, status, time in ms. Never bodies, query strings, headers or IP addresses. | `core/security.py` | ASVS V16; CSF DE.CM; DPDP data minimisation | `test_request_log_has_no_query_string_or_personal_data` |
+| JSON logs in production | A newline in user text is escaped, so it can't fake extra log lines. | `core/logging.py` | ASVS V16 | production-mode tests |
+| Clean 500 errors | Unexpected errors return "Internal server error." with the request ID. Details go only to the server log. | `core/security.py` | ASVS V16; API8 | `test_unexpected_error_is_a_clean_500`, `test_error_after_the_response_started_is_still_logged` |
+| 422 without input echo | Says where and what is wrong, never the submitted value. | `core/security.py` | ASVS V14, V16 | `test_validation_errors_do_not_echo_input` |
+| Strict request models | `InputModel` rejects unknown fields. Every number has a min and max; money has at most 13 whole digits and 2 decimals. | `core/models.py`, `features/stages/models.py`, `features/calculators/models.py` | ASVS V2; API3, API4 | stage and calculator route tests |
+| Exact money maths | `Decimal` only, half-up rounding, 50-digit precision for rounding, never "-0.00". | `features/calculators/service.py`, `core/formatting.py` | ASVS V2 (business logic); CLAUDE.md rule 25 | `test_extreme_inputs_never_crash`, `test_never_negative_zero` |
+| No `assert` in app logic | Python skips `assert` when run with `-O`, so a check could silently vanish. Replaced with real checks. | `features/stages/service.py` | SSDF PW.5 | ruff S101 |
+| Security lint on every run | Ruff bandit rules (S): S608 SQL built from strings, S105-S107 hardcoded secrets, S311 weak random numbers, and more. Plus ASYNC (blocking calls in async code), PERF, BLE (silent catch-all), T20 (print instead of logging). | `backend/pyproject.toml` | SSDF PW.7; CISA Secure by Design (remove whole classes of bugs) | `uv run ruff check .` passes |
+| Locked dependencies | Exact versions with hashes in `uv.lock`. | `backend/uv.lock` | SSDF PW.4; CSF GV.SC | n/a |
+
+### Rules added to CLAUDE.md
+
+- **21-33 Security:** no SQL injection (bind variables only), validate every input, deny by default, responses
+  leak nothing, money as `Decimal`, logs without personal data, secrets only from env vars, secure defaults,
+  safe outbound calls (SSRF), model output is untrusted (LLM01, LLM05, LLM06), dependencies, proof by tests,
+  infra hardening (CIS).
+- **34-39 Performance:** data structures for fast lookups, do work once, database rules, async rules, small
+  payloads, measure before optimising.
+- **40 Simple code.**
+
+### Not done yet
+
+| Item | When | Standards |
+|---|---|---|
+| Clerk sign-in on every endpoint, deny by default, ownership checks by `business_id` | `users` feature | ASVS V6, V8, V9; API1, API2, API5 |
+| Oracle VPD policies on `business_id` as a second layer; `business_id` in every client-data query | `businesses` and every repository | ASVS V8; API1 |
+| Separate database users: a schema owner for migrations and an app user with only SELECT, INSERT, UPDATE, DELETE (least privilege) | infra, before the first real data | CIS Oracle; ASVS V13 |
+| TLS (TCPS) to every database, and wallet settings for the Autonomous DBs | infra | ASVS V12; CIS |
+| Rate limits: Cloudflare rules plus per-user quotas in Redis | infra and `quotas` | API4, API6 |
+| Secrets as `SecretStr`; `.env.example` with placeholders | first feature with a secret | ASVS V13; SSDF PS.1 |
+| Presidio redaction before LLM calls and tracing | `agents` | DPDP; ASVS V14; LLM02 |
+| Checks on model output and tool calls | `agents`, `boardroom` | LLM01, LLM05, LLM06 |
+| Upload checks: type, size, random names, stored outside the app | `uploads` | ASVS V5 |
+| Dependency vulnerability scan (for example pip-audit) and Dependabot | needs the user's OK (new tool) | SSDF RV.1; CSF ID.RA |
+| GitHub secret scanning, push protection, branch protection on `main` | repo settings, needs the user's OK | SSDF PS.1 |
+| CIS-hardened VMs, Docker and Oracle DB; CIS OCI Foundations Benchmark; Caddy with TLS, a Host allow-list and a body limit; uvicorn with `--no-server-header --no-access-log` | infra | CIS; ASVS V12, V13 |
+| Incident response plan and tested backup restores | before launch | CSF RS, RC |
+| Vulnerability disclosure contact (`SECURITY.md`) | before launch | CISA Secure by Design (transparency) |

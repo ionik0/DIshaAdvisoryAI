@@ -1,22 +1,74 @@
-"""Application settings, read from environment variables and an optional .env file."""
+"""Application settings, read from environment variables and an optional backend/.env file.
+
+Secure by default: with no settings at all the app runs as production (API docs off, JSON logs,
+no cross-origin access, HSTS on). Local development sets APP_ENV=development.
+"""
 
 from __future__ import annotations
 
 from functools import lru_cache
+from typing import Literal
 
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    """All tunable values live here. Each field maps to an UPPER_CASE env var."""
+    """All tunable values. Each field maps to an UPPER_CASE env var (APP_ENV, LOG_LEVEL, ...)."""
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
     app_name: str = "Disha Advisory API"
+    app_env: Literal["production", "development"] = "production"
     log_level: str = "INFO"
-    log_json: bool = False
-    # JSON list in the env var, e.g. CORS_ORIGINS=["https://example.vercel.app"]
-    cors_origins: list[str] = ["http://localhost:3000"]
+    # Websites allowed to call the API from a browser, as a JSON list, for example
+    # CORS_ORIGINS=["https://disha-advisory-vert.vercel.app"]. Empty means none.
+    cors_origins: list[str] = []
+    # Largest request body accepted, in bytes. JSON requests are small; uploads get their own limit.
+    max_body_bytes: int = Field(default=64 * 1024, gt=0)
+
+    # Databases, by logical name only (CLAUDE.md rule 12). Each name has a DSN, a user and a
+    # password, for example DB_ALPHA_DSN=dbhost:1521/FREEPDB1. A database whose DSN is empty is
+    # not set up on this machine. Only app/core/db.py reads these.
+    db_alpha_dsn: str = ""
+    db_alpha_user: str = ""
+    db_alpha_password: SecretStr = SecretStr("")
+    db_stage1_dsn: str = ""
+    db_stage1_user: str = ""
+    db_stage1_password: SecretStr = SecretStr("")
+    db_stage2_dsn: str = ""
+    db_stage2_user: str = ""
+    db_stage2_password: SecretStr = SecretStr("")
+    db_stage3_dsn: str = ""
+    db_stage3_user: str = ""
+    db_stage3_password: SecretStr = SecretStr("")
+    db_stage4_dsn: str = ""
+    db_stage4_user: str = ""
+    db_stage4_password: SecretStr = SecretStr("")
+    db_maint_dsn: str = ""
+    db_maint_user: str = ""
+    db_maint_password: SecretStr = SecretStr("")
+    # Connections per database. Small, because Oracle Database Free has 2 GB of RAM (rule 16).
+    db_pool_max: int = Field(default=4, ge=1, le=5)
+    # Every database call has a time limit (rule 37).
+    db_timeout_s: float = Field(default=5.0, gt=0, le=60)  # to connect, or to get a free connection
+    db_call_timeout_s: float = Field(default=10.0, gt=0, le=120)  # for one query
+
+    @property
+    def is_production(self) -> bool:
+        return self.app_env == "production"
+
+    @model_validator(mode="after")
+    def _refuse_unsafe_production(self) -> Settings:
+        """Stop the app at startup if production settings are unsafe (fail closed)."""
+        if self.is_production:
+            for origin in self.cors_origins:
+                if not origin.startswith("https://"):
+                    raise ValueError(
+                        f"CORS origin {origin!r} is not allowed in production. "
+                        "Use exact https:// origins only."
+                    )
+        return self
 
 
 @lru_cache

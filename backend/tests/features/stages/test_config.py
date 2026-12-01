@@ -37,15 +37,12 @@ def test_max_agents_and_debate():
 
 
 def test_deep_mode_only_in_scaling():
-    deep = [s for s in list_stages() if s.deep_mode]
+    deep = [s for s in list_stages() if s.deep is not None]
     assert [s.id for s in deep] == [StageId.SCALING]
     scaling = deep[0]
-    assert scaling.debate_deep is Debate.ARGUER_PAIRS
+    assert scaling.deep.debate is Debate.ARGUER_PAIRS
     executives = len(scaling.agents) - 1
-    assert scaling.max_agents_deep == 1 + 2 * executives == 11
-    for stage in list_stages():
-        if not stage.deep_mode:
-            assert stage.max_agents_deep is None and stage.debate_deep is None
+    assert scaling.deep.max_agents == 1 + 2 * executives == 11
 
 
 def test_ideation_cmo_is_market_research():

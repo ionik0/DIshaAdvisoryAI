@@ -3,53 +3,71 @@
 FastAPI API, boardroom orchestrator, agents and Celery workers. Organised in vertical slices:
 read the "Code structure" section of the root `CLAUDE.md` first.
 
-Status: features are built one at a time. Built so far: `stages`, `calculators`.
+Status: features are built one at a time. Built so far: `stages`, `calculators`, the security
+baseline in `app/core/` (see docs/SECURITY_UPDATES.md), and the DB foundation.
 
 ## Build order
 
 One feature at a time; each is tested and approved before the next (CLAUDE.md, "Feature loop").
 
-0. stages (built) -> 1. calculators (built) -> 2. DB foundation (core/db.py, oracle adapter,
-Alembic alpha) -> 3. users -> 4. consent -> 5. businesses -> 6. sessions -> 7. pricing -> 8. quotas ->
-9. agents -> 10. boardroom + verdicts -> 11. memory -> 12. uploads -> 13. voice -> 14. consultant ->
-15. privacy
+0. stages (built) -> 1. calculators (built) -> 2. DB foundation (built: core/db.py, oracle
+adapter, Alembic alpha) -> 3. users -> 4. consent -> 5. businesses -> 6. sessions -> 7. quotas -> 8. agents ->
+9. boardroom + verdicts -> 10. memory -> 11. uploads -> 12. voice -> 13. consultant -> 14. privacy
+
+On hold: **pricing**, until the team decides the prices. `quotas` starts with limits from settings.
 
 ## Commands (run from `backend/`)
 
 ```
 uv sync                                        # install (Python 3.11+)
 uv run pytest                                  # tests (no DB, no keys, no network)
-uv run ruff check .                            # lint
+uv run ruff check .                            # lint, including security checks
+
+$env:APP_ENV = "development"                   # once per terminal: turns on /docs
 uv run uvicorn app.main:app --reload --port 8000
+
+uv run alembic --name alpha upgrade head --sql  # print migration SQL, no database needed
+uv run alembic --name alpha upgrade head        # apply migrations to Alpha (needs DB_ALPHA_*)
+uv run alembic --name alpha revision -m "..."   # start a new migration file
 ```
 
 If `uv` is not on your PATH, use `python -m uv` instead (for example `python -m uv run pytest`).
+Instead of setting `APP_ENV` in each terminal, you can put `APP_ENV=development` in `backend/.env`.
 
-Settings come from env vars or `backend/.env` (gitignored): `APP_NAME`, `LOG_LEVEL`, `LOG_JSON`,
-`CORS_ORIGINS` (JSON list). All have safe defaults.
+## Settings
 
-## Built features
+From env vars or `backend/.env` (gitignored). With none set, the app runs as production.
 
-### stages
-The stage -> agents table from docs/BOARD.md, in `app/features/stages/config.py` (the only copy).
-- `GET /api/stages`, `GET /api/stages/{id}`: stage ranges, allowed agents, max agents, debate, Deep mode.
-- `POST /api/stages/{id}/fit-check`: soft warning when New Business numbers don't fit the stage. Saves nothing.
-- `service.check_plan(stage_id, executives, deep)`: the boardroom calls this before running agents (rule 18).
+| Variable | Default | Meaning |
+|---|---|---|
+| `APP_ENV` | `production` | `development` turns on `/docs` and readable logs, and turns off HSTS |
+| `LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING` or `ERROR` |
+| `CORS_ORIGINS` | `[]` | Websites allowed to call the API, as a JSON list. Production accepts `https://` only |
+| `MAX_BODY_BYTES` | `65536` | Largest request body (64 KB) |
+| `DB_<NAME>_DSN`, `DB_<NAME>_USER`, `DB_<NAME>_PASSWORD` | empty | One set per logical database: `ALPHA`, `STAGE1`-`STAGE4`, `MAINT`. DSN is an Oracle connect string such as `dbhost:1521/FREEPDB1`. Empty DSN means not set up here |
+| `DB_POOL_MAX` | `4` | Connections per database (1 to 5) |
+| `DB_TIMEOUT_S` | `5` | Seconds to connect, or to wait for a free connection |
+| `DB_CALL_TIMEOUT_S` | `10` | Seconds one query may take |
 
-### calculators
-All money maths (rule 19). Agents call `service.py` and quote the result; the model never calculates.
-Rules are in docs/DECISIONS.md, "Calculator rules".
-- `POST /api/calculators/<name>` for: `gross-margin`, `contribution-per-unit`, `burn-rate`, `runway`,
-  `break-even-units`, `break-even-revenue`, `cac`, `ltv`, `ltv-to-cac`, `cac-payback`. Saves nothing.
-- Every result has the same shape: `name`, `status` (`ok` or `cannot_compute`), `value` (a string such
-  as `"2.35"`, or null), `unit`, `formula`, `inputs`, `reason`, `message`.
-- "Can't be calculated" is a normal 200 answer with a `reason`. Bad input (negative money, a
-  percentage above 100, a missing field) is a 422 error.
+Tests never read the `DB_*` values above (they are blanked in `tests/conftest.py`). The optional
+live test reads `DB_TEST_DSN`, `DB_TEST_USER` and `DB_TEST_PASSWORD`, and refuses any user whose
+name doesn't end in `_TEST`.
+
+## Security baseline (all endpoints)
+
+`app/core/security.py` checks every request: body size limit (413/411), request ID in `X-Request-ID`,
+security headers, clean 500 errors, and a request log without personal data. Request bodies extend
+`InputModel` (`app/core/models.py`), so unknown fields get a 422. Details and the standards each item
+meets: docs/SECURITY_UPDATES.md.
+
+## Folder structure
 
 ```
 backend/
   app/
-    core/              config, ports.py, container.py, logging, db.py (logical DB names only)
+    main.py            builds the app: middleware, routers, health check
+    core/              config, logging, formatting, models (InputModel), security; later
+                       ports.py, container.py, db.py (logical DB names only)
     adapters/          one folder per external service, each with a fake in fake/
       oracle/          python-oracledb pools for alpha, stage1-4, maint
       groq/            LLM calls (gpt-oss-120b, gpt-oss-20b)
@@ -76,19 +94,63 @@ backend/
       calculators/     margin, runway, break-even, CAC, LTV (all numbers come from here)
       verdicts/        Viable / Viable with conditions / Not viable, pivots on request
       memory/          confirmed business facts, rolling window
-      pricing/         per-stage plans: price, sessions, Deep credits, Premium (demo values)
       quotas/          per-user limits and Groq rate limiting
       voice/           voice questions (English, Hinglish)
       uploads/         founder documents
       consultant/      Personalised Call requests
       privacy/         DPDP deletion job (only hard-delete path)
+      pricing/         per-stage plans and prices (on hold until prices are decided)
   migrations/
     alpha/             Alembic for the Alpha DB
     stage/             Alembic for stage1-stage4 (same schema)
   tests/
+    core/              security baseline and formatting
     adapters/
     features/<feature>/  mirrors app/features
 ```
 
-Each feature folder will hold `models.py`, `service.py` (the only entry point for other features),
+Each feature folder holds `models.py`, `service.py` (the only entry point for other features),
 `repository.py`, and `routes.py` / `tasks.py` when needed.
+
+## Built features
+
+### DB foundation (`app/core/` and `app/adapters/`, not a feature folder)
+How every feature reaches Oracle. No endpoints.
+- `core/ports.py`: the `Database` interface: `fetch_one`, `fetch_all` (needs
+  `FETCH FIRST :limit ROWS ONLY`, max 1,000 rows), `execute`, `execute_many`. SQL with `:name`
+  placeholders; values passed separately. Rows come back as dicts, NUMBER as `Decimal`.
+- `core/db.py`: logical names (`alpha`, `stage1`-`stage4`, `maint`) to settings; `Databases`
+  registry; `get_databases` dependency; SQL rules checked before every statement (reads are
+  SELECT/WITH; writes are INSERT/UPDATE/DELETE/MERGE; UPDATE and DELETE need WHERE; no DDL).
+- `adapters/oracle/database.py`: python-oracledb thin mode, one pool per database (min 1,
+  max 4), timeouts on connect, pool wait and each query.
+- `adapters/fake/database.py`: `FakeDatabase` for feature tests (queue answers, read calls).
+- `core/container.py`: opens the pools at startup, checks each database, logs the result.
+- A database that is not set up or is down gives 503 "Service temporarily unavailable." with
+  the request ID. The log gets the logical name and an error code, never the host.
+- Alembic for Alpha (`alembic.ini`, `migrations/alpha/`). No tables yet. Downgrades raise an
+  error; a test fails if a migration removes or renames anything.
+
+Usage in a feature (repository code):
+```python
+row = await databases.get("alpha").fetch_one(
+    "SELECT name FROM users WHERE user_id = :user_id", {"user_id": user_id}
+)
+```
+
+### stages
+The stage -> agents table from docs/BOARD.md, in `app/features/stages/config.py` (the only copy).
+- `GET /api/stages`, `GET /api/stages/{id}`: stage ranges, allowed agents, max agents, debate, and `deep`
+  (Deep mode settings, or null when the stage has none; only Scaling has them).
+- `POST /api/stages/{id}/fit-check`: soft warning when New Business numbers don't fit the stage. Saves nothing.
+- `service.check_plan(stage_id, executives, deep)`: the boardroom calls this before running agents (rule 18).
+
+### calculators
+All money maths (rule 19). Agents call `service.py` and quote the result; the model never calculates.
+Rules are in docs/DECISIONS.md, "Calculator rules".
+- `POST /api/calculators/<name>` for: `gross-margin`, `contribution-per-unit`, `burn-rate`, `runway`,
+  `break-even-units`, `break-even-revenue`, `cac`, `ltv`, `ltv-to-cac`, `cac-payback`. Saves nothing.
+- Every result has the same shape: `name`, `status` (`ok` or `cannot_compute`), `value` (a string such
+  as `"2.35"`, or null), `unit`, `formula`, `inputs`, `reason`, `message`.
+- "Can't be calculated" is a normal 200 answer with a `reason`. Bad input (negative money, more than 13
+  whole digits or 2 decimals, a percentage above 100, an unknown or missing field) is a 422 error.

@@ -5,9 +5,11 @@ Used by stages (fit warnings) and calculators (result messages). Example: 250000
 
 from __future__ import annotations
 
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import ROUND_HALF_UP, Context, Decimal
 
 _PAISA = Decimal("0.01")
+# Rounding works on up to 50 digits, so even the largest allowed amount never overflows.
+_WIDE = Context(prec=50)
 
 
 def group_indian(number: int) -> str:
@@ -32,9 +34,9 @@ def inr(amount: Decimal | int) -> str:
 
     Rounds half up to the paisa first, so 2.345 shows as ₹2.35.
     """
-    value = Decimal(amount).quantize(_PAISA, rounding=ROUND_HALF_UP)
+    value = Decimal(amount).quantize(_PAISA, rounding=ROUND_HALF_UP, context=_WIDE)
     sign = "-" if value < 0 else ""
-    value = abs(value)
+    value = value.copy_abs()
     rupees = int(value)
     paise = int((value - rupees) * 100)
     text = f"{sign}₹{group_indian(rupees)}"

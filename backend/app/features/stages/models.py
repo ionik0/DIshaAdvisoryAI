@@ -6,6 +6,8 @@ from enum import IntEnum, StrEnum
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.core.models import InputModel
+
 
 class StageId(IntEnum):
     """The four startup stages, numbered as the founder sees them."""
@@ -50,6 +52,15 @@ class Range(BaseModel):
         return value >= self.min and (self.max is None or value <= self.max)
 
 
+class DeepMode(BaseModel):
+    """Deep mode settings. Only Scaling has them."""
+
+    model_config = ConfigDict(frozen=True)
+
+    max_agents: int  # Strategist included
+    debate: Debate
+
+
 class Stage(BaseModel):
     """One startup stage: what fits it and which agents it may use."""
 
@@ -62,22 +73,20 @@ class Stage(BaseModel):
     team_size: Range
     users: Range
     users_are_paying: bool  # stages 3 and 4 count paying users, not all users
-    agents: tuple[AgentRole, ...]  # always includes the Strategist; no Arguer
+    agents: tuple[AgentRole, ...]  # always includes the Strategist; never the Arguer
     max_agents: int  # per question, Strategist included
     debate: Debate
-    deep_mode: bool = False
-    max_agents_deep: int | None = None
-    debate_deep: Debate | None = None
+    deep: DeepMode | None = None  # None: Deep mode is not available in this stage
     agent_modes: dict[AgentRole, str] = Field(default_factory=dict)
 
 
-class FitInput(BaseModel):
+class FitInput(InputModel):
     """Numbers from the New Business form. Missing numbers are not checked."""
 
-    capital_inr: int | None = Field(default=None, ge=0)
-    team_size: int | None = Field(default=None, ge=0)
-    users: int | None = Field(default=None, ge=0)
-    paying_users: int | None = Field(default=None, ge=0)
+    capital_inr: int | None = Field(default=None, ge=0, le=10**15)
+    team_size: int | None = Field(default=None, ge=0, le=10_000_000)
+    users: int | None = Field(default=None, ge=0, le=10**10)
+    paying_users: int | None = Field(default=None, ge=0, le=10**10)
 
 
 class FitWarning(BaseModel):

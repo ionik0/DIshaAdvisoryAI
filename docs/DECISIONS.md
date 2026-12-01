@@ -21,6 +21,38 @@ Ask the user before acting on any of these.
    and Celery workers on a 2 OCPU / 12 GB ARM VM. Measure latency and RAM before committing.
 10. Who writes the real KB content, and in which languages.
 
+## 2026-12-01: Database access: python-oracledb at runtime, Alembic for migrations
+- **Decision:** The API runs SQL through python-oracledb directly (async pools, thin mode), behind
+  the `Database` port in `app/core/ports.py`. SQLAlchemy is used only by Alembic for migrations.
+  Each logical database has `DB_<NAME>_DSN`, `_USER` and `_PASSWORD`. Statements are checked
+  before they run (no DDL, no UPDATE/DELETE without WHERE, row limits on lists). Each statement
+  commits on its own (autocommit), since there are no multi-statement transactions yet.
+  Downgrades are turned off: a mistake is fixed with a new forward migration.
+- **Why:** Hand-written SQL with bind variables is the simplest to read (like JDBC) and the
+  fastest; an ORM would add a layer we don't need. Alembic gives versioned, reviewed schema
+  changes. Downgrades can drop data (Rule 0).
+- **Consequence:** A feature that needs a transaction across several statements adds it to the
+  port when it is built. The backend has no `DB_KB_*` settings; it reaches the KB through the
+  `kb/` service.
+
+## 2026-11-30: Security baseline, secure by default
+- **Decision:** The backend follows OWASP ASVS 5.0 Level 2, the OWASP API Security Top 10 and Top 10 for
+  LLM Applications, NIST SSDF, NIST CSF 2.0, CISA Secure by Design and CIS Benchmarks (CLAUDE.md rules
+  21-33). With no settings the app runs as production: API docs off, JSON logs, no cross-origin access,
+  HSTS on. Developers set `APP_ENV=development`. One middleware (`app/core/security.py`) handles body
+  limits, request IDs, security headers, clean errors and the request log. Ruff runs its bandit security
+  rules on every lint. Performance and simple-code rules (34-40) were added at the same time.
+- **Why:** We will hold founders' business data and handle money. With secure defaults, a missed setting
+  can't open the API by accident.
+- **Consequence:** Locally, `/docs` needs `APP_ENV=development`. Every security change is listed in
+  `docs/SECURITY_UPDATES.md`. The Stage API now returns Deep mode as one `deep` object (or null) instead
+  of three fields.
+
+## 2026-11-30: Pricing on hold
+- **Decision:** `pricing` waits until the team decides the prices. Every other feature is built and tested
+  first. `quotas` starts with limits from settings and reads plans from `pricing` once it exists.
+- **Why:** The prices are not decided, and we don't invent numbers (rule 7).
+
 ## 2026-11-30: Calculator rules
 - **Decision:** `calculators` does all money maths (rule 19) with these rules:
   - Inputs are per month, in rupees. Percentages are typed as whole numbers: 5 means 5%.
@@ -33,15 +65,18 @@ Ask the user before acting on any of these.
     (each sale loses money). Results built on a negative margin (LTV, LTV:CAC, CAC payback, break-even)
     can't be calculated.
   - Only maths. No "good" or "bad" thresholds in code; those are advice and belong in the KB.
+  - Every input has limits: money at most 13 whole digits (below ₹10 lakh crore) and 2 decimals,
+    percentages at most 2 decimals, up to 100 crore customers. Rounding uses 50-digit precision, so
+    even the largest allowed inputs can't overflow or crash.
 - **Why:** The AI must never make up numbers, and the same inputs must always give the same answer.
 - **Consequence:** Values are JSON strings such as `"2.35"` so no precision is lost; the frontend
   parses them.
 
-## 2026-11-30: Per-stage data lives in the feature that uses it; pricing before quotas
+## 2026-11-30: Per-stage data lives in the feature that uses it
 - **Decision:** `stages` keeps only the stage table, in one file. Per-stage prompts live with the agent
   that uses them (`agents/<agent>/prompts/<stage>.md`; the Strategist's in `boardroom/prompts/<stage>.md`).
-  Per-stage plans and prices go in a new `pricing` feature, built just before `quotas`, since quotas
-  enforce what a plan allows.
+  Per-stage plans and prices go in a new `pricing` feature (on hold until prices are decided; see
+  "Pricing on hold").
 - **Why:** Things that change together stay together. `stages` stays small and stable because many
   features depend on it, and pricing can be reworked or removed in one folder (slice rule 5).
 - **Consequence:** Prices are demo values until Disha confirms them (rule 7). Taking payments is not

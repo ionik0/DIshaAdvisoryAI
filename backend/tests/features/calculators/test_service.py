@@ -43,18 +43,24 @@ def test_results_have_two_decimals():
 
 
 def test_negative_half_rounds_away_from_zero():
-    # -2.345 -> -2.35, the same as Java's RoundingMode.HALF_UP
-    data = UnitPriceInput(price_per_unit_inr=0, variable_cost_per_unit_inr=D("2.345"))
-    result = calc.contribution_per_unit(data)
-    _ok(result, "-2.35")
-    assert result.message == "Each unit loses ₹2.35: variable cost is more than the price."
+    # (200 - 200.01) / 200 * 100 = -0.005 -> -0.01, the same as Java's RoundingMode.HALF_UP
+    result = calc.gross_margin(GrossMarginInput(revenue_inr=200, cost_of_goods_inr=D("200.01")))
+    _ok(result, "-0.01")
+
+
+def test_never_negative_zero():
+    # -0.001% rounds to 0, shown as "0.00", never "-0.00"
+    data = GrossMarginInput(revenue_inr=1000, cost_of_goods_inr=D("1000.01"))
+    result = calc.gross_margin(data)
+    _ok(result, "0.00")
+    assert result.message == "Gross margin is 0%."
 
 
 def test_large_amounts_stay_exact():
     # ₹1 lakh crore spread over 3 new customers
-    result = calc.cac(CacInput(sales_marketing_spend_inr=10**13, new_customers=3))
-    _ok(result, "3333333333333.33")
-    assert result.message == "CAC is ₹33,33,33,33,33,333.33 per new customer."
+    result = calc.cac(CacInput(sales_marketing_spend_inr=10**12, new_customers=3))
+    _ok(result, "333333333333.33")
+    assert result.message == "CAC is ₹3,33,33,33,33,333.33 per new customer."
 
 
 # --- gross margin ---------------------------------------------------------------------------

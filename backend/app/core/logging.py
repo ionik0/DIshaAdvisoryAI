@@ -1,11 +1,12 @@
-"""Structured logging with the standard library (same as kb/app/core/logging.py).
+"""Logging setup: one line per event, JSON in production and key=value in development.
 
-Usage::
+Usage (standard Python logging):
 
-    log = get_logger(__name__)
+    log = logging.getLogger(__name__)
     log.info("business created", extra={"business_id": business_id})
 
-Extra fields are printed as ``key=value`` (human mode) or as JSON keys (``LOG_JSON=true``).
+Fields passed in ``extra`` are added to the line. Never log personal data, secrets or tokens.
+JSON lines also stop user text from faking extra log lines (a newline is escaped, not printed).
 """
 
 from __future__ import annotations
@@ -13,57 +14,42 @@ from __future__ import annotations
 import json
 import logging
 import sys
-from typing import Any
 
-_RESERVED = set(logging.LogRecord("", 0, "", 0, "", None, None).__dict__) | {
-    "message",
-    "asctime",
-    "taskName",
-}
+# Attributes every log record already has. Anything else on a record came from extra={...}.
+_STANDARD_FIELDS = set(vars(logging.makeLogRecord({}))) | {"message", "asctime", "taskName"}
 
 
-def _extras(record: logging.LogRecord) -> dict[str, Any]:
-    return {k: v for k, v in record.__dict__.items() if k not in _RESERVED}
-
-
-class JsonFormatter(logging.Formatter):
-    """One JSON object per line; good for log collectors in production."""
+class _Formatter(logging.Formatter):
+    def __init__(self, json_lines: bool) -> None:
+        super().__init__()
+        self.json_lines = json_lines
 
     def format(self, record: logging.LogRecord) -> str:
-        payload: dict[str, Any] = {
-            "ts": self.formatTime(record, "%Y-%m-%dT%H:%M:%S"),
-            "level": record.levelname,
-            "logger": record.name,
-            "msg": record.getMessage(),
-            **_extras(record),
-        }
-        if record.exc_info:
-            payload["exc"] = self.formatException(record.exc_info)
-        return json.dumps(payload, default=str)
+        fields = {k: v for k, v in vars(record).items() if k not in _STANDARD_FIELDS}
+        if self.json_lines:
+            line = {
+                "ts": self.formatTime(record, "%Y-%m-%dT%H:%M:%S"),
+                "level": record.levelname,
+                "logger": record.name,
+                "msg": record.getMessage(),
+                **fields,
+            }
+            if record.exc_info:
+                line["exc"] = self.formatException(record.exc_info)
+            return json.dumps(line, default=str)
 
-
-class KeyValueFormatter(logging.Formatter):
-    """Readable single-line logs for local development."""
-
-    def format(self, record: logging.LogRecord) -> str:
-        fields = " ".join(f"{k}={v}" for k, v in _extras(record).items())
-        line = f"{record.levelname:<7} {record.name}: {record.getMessage()}"
+        text = f"{record.levelname:<7} {record.name}: {record.getMessage()}"
         if fields:
-            line = f"{line} | {fields}"
+            text += " | " + " ".join(f"{k}={v}" for k, v in fields.items())
         if record.exc_info:
-            line = f"{line}\n{self.formatException(record.exc_info)}"
-        return line
+            text += "\n" + self.formatException(record.exc_info)
+        return text
 
 
-def configure_logging(level: str = "INFO", json_logs: bool = False) -> None:
-    """Set up the root logger once; safe to call repeatedly."""
+def configure_logging(level: str, json_lines: bool) -> None:
+    """Send all logs to stderr in one format. Safe to call more than once."""
     handler = logging.StreamHandler(sys.stderr)
-    handler.setFormatter(JsonFormatter() if json_logs else KeyValueFormatter())
+    handler.setFormatter(_Formatter(json_lines))
     root = logging.getLogger()
     root.handlers[:] = [handler]
     root.setLevel(level.upper())
-
-
-def get_logger(name: str) -> logging.Logger:
-    """Return a named logger."""
-    return logging.getLogger(name)

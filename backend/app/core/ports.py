@@ -1,0 +1,54 @@
+"""Ports: the interfaces feature code uses to reach outside services (CLAUDE.md slice rule 2).
+
+A port is like a Java interface. Feature code depends only on these, never on a library such as
+oracledb. Real adapters in app/adapters/ implement them, and each has a fake in
+app/adapters/fake/ for tests (slice rule 3).
+"""
+
+from __future__ import annotations
+
+from abc import ABC, abstractmethod
+from collections.abc import Mapping, Sequence
+from typing import Any, LiteralString
+
+Row = dict[str, Any]
+"""One result row: lower-case column name -> value. Oracle NUMBER values arrive as Decimal."""
+
+Params = Mapping[str, Any]
+"""Values for the :name placeholders in a SQL statement."""
+
+
+class Database(ABC):
+    """One logical database (alpha, stage1-stage4 or maint).
+
+    Works like JDBC's PreparedStatement: the SQL uses :name placeholders and the values travel
+    separately, so input can never change the SQL (CLAUDE.md rule 21). The SQL must be a fixed
+    string written in code (that is what LiteralString means; editors flag anything else),
+    never text built from input.
+
+    Every method checks the statement against the SQL rules in app/core/db.py before it runs.
+    """
+
+    @abstractmethod
+    async def fetch_one(self, sql: LiteralString, params: Params) -> Row | None:
+        """The first row of a SELECT, or None when there is no row."""
+
+    @abstractmethod
+    async def fetch_all(self, sql: LiteralString, params: Params, limit: int) -> list[Row]:
+        """The rows of a SELECT that ends with FETCH FIRST :limit ROWS ONLY (rule 36).
+
+        ``limit`` is bound to :limit for you; it must be between 1 and db.MAX_ROWS.
+        """
+
+    @abstractmethod
+    async def execute(self, sql: LiteralString, params: Params) -> int:
+        """Run one INSERT, UPDATE, DELETE or MERGE and commit it. Returns the rows changed."""
+
+    @abstractmethod
+    async def execute_many(self, sql: LiteralString, rows: Sequence[Params]) -> int:
+        """Run one INSERT, UPDATE, DELETE or MERGE for many rows in one round trip (rule 36),
+        then commit. Returns the rows changed."""
+
+    @abstractmethod
+    async def close(self) -> None:
+        """Close every connection. Called once, at shutdown."""
