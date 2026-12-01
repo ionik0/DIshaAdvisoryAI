@@ -16,7 +16,11 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     """All tunable values. Each field maps to an UPPER_CASE env var (APP_ENV, LOG_LEVEL, ...)."""
 
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+    # hide_input_in_errors: a bad setting must not print the other settings (passwords, keys)
+    # into the startup error.
+    model_config = SettingsConfigDict(
+        env_file=".env", env_file_encoding="utf-8", extra="ignore", hide_input_in_errors=True
+    )
 
     app_name: str = "Disha Advisory API"
     app_env: Literal["production", "development"] = "production"
@@ -54,6 +58,14 @@ class Settings(BaseSettings):
     db_timeout_s: float = Field(default=5.0, gt=0, le=60)  # to connect, or to get a free connection
     db_call_timeout_s: float = Field(default=10.0, gt=0, le=120)  # for one query
 
+    # Sign-in (Clerk). Tokens are checked with Clerk's public key, with no call to Clerk.
+    # CLERK_JWT_KEY: the PEM public key from the Clerk dashboard (API keys, "Show JWT public key").
+    # CLERK_ISSUER: the Clerk Frontend API URL, which tokens carry in "iss".
+    # CLERK_AUTHORIZED_PARTIES: our frontend origins, as a JSON list; tokens carry one in "azp".
+    clerk_jwt_key: SecretStr = SecretStr("")
+    clerk_issuer: str = ""
+    clerk_authorized_parties: list[str] = []
+
     @property
     def is_production(self) -> bool:
         return self.app_env == "production"
@@ -61,13 +73,22 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def _refuse_unsafe_production(self) -> Settings:
         """Stop the app at startup if production settings are unsafe (fail closed)."""
-        if self.is_production:
-            for origin in self.cors_origins:
-                if not origin.startswith("https://"):
-                    raise ValueError(
-                        f"CORS origin {origin!r} is not allowed in production. "
-                        "Use exact https:// origins only."
-                    )
+        if not self.is_production:
+            return self
+        for origin in self.cors_origins:
+            if not origin.startswith("https://"):
+                raise ValueError(
+                    f"CORS origin {origin!r} is not allowed in production. "
+                    "Use exact https:// origins only."
+                )
+        # Without these, nobody could sign in; refuse to start rather than run half set up.
+        if not self.clerk_jwt_key.get_secret_value():
+            raise ValueError("CLERK_JWT_KEY is required in production.")
+        if not self.clerk_issuer.startswith("https://"):
+            raise ValueError("CLERK_ISSUER must be the https:// Clerk Frontend API URL.")
+        parties = self.clerk_authorized_parties
+        if not parties or not all(party.startswith("https://") for party in parties):
+            raise ValueError("CLERK_AUTHORIZED_PARTIES must list https:// frontend origins.")
         return self
 
 

@@ -4,14 +4,15 @@ FastAPI API, boardroom orchestrator, agents and Celery workers. Organised in ver
 read the "Code structure" section of the root `CLAUDE.md` first.
 
 Status: features are built one at a time. Built so far: `stages`, `calculators`, the security
-baseline in `app/core/` (see docs/SECURITY_UPDATES.md), and the DB foundation.
+baseline in `app/core/` (see docs/SECURITY_UPDATES.md), the DB foundation, and `users`
+(Clerk sign-in; every endpoint except `/api/health` needs it).
 
 ## Build order
 
 One feature at a time; each is tested and approved before the next (CLAUDE.md, "Feature loop").
 
 0. stages (built) -> 1. calculators (built) -> 2. DB foundation (built: core/db.py, oracle
-adapter, Alembic alpha) -> 3. users -> 4. consent -> 5. businesses -> 6. sessions -> 7. quotas -> 8. agents ->
+adapter, Alembic alpha) -> 3. users (built) -> 4. consent -> 5. businesses -> 6. sessions -> 7. quotas -> 8. agents ->
 9. boardroom + verdicts -> 10. memory -> 11. uploads -> 12. voice -> 13. consultant -> 14. privacy
 
 On hold: **pricing**, until the team decides the prices. `quotas` starts with limits from settings.
@@ -32,6 +33,8 @@ uv run alembic --name alpha revision -m "..."   # start a new migration file
 ```
 
 If `uv` is not on your PATH, use `python -m uv` instead (for example `python -m uv run pytest`).
+Alembic reads the app settings, so locally it also needs `APP_ENV=development` (production
+refuses to load without the Clerk settings).
 Instead of setting `APP_ENV` in each terminal, you can put `APP_ENV=development` in `backend/.env`.
 
 ## Settings
@@ -45,6 +48,9 @@ From env vars or `backend/.env` (gitignored). With none set, the app runs as pro
 | `CORS_ORIGINS` | `[]` | Websites allowed to call the API, as a JSON list. Production accepts `https://` only |
 | `MAX_BODY_BYTES` | `65536` | Largest request body (64 KB) |
 | `DB_<NAME>_DSN`, `DB_<NAME>_USER`, `DB_<NAME>_PASSWORD` | empty | One set per logical database: `ALPHA`, `STAGE1`-`STAGE4`, `MAINT`. DSN is an Oracle connect string such as `dbhost:1521/FREEPDB1`. Empty DSN means not set up here |
+| `CLERK_JWT_KEY` | empty | Clerk's PEM public key (dashboard, API keys, "Show JWT public key"). Required in production |
+| `CLERK_ISSUER` | empty | Clerk Frontend API URL (`https://...`), checked against the token's `iss`. Required in production |
+| `CLERK_AUTHORIZED_PARTIES` | `[]` | Frontend origins as a JSON list, checked against the token's `azp`, for example `["https://disha-advisory-vert.vercel.app"]`. Production accepts `https://` only |
 | `DB_POOL_MAX` | `4` | Connections per database (1 to 5) |
 | `DB_TIMEOUT_S` | `5` | Seconds to connect, or to wait for a free connection |
 | `DB_CALL_TIMEOUT_S` | `10` | Seconds one query may take |
@@ -55,6 +61,7 @@ name doesn't end in `_TEST`.
 
 ## Security baseline (all endpoints)
 
+Every endpoint needs a signed-in user except `GET /api/health` (see "users" below).
 `app/core/security.py` checks every request: body size limit (413/411), request ID in `X-Request-ID`,
 security headers, clean 500 errors, and a request log without personal data. Request bodies extend
 `InputModel` (`app/core/models.py`), so unknown fields get a 422. Details and the standards each item
@@ -113,6 +120,25 @@ Each feature folder holds `models.py`, `service.py` (the only entry point for ot
 `repository.py`, and `routes.py` / `tasks.py` when needed.
 
 ## Built features
+
+### users
+Sign-in with Clerk, and the founder's own row in Alpha.
+- `service.current_user`: FastAPI dependency that checks the `Authorization: Bearer <token>`
+  Clerk session token (RS256 signature with `CLERK_JWT_KEY`, `exp`, `nbf`, `iss`, `azp`, user
+  ID format). No call to Clerk. `app/main.py` puts it on every router except `/api/health`.
+  A missing or bad token gives 401 "Sign-in required." with `WWW-Authenticate: Bearer`; the
+  log records the reason code, never the token.
+- `GET /api/users/me`: the founder's `user_id` (the Clerk user ID) and `created_at`. The row is
+  created on the first call. The user ID comes only from the token.
+- Alpha table `users` (migration `2026_12_01_41ec97a589bb_create_users.py`): `user_id`,
+  `created_at`, `deleted_at`. No name, email or phone: Clerk holds those.
+- Other features take the founder with
+  `user: Annotated[CurrentUser, Depends(users.service.current_user)]`.
+
+To try it in Swagger: sign in on a frontend page that uses this Clerk app, run
+`await window.Clerk.session.getToken()` in the browser console, and paste the token into the
+Authorize button on `/docs`. That page's origin must be in `CLERK_AUTHORIZED_PARTIES`.
+Tokens last about a minute, so get a fresh one before each try.
 
 ### DB foundation (`app/core/` and `app/adapters/`, not a feature folder)
 How every feature reaches Oracle. No endpoints.

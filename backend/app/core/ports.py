@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from typing import Any, LiteralString
 
 Row = dict[str, Any]
@@ -52,3 +53,32 @@ class Database(ABC):
     @abstractmethod
     async def close(self) -> None:
         """Close every connection. Called once, at shutdown."""
+
+
+# --- sign-in --------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class VerifiedToken:
+    """What a valid sign-in token proves: who the founder is."""
+
+    user_id: str
+
+
+class InvalidTokenError(Exception):
+    """A sign-in token is missing, expired, forged or for another app.
+
+    ``reason`` is a short code for the log, such as "expired". The token itself is never logged.
+    """
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
+class TokenVerifier(ABC):
+    """Checks a sign-in token (Clerk today)."""
+
+    @abstractmethod
+    def verify(self, token: str) -> VerifiedToken:
+        """The founder the token belongs to. Raises InvalidTokenError if it isn't valid."""

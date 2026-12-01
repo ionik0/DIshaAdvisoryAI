@@ -1,8 +1,15 @@
 from fastapi.testclient import TestClient
 
 from app.main import create_app
+from tests.clerk_test_keys import auth_header
 
-client = TestClient(create_app())
+client = TestClient(create_app(), headers=auth_header())
+
+
+def test_sign_in_required():
+    anonymous = TestClient(create_app())
+    assert anonymous.get("/api/stages").status_code == 401
+    assert anonymous.post("/api/stages/1/fit-check", json={}).status_code == 401
 
 
 def test_list_stages():

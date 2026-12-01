@@ -2,17 +2,26 @@
 
 CLAUDE.md Rule 0: tests never touch a real database. Any DB settings from the shell or
 backend/.env are blanked here, before the app is imported (env vars win over the .env file).
+Clerk settings point at a made-up test instance (tests/clerk_test_keys.py).
 Only the optional live test (tests/adapters/oracle/test_live.py) reads its own DB_TEST_*
 settings, and it refuses any user whose name doesn't end in _TEST.
 """
 
+import json
 import os
 
 import pytest
 
+from tests import clerk_test_keys
+
 for _db in ("ALPHA", "STAGE1", "STAGE2", "STAGE3", "STAGE4", "MAINT"):
     for _part in ("DSN", "USER", "PASSWORD"):
         os.environ[f"DB_{_db}_{_part}"] = ""
+
+# Sign-in uses the made-up test Clerk instance, never real keys from the shell or .env.
+os.environ["CLERK_JWT_KEY"] = clerk_test_keys.PUBLIC_PEM
+os.environ["CLERK_ISSUER"] = clerk_test_keys.ISSUER
+os.environ["CLERK_AUTHORIZED_PARTIES"] = json.dumps([clerk_test_keys.FRONTEND])
 
 
 @pytest.fixture

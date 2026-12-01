@@ -22,12 +22,30 @@ as any security work (CLAUDE.md rules 21-33). File paths are relative to `backen
 | SQL injection | The only way to run SQL is the `Database` port: bind variables, fixed SQL text (`LiteralString`), statement checks before each run, ruff S608. No tables or queries exist yet. |
 | Database safety | Done for the foundation: no DDL at runtime, no UPDATE/DELETE without WHERE, row limits, downgrades off, tests can't reach a real database. |
 | Input validation | Done for every current endpoint: unknown fields rejected, limits on every number. |
-| Sign-in and access control | Not built yet (`users` feature). Current endpoints are public and hold no personal data. |
+| Sign-in and access control | Done: Clerk tokens checked on every endpoint except `/api/health` (deny by default). Ownership checks by `business_id` come with `businesses`. |
 | Security headers, body limits, error handling, request log | Done. |
 | Secrets | Database passwords are `SecretStr` settings from env vars; never in code, URLs or logs. `.env.example` still to do. |
 | Rate limiting | Not yet (Cloudflare rules and the `quotas` feature). |
 | Dependency vulnerability scanning | Not yet (a new tool needs the user's OK). |
 | Infra hardening (CIS) | Not yet (no infra built). |
+
+## 2026-12-01: Sign-in (users feature)
+
+New package (approved by the user): `pyjwt[crypto]` 2.15.1, no known vulnerabilities on PyPI.
+Chosen over Clerk's SDK to keep the runtime small. The check follows Clerk's "manual JWT
+verification" guide.
+
+| Control | What it does | Files | Standards | Tests |
+|---|---|---|---|---|
+| Deny by default | Every router is mounted inside one router that requires sign-in. Only `/api/health` is public. Stages and calculators now need sign-in too. | `main.py` | ASVS V8; API5; CISA (secure defaults); rule 23 | `test_sign_in_required` (stages, calculators), `test_health_stays_public` |
+| Token check | RS256 only (no `none`, no HS256 with the public key), signature with Clerk's public key, `exp` and `nbf` with 5 s leeway, `iss` must match, `azp` must be one of our frontend origins, all six claims required, user ID must look like a Clerk ID, tokens over 4,096 characters refused before decoding. No call to Clerk. | `adapters/clerk/verifier.py` | ASVS V9 (tokens), V6; API2 | `tests/adapters/clerk/test_verifier.py` (expired, not yet valid, wrong issuer, wrong site, missing claims, other key, unsigned, key confusion, bad user ID, garbage, too long) |
+| User ID only from the token | The founder's ID comes only from a verified token, never from a header, query or body. | `features/users/service.py` | API1; rule 23 | `test_user_id_comes_only_from_the_token` |
+| Clean 401 | "Sign-in required." with the request ID and `WWW-Authenticate: Bearer`. The database is never touched. | `core/security.py` | ASVS V16; API8 | `test_no_valid_token_is_401` |
+| Failed sign-ins logged | Each rejection is logged with the request ID and a reason code ("expired", "wrong_azp", ...), never the token. | `core/security.py` | ASVS V16; CSF DE.CM; rule 26 | `test_rejected_sign_in_is_logged_without_the_token` |
+| Fail closed | Production refuses to start without `CLERK_JWT_KEY`, an `https://` issuer and `https://` frontend origins. A bad key stops startup. In development without Clerk settings, every protected endpoint answers 401. | `core/config.py`, `core/container.py`, `adapters/clerk/verifier.py` | CISA (secure defaults); rule 28 | `test_production_refuses_to_start_without_sign_in`, `test_bad_key_stops_startup`, `test_without_clerk_settings_everything_is_401` |
+| Settings errors hide inputs | A bad setting no longer prints the other settings (passwords, keys) in the startup error (`hide_input_in_errors`). | `core/config.py` | ASVS V13, V16; rule 27 | `test_settings_errors_do_not_print_other_settings` |
+| Data minimisation | The Alpha `users` table holds only the Clerk user ID, `created_at` and `deleted_at`. No name, email or phone. The user ID is not logged. | `migrations/alpha/versions/2026_12_01_41ec97a589bb_create_users.py` | DPDP; ASVS V14 | `test_migrations_only_add` |
+| Tests never use real keys | Tests make their own RSA key pair at start and sign their own tokens; conftest replaces any Clerk settings from the shell or `.env`. | `tests/clerk_test_keys.py`, `tests/conftest.py` | SSDF PW.8 | all tests |
 
 ## 2026-12-01: Database foundation
 
@@ -102,7 +120,8 @@ Five problems were found:
 
 | Item | When | Standards |
 |---|---|---|
-| Clerk sign-in on every endpoint, deny by default, ownership checks by `business_id` | `users` feature | ASVS V6, V8, V9; API1, API2, API5 |
+| Ownership checks by `business_id` (404 for another founder's business) | `businesses` | ASVS V8; API1 |
+| Clerk data stored outside India (open question 2 in DECISIONS.md) | before launch | DPDP |
 | Oracle VPD policies on `business_id` as a second layer; `business_id` in every client-data query | `businesses` and every repository | ASVS V8; API1 |
 | Separate database users: a schema owner for migrations and an app user with only SELECT, INSERT, UPDATE, DELETE (least privilege) | infra, before the first real data | CIS Oracle; ASVS V13 |
 | TLS (TCPS) to every database, and wallet settings for the Autonomous DBs | infra | ASVS V12; CIS |

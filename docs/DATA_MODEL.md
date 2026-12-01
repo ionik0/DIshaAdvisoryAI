@@ -7,7 +7,7 @@ Where each DB physically runs: [ARCHITECTURE.md](ARCHITECTURE.md#logical-databas
 ## Alpha DB
 
 ```
-users          (user_id PK, name, email, phone, plan, created_at)
+users          (user_id PK = Clerk user ID, created_at, deleted_at)   built; name, email, phone stay in Clerk
 businesses     (business_id PK, user_id FK, name, industry, size, employees, stage, capital,
                 team_size, users_count, paying_customers, profile_json, stage_db,
                 created_at, updated_at)

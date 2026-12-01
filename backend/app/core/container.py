@@ -8,12 +8,23 @@ from __future__ import annotations
 import asyncio
 import logging
 
+from app.adapters.clerk.verifier import ClerkTokenVerifier
 from app.adapters.oracle.database import OracleDatabase
 from app.core.config import Settings
 from app.core.db import DB_NAMES, Databases, DatabaseUnavailableError, DbName, configured_targets
-from app.core.ports import Database
+from app.core.ports import Database, TokenVerifier
 
 log = logging.getLogger(__name__)
+
+
+def build_token_verifier(settings: Settings) -> TokenVerifier | None:
+    """The sign-in checker, or None when Clerk is not set up (allowed only in development,
+    where every protected endpoint then answers 401). A bad key stops the app at startup."""
+    key = settings.clerk_jwt_key.get_secret_value()
+    if not key:
+        log.info("sign-in not set up here: protected endpoints answer 401")
+        return None
+    return ClerkTokenVerifier(key, settings.clerk_issuer, settings.clerk_authorized_parties)
 
 
 async def open_databases(settings: Settings) -> Databases:

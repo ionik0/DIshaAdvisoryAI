@@ -2,15 +2,20 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.main import create_app
+from tests.clerk_test_keys import auth_header
 
-client = TestClient(create_app())
-
+client = TestClient(create_app(), headers=auth_header())
 _UNIT = {"price_per_unit_inr": 500, "variable_cost_per_unit_inr": 350}
 _BREAK_EVEN = {**_UNIT, "monthly_fixed_costs_inr": 6200}
 _BURN = {"monthly_expenses_inr": 250000, "monthly_revenue_inr": 50000}
 _LTV = {"revenue_per_customer_inr": 1000, "gross_margin_percent": 40, "monthly_churn_percent": 4}
 _CAC = {"sales_marketing_spend_inr": 90000, "new_customers": 30}
 _PAYBACK = {**_CAC, "revenue_per_customer_inr": 1000, "gross_margin_percent": 40}
+
+
+def test_sign_in_required():
+    response = TestClient(create_app()).post("/api/calculators/cac", json=_CAC)
+    assert response.status_code == 401
 
 
 @pytest.mark.parametrize(

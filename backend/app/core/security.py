@@ -131,6 +131,26 @@ async def validation_error(request: Request, exc: RequestValidationError) -> JSO
     return JSONResponse({"detail": errors}, status_code=422)
 
 
+class NotSignedInError(Exception):
+    """The request has no valid sign-in token. The API answers 401.
+
+    ``reason`` is a short code for the log ("no_token", "expired", ...), never the token.
+    """
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
+async def not_signed_in(request: Request, exc: NotSignedInError) -> JSONResponse:
+    """401 that says only "Sign-in required." Why it failed goes to the log (a security event)."""
+    request_id = request.state.request_id
+    log.warning("sign-in rejected", extra={"request_id": request_id, "reason": exc.reason})
+    response = _error(401, "Sign-in required.", request_id)
+    response.headers["WWW-Authenticate"] = "Bearer"
+    return response
+
+
 async def service_unavailable(request: Request, exc: Exception) -> JSONResponse:
     """503 when something the request needs (a database, for now) is down or not set up here.
 

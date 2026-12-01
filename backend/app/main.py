@@ -11,17 +11,25 @@ import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import APIRouter, Depends, FastAPI
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import Settings, get_settings
-from app.core.container import open_databases
+from app.core.container import build_token_verifier, open_databases
 from app.core.db import Databases, DatabaseUnavailableError
 from app.core.logging import configure_logging
-from app.core.security import SecurityMiddleware, service_unavailable, validation_error
+from app.core.security import (
+    NotSignedInError,
+    SecurityMiddleware,
+    not_signed_in,
+    service_unavailable,
+    validation_error,
+)
 from app.features.calculators.routes import router as calculators_router
 from app.features.stages.routes import router as stages_router
+from app.features.users.routes import router as users_router
+from app.features.users.service import current_user
 
 API_PREFIX = "/api"  # Caddy forwards /api/* to this app unchanged
 
@@ -51,6 +59,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         lifespan=lifespan,
     )
     api.state.databases = Databases({})  # none until startup opens them
+    api.state.token_verifier = build_token_verifier(settings)
 
     # The last middleware added is the outermost, so SecurityMiddleware sees every request first.
     if settings.cors_origins:
@@ -68,15 +77,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     api.add_exception_handler(RequestValidationError, validation_error)
     api.add_exception_handler(DatabaseUnavailableError, service_unavailable)
+    api.add_exception_handler(NotSignedInError, not_signed_in)
 
-    # Public for now: these hold no personal data. Routers added after the users feature
-    # require a signed-in user (CLAUDE.md rule 23).
-    api.include_router(stages_router, prefix=API_PREFIX)
-    api.include_router(calculators_router, prefix=API_PREFIX)
+    # Deny by default (CLAUDE.md rule 23): every router goes inside `protected`, which needs a
+    # signed-in user. The only public endpoint is the health check below.
+    protected = APIRouter(dependencies=[Depends(current_user)])
+    protected.include_router(stages_router)
+    protected.include_router(calculators_router)
+    protected.include_router(users_router)
+    api.include_router(protected, prefix=API_PREFIX)
 
     @api.get(f"{API_PREFIX}/health")
     async def health() -> dict[str, str]:
-        """Liveness check."""
+        """Liveness check. Public."""
         return {"status": "ok"}
 
     if not docs:

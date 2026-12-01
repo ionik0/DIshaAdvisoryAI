@@ -21,6 +21,18 @@ Ask the user before acting on any of these.
    and Celery workers on a 2 OCPU / 12 GB ARM VM. Measure latency and RAM before committing.
 10. Who writes the real KB content, and in which languages.
 
+## 2026-12-01: Sign-in on every endpoint; minimal user table
+- **Decision:** The backend checks Clerk session tokens itself with PyJWT and Clerk's public key
+  (no Clerk SDK, no call to Clerk per request). Every endpoint needs sign-in except
+  `/api/health`, including stages and calculators. The Alpha `users` table holds only the Clerk
+  user ID, `created_at` and `deleted_at`; name, email and phone stay in Clerk.
+- **Why:** Deny by default (rule 23). PyJWT is small and uses the `cryptography` package we
+  already had. Keeping no copy of names or emails means less personal data to protect and
+  delete (DPDP).
+- **Consequence:** A feature that needs a founder's email (for example `consultant`) reads it
+  from Clerk then. Testing in Swagger needs a fresh Clerk token. The `users` table in
+  DATA_MODEL.md is smaller than first planned (`plan` comes with `pricing`).
+
 ## 2026-12-01: Database access: python-oracledb at runtime, Alembic for migrations
 - **Decision:** The API runs SQL through python-oracledb directly (async pools, thin mode), behind
   the `Database` port in `app/core/ports.py`. SQLAlchemy is used only by Alembic for migrations.

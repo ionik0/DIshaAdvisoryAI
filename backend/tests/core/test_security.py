@@ -15,6 +15,7 @@ from app.core.config import Settings
 from app.core.db import Databases, get_databases
 from app.core.security import SecurityMiddleware
 from app.main import create_app
+from tests.clerk_test_keys import auth_header
 
 
 def _client(**settings) -> TestClient:
@@ -31,7 +32,8 @@ def prod() -> TestClient:
 
 
 def test_security_headers_on_every_response(prod):
-    for response in (prod.get("/api/health"), prod.get("/api/stages/9")):  # 200 and 404
+    responses = (prod.get("/api/health"), prod.get("/api/no-such-page"), prod.get("/api/stages"))
+    for response in responses:  # 200, 404 and 401
         headers = response.headers
         assert headers["x-content-type-options"] == "nosniff"
         assert headers["x-frame-options"] == "DENY"
@@ -169,7 +171,7 @@ def test_startup_opens_and_shutdown_closes_the_databases(monkeypatch):
 
 def test_validation_errors_do_not_echo_input(prod):
     body = {"sales_marketing_spend_inr": "private-text-12345", "new_customers": 2}
-    response = prod.post("/api/calculators/cac", json=body)
+    response = prod.post("/api/calculators/cac", json=body, headers=auth_header())
     assert response.status_code == 422
     assert "private-text-12345" not in response.text
     error = response.json()["detail"][0]
@@ -194,6 +196,35 @@ def test_docs_on_in_development():
 
 def test_production_is_the_default():
     assert Settings(_env_file=None).is_production
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"clerk_jwt_key": ""},
+        {"clerk_issuer": ""},
+        {"clerk_issuer": "http://clerk.test.example"},
+        {"clerk_authorized_parties": []},
+        {"clerk_authorized_parties": ["http://localhost:3000"]},
+    ],
+)
+def test_production_refuses_to_start_without_sign_in(bad):
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None, app_env="production", **bad)
+
+
+def test_development_may_run_without_sign_in():
+    settings = Settings(_env_file=None, app_env="development", clerk_jwt_key="")
+    assert not settings.is_production
+
+
+def test_settings_errors_do_not_print_other_settings():
+    with pytest.raises(ValidationError) as error:
+        Settings(
+            _env_file=None, app_env="production", cors_origins=["*"], db_alpha_password="pw-9z"
+        )
+    assert "pw-9z" not in str(error.value)
+    assert "BEGIN PUBLIC KEY" not in str(error.value)
 
 
 # --- CORS -----------------------------------------------------------------------------------
@@ -239,12 +270,12 @@ def test_request_log_has_no_query_string_or_personal_data(prod):
     logger = logging.getLogger("app.core.security")
     logger.addHandler(capture)
     try:
-        prod.get("/api/stages?email=someone@example.com")
+        prod.get("/api/health?email=someone@example.com")
     finally:
         logger.removeHandler(capture)
 
     [record] = [r for r in capture.records if r.getMessage() == "request"]
-    assert record.path == "/api/stages"
+    assert record.path == "/api/health"
     assert record.status == 200
     assert record.ms >= 0
     assert "someone@example.com" not in str(vars(record))

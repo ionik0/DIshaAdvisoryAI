@@ -306,8 +306,9 @@ Add the real dev/test/lint/migrate commands here as each part is scaffolded.
   `uv run pytest`, `uv run ruff check .`. Run locally with the docs page:
   `$env:APP_ENV = "development"` then `uv run uvicorn app.main:app --reload --port 8000`
   (or put `APP_ENV=development` in `backend/.env`). Routes are under `/api`.
-  Migrations: `uv run alembic --name alpha upgrade head --sql` prints the SQL without a database;
-  drop `--sql` to apply (needs `DB_ALPHA_*`). Never run `downgrade` (Rule 0).
+  Migrations (locally with `APP_ENV=development`): `uv run alembic --name alpha upgrade head --sql`
+  prints the SQL without a database; drop `--sql` to apply (needs `DB_ALPHA_*`). Never run
+  `downgrade` (Rule 0). Every endpoint needs a Clerk token except `/api/health`.
   Production (later, behind Caddy): `uvicorn app.main:app --host 127.0.0.1 --port 8000 --no-server-header
   --no-access-log` (the app logs each request itself, without IPs or query strings).
 - **kb/**: see `kb/CLAUDE.md`.
