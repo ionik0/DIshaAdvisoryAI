@@ -21,19 +21,6 @@ Ask the user before acting on any of these.
    and Celery workers on a 2 OCPU / 12 GB ARM VM. Measure latency and RAM before committing.
 10. Who writes the real KB content, and in which languages.
 
-## 2026-11-30: DB foundation: SQLAlchemy Core, async, one URL per logical DB
-- **Decision:** The backend reaches Oracle through SQLAlchemy Core (not the ORM, not raw python-oracledb)
-  with async engines and python-oracledb in thin mode. Each logical DB (`alpha`, `stage1`-`stage4`, `maint`)
-  has one URL env var (`DB_ALPHA_DSN`, ...) and its own pool (3 kept, 5 max). Alembic has two tracks,
-  `alpha` and `stage`; the stage track applies the same migrations to all four stage DBs, each track with
-  its own version table. A guard (`assert_test_dsn`) refuses any test or reset script whose schema does
-  not end in `_TEST`. Tests use a fake database only, since there is no local Oracle (no Docker) yet.
-- **Why:** Core keeps every query and its `business_id` filter visible in review (rule 9) and works with
-  Alembic; the ORM hides queries and has lazy-loading traps under async. Async matches the "async I/O"
-  convention. One URL per DB means moving a database is an env change only (rule 12).
-- **Consequence:** New dependencies: `sqlalchemy[asyncio]>=2.0.25`, `oracledb>=2.2`, `alembic>=1.13`.
-  Real Oracle behaviour is first checked on the VMs (or a local Docker Oracle later) against `*_TEST` schemas.
-
 ## 2026-11-30: Calculator rules
 - **Decision:** `calculators` does all money maths (rule 19) with these rules:
   - Inputs are per month, in rupees. Percentages are typed as whole numbers: 5 means 5%.
