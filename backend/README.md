@@ -5,14 +5,15 @@ read the "Code structure" section of the root `CLAUDE.md` first.
 
 Status: features are built one at a time. Built so far: `stages`, `calculators`, the security
 baseline in `app/core/` (see docs/SECURITY_UPDATES.md), the DB foundation, `users`
-(Clerk sign-in; every endpoint except `/api/health` needs it), `consent` and `businesses`.
+(Clerk sign-in; every endpoint except `/api/health` needs it), `consent`, `businesses` and
+`sessions`.
 
 ## Build order
 
 One feature at a time; each is tested and approved before the next (CLAUDE.md, "Feature loop").
 
 0. stages (built) -> 1. calculators (built) -> 2. DB foundation (built: core/db.py, oracle
-adapter, Alembic alpha) -> 3. users (built) -> 4. consent (built) -> 5. businesses (built) -> 6. sessions -> 7. quotas -> 8. agents ->
+adapter, Alembic alpha) -> 3. users (built) -> 4. consent (built) -> 5. businesses (built) -> 6. sessions (built) -> 7. quotas -> 8. agents ->
 9. boardroom + verdicts -> 10. memory -> 11. uploads -> 12. voice -> 13. consultant -> 14. privacy
 
 On hold: **pricing**, until the team decides the prices. `quotas` starts with limits from settings.
@@ -30,6 +31,7 @@ uv run uvicorn app.main:app --reload --port 8000
 uv run alembic --name alpha upgrade head --sql  # print migration SQL, no database needed
 uv run alembic --name alpha upgrade head        # apply migrations to Alpha (needs DB_ALPHA_*)
 uv run alembic --name alpha revision -m "..."   # start a new migration file
+uv run alembic --name stage -x db=stage1 upgrade head   # one stage DB; repeat for stage2-4
 ```
 
 If `uv` is not on your PATH, use `python -m uv` instead (for example `python -m uv run pytest`).
@@ -52,6 +54,7 @@ From env vars or `backend/.env` (gitignored). With none set, the app runs as pro
 | `CLERK_ISSUER` | empty | Clerk Frontend API URL (`https://...`), checked against the token's `iss`. Required in production |
 | `CLERK_AUTHORIZED_PARTIES` | `[]` | Frontend origins as a JSON list, checked against the token's `azp`, for example `["https://disha-advisory-vert.vercel.app"]`. Production accepts `https://` only |
 | `MAX_BUSINESSES_PER_USER` | `20` | Most businesses one founder may have (also the list page size) |
+| `MAX_SESSIONS_PER_BUSINESS` | `1000` | Most sessions one business may have |
 | `DB_POOL_MAX` | `4` | Connections per database (1 to 5) |
 | `DB_TIMEOUT_S` | `5` | Seconds to connect, or to wait for a free connection |
 | `DB_CALL_TIMEOUT_S` | `10` | Seconds one query may take |
@@ -121,6 +124,24 @@ Each feature folder holds `models.py`, `service.py` (the only entry point for ot
 `repository.py`, and `routes.py` / `tasks.py` when needed.
 
 ## Built features
+
+### sessions
+A session is one chat with the board for one business. Its row is in Alpha (`chats`); its
+messages are in the business's stage DB (`messages` in stage1-stage4), fixed when the
+session starts, so old sessions stay put after a stage change. All endpoints need sign-in
+and consent.
+- `POST /api/businesses/{business_id}/sessions` (201): optional `{"title"}` (1-80 characters,
+  default "New session"). Over `MAX_SESSIONS_PER_BUSINESS` gives 409 `session_limit`.
+- `GET /api/businesses/{business_id}/sessions?limit=50`: most recently active first (1-100).
+- `GET /api/sessions/{chat_id}?before_seq=&limit=50`: the session and a page of messages,
+  oldest first. For older messages, pass the first message's `seq` as `before_seq`.
+- Someone else's (or a deleted) session or business gives 404 `not_found`; the stage DB is
+  never touched for it.
+- For the boardroom: `service.get_chat()` (ownership and routing) and `service.add_message()`
+  (role `founder` up to 2,000 characters, `board` up to 6,000; numbers each message in order
+  inside the INSERT; a unique `(chat_id, seq)` constraint stops duplicates).
+- No Redis yet: the stage DB is found with one indexed Alpha query. Redis comes with `quotas`.
+- Stage-DB migrations live in `migrations/stage/` and need `-x db=stage1` (to `stage4`).
 
 ### businesses
 A founder's businesses, each with its stage chosen once at creation. All endpoints need

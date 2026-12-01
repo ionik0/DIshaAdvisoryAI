@@ -29,6 +29,21 @@ as any security work (CLAUDE.md rules 21-33). File paths are relative to `backen
 | Dependency vulnerability scanning | Not yet (a new tool needs the user's OK). |
 | Infra hardening (CIS) | Not yet (no infra built). |
 
+## 2026-12-01: Sessions (sessions feature)
+
+No new packages.
+
+| Control | What it does | Files | Standards | Tests |
+|---|---|---|---|---|
+| Ownership before routing | A session is found in Alpha by chat ID and owner, with the chat and its business not deleted. Only then is its stage DB touched; someone else's session is 404 and no stage query runs. | `features/sessions/repository.py`, `service.py` | API1; ASVS V8; rule 23 | `test_someone_elses_session_is_404`, `test_get_chat_checks_owner_and_deleted_rows` |
+| business_id on every stage row and query | Messages carry `business_id`; every stage-DB read and write filters by it as well as by chat. | `features/sessions/repository.py`, stage migration | rule 9 | `test_read_goes_to_the_chats_stage_database_oldest_first`, `test_add_message` |
+| Routing only to stage DBs | The stage DB comes from Alpha and is checked against stage1-stage4 in code and by a database constraint. | `features/sessions/service.py`, chats migration | rule 30 (data used for routing is checked) | `test_a_chat_pointing_at_a_non_stage_database_is_refused` |
+| Message limits | Questions 1-2,000 characters, board answers up to 6,000, never empty; checked before any write. | `features/sessions/models.py`, `service.py` | API4; BOARD.md token budget | `test_add_message_refuses_empty_or_too_long` |
+| No duplicate numbers | The next message number is computed inside the INSERT; a unique `(chat_id, seq)` constraint refuses a duplicate. | stage migration, `repository.py` | ASVS V2 (business logic) | migration SQL test |
+| Limits and paging | At most `MAX_SESSIONS_PER_BUSINESS` (1,000) sessions per business; lists 1-100 per page; messages read page by page. | `core/config.py`, `routes.py` | API4; rule 38 | `test_session_limit`, `test_list_limit_is_checked`, `test_read_paging_is_checked` |
+| Stage migrations must name their database | `-x db=stage1` to `stage4` is required; anything else (or nothing) stops before connecting. | `migrations/stage/env.py` | Rule 0 | `test_stage_migrations_must_name_a_stage_database` |
+| No message text in logs | Nothing in this feature logs message content or titles. | `features/sessions/` | rule 26 | code review |
+
 ## 2026-12-01: Businesses (businesses feature)
 
 No new packages.

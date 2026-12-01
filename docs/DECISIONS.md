@@ -21,6 +21,17 @@ Ask the user before acting on any of these.
    and Celery workers on a 2 OCPU / 12 GB ARM VM. Measure latency and RAM before committing.
 10. Who writes the real KB content, and in which languages.
 
+## 2026-12-01: Sessions: no Redis yet, 2,000-character questions
+- **Decision:** Sessions find a chat's stage DB with one indexed Alpha query; Redis (and the
+  1-hour cache in DATA_MODEL.md) comes with `quotas`. Founder questions are at most 2,000
+  characters; stored board answers at most 6,000 (the 6 KB verdict). A business may have up
+  to 1,000 sessions (`MAX_SESSIONS_PER_BUSINESS`, Claude's default; change if needed).
+  Messages are numbered inside the INSERT, with a unique `(chat_id, seq)` constraint. There
+  is no public "post a message" endpoint: the boardroom (feature 9) writes messages.
+- **Why:** The user chose both (docs/ANSWERS.md, 15 and 16). Rule 39: measure before
+  adding a cache. 2,000 characters is about 500 tokens of the 8,000-token budget.
+- **Consequence:** Stage-DB migrations run once per stage DB with `-x db=stageN`.
+
 ## 2026-12-01: Businesses: fixed industry list, 20 per founder, create and read only
 - **Decision:** Industry is a fixed list using the KB's sector names (agritech, consumer-brands,
   edtech, fintech, food-beverage, healthtech, saas-software, services, social-impact,

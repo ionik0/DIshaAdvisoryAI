@@ -6,6 +6,8 @@ the user answers a question or gives a decision in chat.
 
 | # | Date | Question | Answer | Applied in |
 |---|---|---|---|---|
+| 16 | 2026-12-01 | Longest question a founder may ask in one message? (2,000 / 4,000 / 1,000 characters) | **2,000 characters** (about 500 tokens) | `sessions` feature |
+| 15 | 2026-12-01 | When to add Redis to cache the session-to-stage-DB lookup? (later with quotas / now) | **Later, with quotas** (feature 7); sessions looks it up in Alpha directly | `sessions` feature, DECISIONS.md |
 | 14 | 2026-12-01 | How many businesses may one founder create? (20 / 5 / no limit) | **20 per founder**, as a setting (`MAX_BUSINESSES_PER_USER`) | `businesses` feature, `core/config.py` |
 | 13 | 2026-12-01 | Which list should the Industry dropdown accept? (starter list / free text) | **Starter list:** agritech, consumer-brands (D2C), edtech, fintech, food-beverage, healthtech, saas-software, services, social-impact, manufacturing, logistics, travel-hospitality, media-content, other | `businesses/config.py` |
 | 12 | 2026-12-01 | Once sign-in works, should stages and calculators require it? (require / keep stages public / keep both public) | **Require sign-in.** Only `/api/health` is public | `main.py` |

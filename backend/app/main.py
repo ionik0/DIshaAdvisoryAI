@@ -31,6 +31,7 @@ from app.core.security import (
 from app.features.businesses.routes import router as businesses_router
 from app.features.calculators.routes import router as calculators_router
 from app.features.consent.routes import router as consent_router
+from app.features.sessions.routes import router as sessions_router
 from app.features.stages.routes import router as stages_router
 from app.features.users.routes import router as users_router
 from app.features.users.service import current_user
@@ -93,6 +94,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     protected.include_router(users_router)
     protected.include_router(consent_router)
     protected.include_router(businesses_router)
+    protected.include_router(sessions_router)
     api.include_router(protected, prefix=API_PREFIX)
 
     @api.get(f"{API_PREFIX}/health")

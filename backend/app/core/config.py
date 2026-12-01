@@ -69,6 +69,8 @@ class Settings(BaseSettings):
 
     # Most businesses one founder may have, so one account can't fill the Alpha DB (API4).
     max_businesses_per_user: int = Field(default=20, ge=1, le=1000)
+    # Most sessions one business may have, so empty sessions can't pile up without end (API4).
+    max_sessions_per_business: int = Field(default=1000, ge=1, le=100_000)
 
     @property
     def is_production(self) -> bool:

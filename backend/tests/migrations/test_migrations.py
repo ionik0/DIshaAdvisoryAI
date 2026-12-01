@@ -1,6 +1,8 @@
 """Migration rules (CLAUDE.md Rule 0): only add, never go back. No database is used."""
 
+import argparse
 import importlib.util
+import io
 import re
 import shutil
 import tempfile
@@ -46,23 +48,21 @@ def test_downgrade_is_turned_off(path):
         _load(path).downgrade()
 
 
-@pytest.fixture
-def alpha_copy() -> Iterator[Config]:
-    """An Alembic config for a throwaway copy of migrations/alpha, so the repo is not changed.
-
-    Uses tempfile, not pytest's tmp_path, which was slow to set up on Windows.
-    """
+@pytest.fixture(params=["alpha", "stage"])
+def scripts_copy(request) -> Iterator[Config]:
+    """An Alembic config for a throwaway copy of migrations/alpha or migrations/stage, so the
+    repo is not changed. Uses tempfile, not pytest's tmp_path, which was slow on Windows."""
     with tempfile.TemporaryDirectory() as folder:
-        scripts = Path(folder) / "alpha"
-        shutil.copytree(BACKEND / "migrations" / "alpha", scripts)
+        scripts = Path(folder) / request.param
+        shutil.copytree(BACKEND / "migrations" / request.param, scripts)
         config = Config()
         config.set_main_option("script_location", str(scripts))
         config.set_main_option("path_separator", "os")
         yield config
 
 
-def test_a_new_migration_only_adds_and_cannot_go_back(alpha_copy):
-    script = command.revision(alpha_copy, message="probe")
+def test_a_new_migration_only_adds_and_cannot_go_back(scripts_copy):
+    script = command.revision(scripts_copy, message="probe")
     path = Path(script.path)
 
     assert _DESTRUCTIVE.search(path.read_text(encoding="utf-8")) is None
@@ -70,15 +70,42 @@ def test_a_new_migration_only_adds_and_cannot_go_back(alpha_copy):
         _load(path).downgrade()
 
 
-def test_offline_sql_needs_no_database(alpha_copy, capsys):
-    config = alpha_copy
-    command.revision(config, message="probe")
-
-    command.upgrade(config, "head", sql=True)
+def test_offline_sql_needs_no_database(scripts_copy, capsys):
+    command.upgrade(scripts_copy, "head", sql=True)
 
     sql = capsys.readouterr().out
     assert "CREATE TABLE alembic_version" in sql
     assert "INSERT INTO alembic_version" in sql
+
+
+def test_full_schema_sql():
+    """Every table so far, as Oracle SQL, without a database."""
+    alpha = _sql("alpha")
+    for table in ("users", "consent_records", "businesses", "chats"):
+        assert f"CREATE TABLE {table} (" in alpha
+    assert "CREATE TABLE messages (" in _sql("stage")
+
+
+def _sql(section: str) -> str:
+    buffer = io.StringIO()
+    config = Config(str(BACKEND / "alembic.ini"), ini_section=section, stdout=buffer)
+    config.output_buffer = buffer
+    command.upgrade(config, "head", sql=True)
+    return buffer.getvalue()
+
+
+def test_online_migration_without_database_settings_stops():
+    config = Config(str(BACKEND / "alembic.ini"), ini_section="alpha")
+    with pytest.raises(SystemExit, match="Set DB_ALPHA_DSN"):
+        command.upgrade(config, "head")  # tests blank every DB_* setting (conftest.py)
+
+
+@pytest.mark.parametrize("db", ["", "alpha", "maint", "stage5"])
+def test_stage_migrations_must_name_a_stage_database(db):
+    options = argparse.Namespace(x=[f"db={db}"] if db else [])
+    config = Config(str(BACKEND / "alembic.ini"), ini_section="stage", cmd_opts=options)
+    with pytest.raises(SystemExit, match="Name the stage database"):
+        command.upgrade(config, "head")  # refused before any connection is tried
 
 
 def test_no_command_runs_without_naming_the_database():

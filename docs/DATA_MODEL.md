@@ -12,7 +12,8 @@ consent_records (record_id PK, user_id FK, version, anonymised_use, created_at) 
 businesses     (business_id PK, user_id FK, name, industry, business_size, team_size, stage,
                 stage_db, capital_inr, users_count, paying_users, created_at, updated_at,
                 deleted_at)   built; team_size includes founders; profile_json comes later
-chats          (chat_id PK, business_id FK, user_id FK, stage_db, title, created_at, last_active_at)
+chats          (chat_id PK, business_id FK, user_id FK, stage_db, title, created_at, last_active_at,
+                deleted_at)   built
 stage_history  (business_id FK, from_stage, to_stage, changed_at)
 quotas         (user_id FK, day, sessions_used)
 pending_facts  (fact_id PK, business_id FK, field, value, source, confirmed)
@@ -25,7 +26,8 @@ decisions      (decision_id PK, business_id FK, chat_id, text, follow_up_on, out
 ## Stage DBs (DB1–DB4, identical schema)
 
 ```
-messages        (message_id PK, chat_id, business_id, seq, role, content, created_at)
+messages        (message_id PK, chat_id, business_id, seq, role, content, created_at)   built;
+                role founder|board; unique (chat_id, seq)
 verdicts        (verdict_id PK, chat_id, business_id, seq, verdict_6kb, summary_150t, created_at)
 agent_outputs   (output_id PK, verdict_id FK, agent, claims_json, created_at)
 chat_summaries  (chat_id PK, business_id, summary, embedding VECTOR, updated_at)
