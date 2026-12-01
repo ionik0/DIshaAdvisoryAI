@@ -131,6 +131,28 @@ async def validation_error(request: Request, exc: RequestValidationError) -> JSO
     return JSONResponse({"detail": errors}, status_code=422)
 
 
+class ApiError(Exception):
+    """An expected refusal a feature sends to the client, such as 403 or 409.
+
+    ``detail`` is a fixed sentence written in code and ``code`` a short name the frontend can
+    act on (for example "consent_required"). Neither ever holds input or internal details.
+    """
+
+    def __init__(self, status: int, code: str, detail: str) -> None:
+        super().__init__(code)
+        self.status = status
+        self.code = code
+        self.detail = detail
+
+
+async def api_error(request: Request, exc: ApiError) -> JSONResponse:
+    """{"detail", "code", "request_id"} with the feature's status code."""
+    request_id = request.state.request_id
+    log.info("request refused", extra={"request_id": request_id, "code": exc.code})
+    body = {"detail": exc.detail, "code": exc.code, "request_id": request_id}
+    return JSONResponse(body, status_code=exc.status)
+
+
 class NotSignedInError(Exception):
     """The request has no valid sign-in token. The API answers 401.
 

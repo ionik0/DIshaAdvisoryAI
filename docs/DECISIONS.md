@@ -21,6 +21,17 @@ Ask the user before acting on any of these.
    and Celery workers on a 2 OCPU / 12 GB ARM VM. Measure latency and RAM before committing.
 10. Who writes the real KB content, and in which languages.
 
+## 2026-12-01: Consent records are added, never changed
+- **Decision:** Each consent choice is a new row in `consent_records` with the text version.
+  The latest row is the founder's current choice. A new text version means everyone accepts
+  again. Anonymised use is opt-in. Later features put `consent.service.require_consent` on
+  their endpoints. The consent wording is a draft until Disha approves it.
+- **Why:** DPDP asks for consent that is informed, specific and as easy to withdraw as to
+  give, and for a way to show what was agreed. Adding rows keeps that history without updates.
+- **Consequence:** The consent check is one indexed Alpha query per request until Redis
+  caching arrives (with `sessions`). The wording mentions that Clerk may store accounts
+  outside India; open question 2 decides whether that stays.
+
 ## 2026-12-01: Sign-in on every endpoint; minimal user table
 - **Decision:** The backend checks Clerk session tokens itself with PyJWT and Clerk's public key
   (no Clerk SDK, no call to Clerk per request). Every endpoint needs sign-in except

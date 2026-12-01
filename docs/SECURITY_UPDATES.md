@@ -29,6 +29,20 @@ as any security work (CLAUDE.md rules 21-33). File paths are relative to `backen
 | Dependency vulnerability scanning | Not yet (a new tool needs the user's OK). |
 | Infra hardening (CIS) | Not yet (no infra built). |
 
+## 2026-12-01: Consent (consent feature)
+
+No new packages.
+
+| Control | What it does | Files | Standards | Tests |
+|---|---|---|---|---|
+| Clear, separate choices | Two required items (data storage, disclaimer) and one optional item (anonymised use, off by default). The text says plainly that business data stays in India and that Clerk may keep sign-in accounts outside India. Wording marked draft until Disha approves it. | `features/consent/config.py` | DPDP (notice, specific and informed consent) | `test_wording_is_marked_draft_until_disha_approves_it` |
+| Only a real "yes" counts | The required items must be a JSON `true`; `1`, `"true"` or a missing item gives 422. | `features/consent/models.py` | DPDP (clear affirmative action); ASVS V2 | `test_bad_input_is_422`, `test_required_items_are_required` |
+| Consent tied to the text | Each record holds the text version. An older version gives 409; a new text means founders accept again. | `features/consent/service.py` | DPDP | `test_record_refuses_an_older_text`, `test_older_text_counts_as_not_accepted` |
+| Record of consent | Choices are only added, never changed, with a timestamp, so we can show what was agreed and when. Withdrawing anonymised use is one more post. | `features/consent/repository.py`, migration `2026_12_01_1a6895f91254_create_consent_records.py` | DPDP (proof and withdrawal of consent); CSF GV | `test_history_is_never_changed` |
+| Gate for later features | `require_consent` answers 403 `consent_required` until the current text is accepted; sign-in is checked first. | `features/consent/service.py` | ASVS V8 | `test_gate_stops_a_founder_without_current_consent`, `test_gate_needs_sign_in_first` |
+| Expected refusals in one place | `ApiError` gives `{"detail", "code", "request_id"}` with a fixed message; the log gets the code only. | `core/security.py`, `main.py` | ASVS V16; rule 24 | `test_outdated_text_is_409` |
+| User from the token only | The founder is taken from the token; a `user_id` field in the body is refused. | `features/consent/routes.py`, `core/models.py` | API1 | `test_bad_input_is_422` |
+
 ## 2026-12-01: Sign-in (users feature)
 
 New package (approved by the user): `pyjwt[crypto]` 2.15.1, no known vulnerabilities on PyPI.

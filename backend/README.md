@@ -4,15 +4,15 @@ FastAPI API, boardroom orchestrator, agents and Celery workers. Organised in ver
 read the "Code structure" section of the root `CLAUDE.md` first.
 
 Status: features are built one at a time. Built so far: `stages`, `calculators`, the security
-baseline in `app/core/` (see docs/SECURITY_UPDATES.md), the DB foundation, and `users`
-(Clerk sign-in; every endpoint except `/api/health` needs it).
+baseline in `app/core/` (see docs/SECURITY_UPDATES.md), the DB foundation, `users`
+(Clerk sign-in; every endpoint except `/api/health` needs it) and `consent`.
 
 ## Build order
 
 One feature at a time; each is tested and approved before the next (CLAUDE.md, "Feature loop").
 
 0. stages (built) -> 1. calculators (built) -> 2. DB foundation (built: core/db.py, oracle
-adapter, Alembic alpha) -> 3. users (built) -> 4. consent -> 5. businesses -> 6. sessions -> 7. quotas -> 8. agents ->
+adapter, Alembic alpha) -> 3. users (built) -> 4. consent (built) -> 5. businesses -> 6. sessions -> 7. quotas -> 8. agents ->
 9. boardroom + verdicts -> 10. memory -> 11. uploads -> 12. voice -> 13. consultant -> 14. privacy
 
 On hold: **pricing**, until the team decides the prices. `quotas` starts with limits from settings.
@@ -120,6 +120,23 @@ Each feature folder holds `models.py`, `service.py` (the only entry point for ot
 `repository.py`, and `routes.py` / `tasks.py` when needed.
 
 ## Built features
+
+### consent
+The first sign-in consent screen. Text and version in `app/features/consent/config.py`
+(`draft: true` until Disha approves the wording; change `CONSENT_VERSION` whenever the text
+changes, and every founder is asked again).
+- `GET /api/consent`: the text and the founder's status (`accepted` for the current version,
+  `anonymised_use`, `accepted_at`).
+- `POST /api/consent` (201): `{"version", "accept_storage": true, "accept_disclaimer": true,
+  "anonymised_use": false}`. The two required items must be a real JSON `true`. An older
+  `version` gives 409 `consent_outdated`. Post again to change `anonymised_use` (off by default).
+- Alpha table `consent_records`: rows are only added, never changed (the record of what was
+  agreed and when). The latest row per founder is their current choice.
+- `service.require_consent`: dependency for later features. Signed in but no current consent
+  gives 403 with `"code": "consent_required"`.
+
+Expected refusals (403, 409, ...) are raised as `ApiError(status, code, detail)` from
+`app/core/security.py`; the body is `{"detail", "code", "request_id"}`.
 
 ### users
 Sign-in with Clerk, and the founder's own row in Alpha.

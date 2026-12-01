@@ -8,6 +8,7 @@ Where each DB physically runs: [ARCHITECTURE.md](ARCHITECTURE.md#logical-databas
 
 ```
 users          (user_id PK = Clerk user ID, created_at, deleted_at)   built; name, email, phone stay in Clerk
+consent_records (record_id PK, user_id FK, version, anonymised_use, created_at)   built; rows only added
 businesses     (business_id PK, user_id FK, name, industry, size, employees, stage, capital,
                 team_size, users_count, paying_customers, profile_json, stage_db,
                 created_at, updated_at)

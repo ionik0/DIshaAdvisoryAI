@@ -20,13 +20,16 @@ from app.core.container import build_token_verifier, open_databases
 from app.core.db import Databases, DatabaseUnavailableError
 from app.core.logging import configure_logging
 from app.core.security import (
+    ApiError,
     NotSignedInError,
     SecurityMiddleware,
+    api_error,
     not_signed_in,
     service_unavailable,
     validation_error,
 )
 from app.features.calculators.routes import router as calculators_router
+from app.features.consent.routes import router as consent_router
 from app.features.stages.routes import router as stages_router
 from app.features.users.routes import router as users_router
 from app.features.users.service import current_user
@@ -78,6 +81,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     api.add_exception_handler(RequestValidationError, validation_error)
     api.add_exception_handler(DatabaseUnavailableError, service_unavailable)
     api.add_exception_handler(NotSignedInError, not_signed_in)
+    api.add_exception_handler(ApiError, api_error)
 
     # Deny by default (CLAUDE.md rule 23): every router goes inside `protected`, which needs a
     # signed-in user. The only public endpoint is the health check below.
@@ -85,6 +89,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     protected.include_router(stages_router)
     protected.include_router(calculators_router)
     protected.include_router(users_router)
+    protected.include_router(consent_router)
     api.include_router(protected, prefix=API_PREFIX)
 
     @api.get(f"{API_PREFIX}/health")
