@@ -9,6 +9,9 @@ dependencies = [
     "uvicorn>=0.30",
     "pydantic>=2.7",
     "pydantic-settings>=2.3",
+    "sqlalchemy[asyncio]>=2.0.25",  # Core queries + async pools; >=2.0.25 for oracledb asyncio
+    "oracledb>=2.2",  # Oracle driver, thin mode (no Oracle Client install)
+    "alembic>=1.13",  # migrations: alpha and stage tracks
 ]
 
 [dependency-groups]
