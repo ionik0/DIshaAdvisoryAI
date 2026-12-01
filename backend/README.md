@@ -5,14 +5,14 @@ read the "Code structure" section of the root `CLAUDE.md` first.
 
 Status: features are built one at a time. Built so far: `stages`, `calculators`, the security
 baseline in `app/core/` (see docs/SECURITY_UPDATES.md), the DB foundation, `users`
-(Clerk sign-in; every endpoint except `/api/health` needs it) and `consent`.
+(Clerk sign-in; every endpoint except `/api/health` needs it), `consent` and `businesses`.
 
 ## Build order
 
 One feature at a time; each is tested and approved before the next (CLAUDE.md, "Feature loop").
 
 0. stages (built) -> 1. calculators (built) -> 2. DB foundation (built: core/db.py, oracle
-adapter, Alembic alpha) -> 3. users (built) -> 4. consent (built) -> 5. businesses -> 6. sessions -> 7. quotas -> 8. agents ->
+adapter, Alembic alpha) -> 3. users (built) -> 4. consent (built) -> 5. businesses (built) -> 6. sessions -> 7. quotas -> 8. agents ->
 9. boardroom + verdicts -> 10. memory -> 11. uploads -> 12. voice -> 13. consultant -> 14. privacy
 
 On hold: **pricing**, until the team decides the prices. `quotas` starts with limits from settings.
@@ -51,6 +51,7 @@ From env vars or `backend/.env` (gitignored). With none set, the app runs as pro
 | `CLERK_JWT_KEY` | empty | Clerk's PEM public key (dashboard, API keys, "Show JWT public key"). Required in production |
 | `CLERK_ISSUER` | empty | Clerk Frontend API URL (`https://...`), checked against the token's `iss`. Required in production |
 | `CLERK_AUTHORIZED_PARTIES` | `[]` | Frontend origins as a JSON list, checked against the token's `azp`, for example `["https://disha-advisory-vert.vercel.app"]`. Production accepts `https://` only |
+| `MAX_BUSINESSES_PER_USER` | `20` | Most businesses one founder may have (also the list page size) |
 | `DB_POOL_MAX` | `4` | Connections per database (1 to 5) |
 | `DB_TIMEOUT_S` | `5` | Seconds to connect, or to wait for a free connection |
 | `DB_CALL_TIMEOUT_S` | `10` | Seconds one query may take |
@@ -120,6 +121,23 @@ Each feature folder holds `models.py`, `service.py` (the only entry point for ot
 `repository.py`, and `routes.py` / `tasks.py` when needed.
 
 ## Built features
+
+### businesses
+A founder's businesses, each with its stage chosen once at creation. All endpoints need
+sign-in; all but form-options need consent (`consent.service.require_consent`).
+- `GET /api/businesses/form-options`: industries and sizes, with labels (labels in
+  `app/features/businesses/config.py`; industry values match the KB's `sector` names).
+- `POST /api/businesses` (201): `name` (1-80 characters, trimmed, no control characters),
+  `industry`, `size`, `team_size` (1 to 1,000,000, including founders), `stage` (1-4), and
+  optional `capital_inr`, `users`, `paying_users`. Returns the business plus stage-fit
+  `warnings` (never a refusal). Over `MAX_BUSINESSES_PER_USER` gives 409 `business_limit`.
+- `GET /api/businesses`: the founder's businesses, newest first.
+- `GET /api/businesses/{business_id}`: one business. Someone else's, a missing one, or a
+  deleted one gives 404 `not_found`; a malformed ID gives 422.
+- Alpha table `businesses`: owner `user_id`, `stage` and `stage_db` (checked by constraints),
+  `deleted_at` for soft delete. Every query filters by `user_id` and skips deleted rows.
+- `stages.service.stage_db(stage_id)`: which stage database holds a stage's sessions.
+- Not yet: editing, stage changes (with `stage_history`), deleting (the `privacy` feature).
 
 ### consent
 The first sign-in consent screen. Text and version in `app/features/consent/config.py`

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
+from app.core.db import DbName
 from app.core.formatting import group_indian, inr
 from app.features.stages.config import STAGES
 from app.features.stages.models import (
@@ -28,6 +29,7 @@ __all__ = [
     "DeepMode",
     "FitInput",
     "FitResult",
+    "FitWarning",
     "Stage",
     "StageId",
     "StageRuleError",
@@ -38,10 +40,19 @@ __all__ = [
     "get_stage",
     "list_stages",
     "max_agents",
+    "stage_db",
 ]
 
 # Lookup table built once at import: finding a stage is a dict lookup, not a search.
 _BY_ID: dict[StageId, Stage] = {stage.id: stage for stage in STAGES}
+
+# The logical database that holds each stage's sessions (docs/DATA_MODEL.md, "Routing").
+_STAGE_DB: dict[StageId, DbName] = {
+    StageId.IDEATION: "stage1",
+    StageId.MVP: "stage2",
+    StageId.EARLY_TRACTION: "stage3",
+    StageId.SCALING: "stage4",
+}
 
 
 class UnknownStageError(LookupError):
@@ -63,6 +74,11 @@ def get_stage(stage_id: int) -> Stage:
         return _BY_ID[StageId(stage_id)]
     except ValueError as exc:
         raise UnknownStageError(f"Unknown stage: {stage_id}") from exc
+
+
+def stage_db(stage_id: int) -> DbName:
+    """The logical database for this stage's sessions, such as "stage2" for MVP."""
+    return _STAGE_DB[get_stage(stage_id).id]
 
 
 def _deep_mode(stage: Stage) -> DeepMode:

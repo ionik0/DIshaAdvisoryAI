@@ -29,6 +29,21 @@ as any security work (CLAUDE.md rules 21-33). File paths are relative to `backen
 | Dependency vulnerability scanning | Not yet (a new tool needs the user's OK). |
 | Infra hardening (CIS) | Not yet (no infra built). |
 
+## 2026-12-01: Businesses (businesses feature)
+
+No new packages.
+
+| Control | What it does | Files | Standards | Tests |
+|---|---|---|---|---|
+| Ownership in the query | Every read and count filters by the owner's `user_id` and skips deleted rows; the owner is taken from the token. | `features/businesses/repository.py`, `service.py` | API1 (BOLA); ASVS V8; rule 9 | `test_every_query_filters_by_owner_and_skips_deleted` |
+| 404, not 403 | Another founder's business, a missing one and a deleted one all give the same 404, so IDs can't be probed. | `features/businesses/service.py` | API1; rule 23 | `test_someone_elses_business_is_not_found`, `test_get_someone_elses_business_is_404` |
+| ID format checked | Business IDs are random (uuid4) and must be 32 lower-case hex characters; anything else is 422 before the business query. | `features/businesses/routes.py` | API1; ASVS V2 | `test_malformed_id_never_reaches_the_business_query` |
+| Strict input | Name 1-80 characters, trimmed, no control characters; industry and size from fixed lists; numbers with limits; unknown fields such as `user_id` or `stage_db` refused. | `features/businesses/models.py` | API3, API6 (mass assignment); ASVS V2 | `test_bad_input_is_422`, `test_name_is_trimmed` |
+| Limit per founder | At most `MAX_BUSINESSES_PER_USER` (20) businesses each; the list is capped at the same size. | `core/config.py`, `features/businesses/service.py` | API4 | `test_limit_per_founder`, `test_limit_comes_from_settings` |
+| Database checks too | Constraints allow only stages 1-4 and stage DBs stage1-stage4; the owner is a foreign key to `users`. | migration `2026_12_01_86050eccc085_create_businesses.py` | ASVS V2; defence in depth | migration tests |
+| Consent before use | Create, list and get need current consent. | `features/businesses/routes.py` | DPDP | `test_consent_required` |
+| No business data in logs | "business created" logs the stage only, never the name or owner. | `features/businesses/service.py` | rule 26 | code review |
+
 ## 2026-12-01: Consent (consent feature)
 
 No new packages.
@@ -134,7 +149,6 @@ Five problems were found:
 
 | Item | When | Standards |
 |---|---|---|
-| Ownership checks by `business_id` (404 for another founder's business) | `businesses` | ASVS V8; API1 |
 | Clerk data stored outside India (open question 2 in DECISIONS.md) | before launch | DPDP |
 | Oracle VPD policies on `business_id` as a second layer; `business_id` in every client-data query | `businesses` and every repository | ASVS V8; API1 |
 | Separate database users: a schema owner for migrations and an app user with only SELECT, INSERT, UPDATE, DELETE (least privilege) | infra, before the first real data | CIS Oracle; ASVS V13 |

@@ -28,6 +28,7 @@ from app.core.security import (
     service_unavailable,
     validation_error,
 )
+from app.features.businesses.routes import router as businesses_router
 from app.features.calculators.routes import router as calculators_router
 from app.features.consent.routes import router as consent_router
 from app.features.stages.routes import router as stages_router
@@ -61,6 +62,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         openapi_url="/openapi.json" if docs else None,
         lifespan=lifespan,
     )
+    api.state.settings = settings
     api.state.databases = Databases({})  # none until startup opens them
     api.state.token_verifier = build_token_verifier(settings)
 
@@ -90,6 +92,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     protected.include_router(calculators_router)
     protected.include_router(users_router)
     protected.include_router(consent_router)
+    protected.include_router(businesses_router)
     api.include_router(protected, prefix=API_PREFIX)
 
     @api.get(f"{API_PREFIX}/health")

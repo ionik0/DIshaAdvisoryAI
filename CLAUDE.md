@@ -52,6 +52,7 @@ Disha has no consultant time for the build, so knowledge-base building, evaluati
 | [docs/DECISIONS.md](docs/DECISIONS.md) | before changing anything that looks deliberate; also lists open questions |
 | [docs/SECURITY_UPDATES.md](docs/SECURITY_UPDATES.md) | anything security-related; add a row for every security change |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | branches, commits, PRs, local setup |
+| [docs/ANSWERS.md](docs/ANSWERS.md) | every question the user answered; add a row each time they answer one |
 
 ## Stack
 

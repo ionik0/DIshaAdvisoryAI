@@ -9,6 +9,7 @@ from __future__ import annotations
 from functools import lru_cache
 from typing import Literal
 
+from fastapi import Request
 from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -66,6 +67,9 @@ class Settings(BaseSettings):
     clerk_issuer: str = ""
     clerk_authorized_parties: list[str] = []
 
+    # Most businesses one founder may have, so one account can't fill the Alpha DB (API4).
+    max_businesses_per_user: int = Field(default=20, ge=1, le=1000)
+
     @property
     def is_production(self) -> bool:
         return self.app_env == "production"
@@ -96,3 +100,9 @@ class Settings(BaseSettings):
 def get_settings() -> Settings:
     """Settings are read once per process."""
     return Settings()
+
+
+def app_settings(request: Request) -> Settings:
+    """FastAPI dependency: the settings this app was built with (tests build apps with their
+    own settings, so routes read them from the app, not from get_settings())."""
+    return request.app.state.settings

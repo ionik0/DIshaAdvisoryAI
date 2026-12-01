@@ -9,9 +9,9 @@ Where each DB physically runs: [ARCHITECTURE.md](ARCHITECTURE.md#logical-databas
 ```
 users          (user_id PK = Clerk user ID, created_at, deleted_at)   built; name, email, phone stay in Clerk
 consent_records (record_id PK, user_id FK, version, anonymised_use, created_at)   built; rows only added
-businesses     (business_id PK, user_id FK, name, industry, size, employees, stage, capital,
-                team_size, users_count, paying_customers, profile_json, stage_db,
-                created_at, updated_at)
+businesses     (business_id PK, user_id FK, name, industry, business_size, team_size, stage,
+                stage_db, capital_inr, users_count, paying_users, created_at, updated_at,
+                deleted_at)   built; team_size includes founders; profile_json comes later
 chats          (chat_id PK, business_id FK, user_id FK, stage_db, title, created_at, last_active_at)
 stage_history  (business_id FK, from_stage, to_stage, changed_at)
 quotas         (user_id FK, day, sessions_used)

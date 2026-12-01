@@ -21,6 +21,18 @@ Ask the user before acting on any of these.
    and Celery workers on a 2 OCPU / 12 GB ARM VM. Measure latency and RAM before committing.
 10. Who writes the real KB content, and in which languages.
 
+## 2026-12-01: Businesses: fixed industry list, 20 per founder, create and read only
+- **Decision:** Industry is a fixed list using the KB's sector names (agritech, consumer-brands,
+  edtech, fintech, food-beverage, healthtech, saas-software, services, social-impact,
+  manufacturing, logistics, travel-hospitality, media-content, other). A founder may have up
+  to 20 businesses (`MAX_BUSINESSES_PER_USER`). The form's "number of employees, including
+  founders" is stored as `team_size`, the same name the stage-fit check uses. This feature
+  creates, lists and reads; editing, stage changes and deleting come later.
+- **Why:** The user chose both (docs/ANSWERS.md, 13 and 14). Matching names let the KB boost
+  advice for the founder's sector. A limit stops one account from filling Alpha.
+- **Consequence:** Adding an industry means adding it to the enum and the labels in
+  `businesses/`. Stage changes need `stage_history` and the "old chats stay put" rule.
+
 ## 2026-12-01: Consent records are added, never changed
 - **Decision:** Each consent choice is a new row in `consent_records` with the text version.
   The latest row is the founder's current choice. A new text version means everyone accepts
