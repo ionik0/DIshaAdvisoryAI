@@ -1,6 +1,7 @@
 """Pydantic models for the calculators: one input model per calculator and one shared result.
 
 Inputs are per month, in rupees. Percentages are typed as whole numbers: 5 means 5%, never 0.05.
+Every number has limits far above any real startup's numbers, so no input can overflow the maths.
 """
 
 from __future__ import annotations
@@ -9,114 +10,92 @@ from decimal import Decimal
 from enum import StrEnum
 from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, Field
 
-Money = Annotated[Decimal, Field(ge=0, description="Rupees, 0 or more.")]
-Percent = Annotated[Decimal, Field(ge=0, le=100, description="5 means 5%.")]
-MarginPercent = Annotated[Decimal, Field(le=100, description="5 means 5%. Can be negative.")]
-Count = Annotated[int, Field(ge=0)]
+from app.core.models import InputModel
 
-
-def _example(**values: object) -> ConfigDict:
-    """Example body shown in Swagger's "Try it out"."""
-    return ConfigDict(json_schema_extra={"examples": [values]})
-
-
-# --- inputs ---------------------------------------------------------------------------------
+# Rupees with at most 2 decimals (paise) and 13 whole digits: below ₹10 lakh crore.
+Money = Annotated[Decimal, Field(ge=0, max_digits=15, decimal_places=2)]
+# 5 means 5%. At most 2 decimals.
+Percent = Annotated[Decimal, Field(ge=0, le=100, decimal_places=2)]
+# Like Percent, but a margin can be negative (costs above revenue).
+MarginPercent = Annotated[Decimal, Field(ge=-10_000, le=100, decimal_places=2)]
+# Whole number of customers, up to 100 crore.
+Count = Annotated[int, Field(ge=0, le=1_000_000_000)]
 
 
-class GrossMarginInput(BaseModel):
+# --- inputs (one per calculator; ``examples`` fill Swagger's "Try it out") -------------------
+
+
+class GrossMarginInput(InputModel):
     """Revenue this month and the direct cost of what was sold (cost of goods)."""
 
-    model_config = _example(revenue_inr=100000, cost_of_goods_inr=60000)
-
-    revenue_inr: Money
-    cost_of_goods_inr: Money
+    revenue_inr: Money = Field(examples=[100000])
+    cost_of_goods_inr: Money = Field(examples=[60000])
 
 
-class UnitPriceInput(BaseModel):
+class UnitPriceInput(InputModel):
     """Price of one unit and the variable cost of making or delivering it."""
 
-    model_config = _example(price_per_unit_inr=500, variable_cost_per_unit_inr=350)
-
-    price_per_unit_inr: Money
-    variable_cost_per_unit_inr: Money
+    price_per_unit_inr: Money = Field(examples=[500])
+    variable_cost_per_unit_inr: Money = Field(examples=[350])
 
 
-class BurnInput(BaseModel):
+class BurnInput(InputModel):
     """Total expenses and total revenue this month."""
 
-    model_config = _example(monthly_expenses_inr=250000, monthly_revenue_inr=50000)
-
-    monthly_expenses_inr: Money
-    monthly_revenue_inr: Money
+    monthly_expenses_inr: Money = Field(examples=[250000])
+    monthly_revenue_inr: Money = Field(examples=[50000])
 
 
-class RunwayInput(BurnInput):
+class RunwayInput(InputModel):
     """Cash in the bank today, plus this month's expenses and revenue."""
 
-    model_config = _example(
-        cash_inr=1500000, monthly_expenses_inr=250000, monthly_revenue_inr=50000
-    )
-
-    cash_inr: Money
+    cash_inr: Money = Field(examples=[1500000])
+    monthly_expenses_inr: Money = Field(examples=[250000])
+    monthly_revenue_inr: Money = Field(examples=[50000])
 
 
-class BreakEvenInput(UnitPriceInput):
+class BreakEvenInput(InputModel):
     """Fixed costs per month (rent, salaries), plus price and variable cost per unit."""
 
-    model_config = _example(
-        monthly_fixed_costs_inr=6200, price_per_unit_inr=500, variable_cost_per_unit_inr=350
-    )
-
-    monthly_fixed_costs_inr: Money
+    monthly_fixed_costs_inr: Money = Field(examples=[6200])
+    price_per_unit_inr: Money = Field(examples=[500])
+    variable_cost_per_unit_inr: Money = Field(examples=[350])
 
 
-class CacInput(BaseModel):
+class CacInput(InputModel):
     """Sales and marketing spend this month and the new customers it brought."""
 
-    model_config = _example(sales_marketing_spend_inr=90000, new_customers=30)
-
-    sales_marketing_spend_inr: Money
-    new_customers: Count
+    sales_marketing_spend_inr: Money = Field(examples=[90000])
+    new_customers: Count = Field(examples=[30])
 
 
-class LtvInput(BaseModel):
+class LtvInput(InputModel):
     """Revenue per customer per month, gross margin %, and monthly churn % (customers lost)."""
 
-    model_config = _example(
-        revenue_per_customer_inr=1000, gross_margin_percent=40, monthly_churn_percent=4
-    )
-
-    revenue_per_customer_inr: Money
-    gross_margin_percent: MarginPercent
-    monthly_churn_percent: Percent
+    revenue_per_customer_inr: Money = Field(examples=[1000])
+    gross_margin_percent: MarginPercent = Field(examples=[40])
+    monthly_churn_percent: Percent = Field(examples=[4])
 
 
-class LtvCacInput(LtvInput, CacInput):
+class LtvCacInput(InputModel):
     """Everything LTV and CAC need."""
 
-    model_config = _example(
-        revenue_per_customer_inr=1000,
-        gross_margin_percent=40,
-        monthly_churn_percent=4,
-        sales_marketing_spend_inr=90000,
-        new_customers=30,
-    )
+    revenue_per_customer_inr: Money = Field(examples=[1000])
+    gross_margin_percent: MarginPercent = Field(examples=[40])
+    monthly_churn_percent: Percent = Field(examples=[4])
+    sales_marketing_spend_inr: Money = Field(examples=[90000])
+    new_customers: Count = Field(examples=[30])
 
 
-class CacPaybackInput(CacInput):
+class CacPaybackInput(InputModel):
     """Everything CAC needs, plus revenue per customer per month and gross margin %."""
 
-    model_config = _example(
-        sales_marketing_spend_inr=90000,
-        new_customers=30,
-        revenue_per_customer_inr=1000,
-        gross_margin_percent=40,
-    )
-
-    revenue_per_customer_inr: Money
-    gross_margin_percent: MarginPercent
+    sales_marketing_spend_inr: Money = Field(examples=[90000])
+    new_customers: Count = Field(examples=[30])
+    revenue_per_customer_inr: Money = Field(examples=[1000])
+    gross_margin_percent: MarginPercent = Field(examples=[40])
 
 
 # --- result ---------------------------------------------------------------------------------

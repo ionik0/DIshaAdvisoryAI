@@ -1,25 +1,108 @@
-"""Application settings, read from environment variables and an optional .env file."""
+"""Application settings, read from environment variables and an optional backend/.env file.
+
+Secure by default: with no settings at all the app runs as production (API docs off, JSON logs,
+no cross-origin access, HSTS on). Local development sets APP_ENV=development.
+"""
 
 from __future__ import annotations
 
 from functools import lru_cache
+from typing import Literal
 
+from fastapi import Request
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    """All tunable values live here. Each field maps to an UPPER_CASE env var."""
+    """All tunable values. Each field maps to an UPPER_CASE env var (APP_ENV, LOG_LEVEL, ...)."""
 
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+    # hide_input_in_errors: a bad setting must not print the other settings (passwords, keys)
+    # into the startup error.
+    model_config = SettingsConfigDict(
+        env_file=".env", env_file_encoding="utf-8", extra="ignore", hide_input_in_errors=True
+    )
 
     app_name: str = "Disha Advisory API"
+    app_env: Literal["production", "development"] = "production"
     log_level: str = "INFO"
-    log_json: bool = False
-    # JSON list in the env var, e.g. CORS_ORIGINS=["https://example.vercel.app"]
-    cors_origins: list[str] = ["http://localhost:3000"]
+    # Websites allowed to call the API from a browser, as a JSON list, for example
+    # CORS_ORIGINS=["https://disha-advisory-vert.vercel.app"]. Empty means none.
+    cors_origins: list[str] = []
+    # Largest request body accepted, in bytes. JSON requests are small; uploads get their own limit.
+    max_body_bytes: int = Field(default=64 * 1024, gt=0)
+
+    # Databases, by logical name only (CLAUDE.md rule 12). Each name has a DSN, a user and a
+    # password, for example DB_ALPHA_DSN=dbhost:1521/FREEPDB1. A database whose DSN is empty is
+    # not set up on this machine. Only app/core/db.py reads these.
+    db_alpha_dsn: str = ""
+    db_alpha_user: str = ""
+    db_alpha_password: SecretStr = SecretStr("")
+    db_stage1_dsn: str = ""
+    db_stage1_user: str = ""
+    db_stage1_password: SecretStr = SecretStr("")
+    db_stage2_dsn: str = ""
+    db_stage2_user: str = ""
+    db_stage2_password: SecretStr = SecretStr("")
+    db_stage3_dsn: str = ""
+    db_stage3_user: str = ""
+    db_stage3_password: SecretStr = SecretStr("")
+    db_stage4_dsn: str = ""
+    db_stage4_user: str = ""
+    db_stage4_password: SecretStr = SecretStr("")
+    db_maint_dsn: str = ""
+    db_maint_user: str = ""
+    db_maint_password: SecretStr = SecretStr("")
+    # Connections per database. Small, because Oracle Database Free has 2 GB of RAM (rule 16).
+    db_pool_max: int = Field(default=4, ge=1, le=5)
+    # Every database call has a time limit (rule 37).
+    db_timeout_s: float = Field(default=5.0, gt=0, le=60)  # to connect, or to get a free connection
+    db_call_timeout_s: float = Field(default=10.0, gt=0, le=120)  # for one query
+
+    # Sign-in (Clerk). Tokens are checked with Clerk's public key, with no call to Clerk.
+    # CLERK_JWT_KEY: the PEM public key from the Clerk dashboard (API keys, "Show JWT public key").
+    # CLERK_ISSUER: the Clerk Frontend API URL, which tokens carry in "iss".
+    # CLERK_AUTHORIZED_PARTIES: our frontend origins, as a JSON list; tokens carry one in "azp".
+    clerk_jwt_key: SecretStr = SecretStr("")
+    clerk_issuer: str = ""
+    clerk_authorized_parties: list[str] = []
+
+    # Most businesses one founder may have, so one account can't fill the Alpha DB (API4).
+    max_businesses_per_user: int = Field(default=20, ge=1, le=1000)
+
+    @property
+    def is_production(self) -> bool:
+        return self.app_env == "production"
+
+    @model_validator(mode="after")
+    def _refuse_unsafe_production(self) -> Settings:
+        """Stop the app at startup if production settings are unsafe (fail closed)."""
+        if not self.is_production:
+            return self
+        for origin in self.cors_origins:
+            if not origin.startswith("https://"):
+                raise ValueError(
+                    f"CORS origin {origin!r} is not allowed in production. "
+                    "Use exact https:// origins only."
+                )
+        # Without these, nobody could sign in; refuse to start rather than run half set up.
+        if not self.clerk_jwt_key.get_secret_value():
+            raise ValueError("CLERK_JWT_KEY is required in production.")
+        if not self.clerk_issuer.startswith("https://"):
+            raise ValueError("CLERK_ISSUER must be the https:// Clerk Frontend API URL.")
+        parties = self.clerk_authorized_parties
+        if not parties or not all(party.startswith("https://") for party in parties):
+            raise ValueError("CLERK_AUTHORIZED_PARTIES must list https:// frontend origins.")
+        return self
 
 
 @lru_cache
 def get_settings() -> Settings:
     """Settings are read once per process."""
     return Settings()
+
+
+def app_settings(request: Request) -> Settings:
+    """FastAPI dependency: the settings this app was built with (tests build apps with their
+    own settings, so routes read them from the app, not from get_settings())."""
+    return request.app.state.settings

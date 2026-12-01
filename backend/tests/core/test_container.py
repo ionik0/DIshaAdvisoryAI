@@ -1,0 +1,67 @@
+"""Startup wiring: open each configured database, check it, log the result."""
+
+import logging
+
+import pytest
+
+from app.adapters.fake.database import Call, FakeDatabase
+from app.core import container
+from app.core.config import Settings
+from app.core.db import DatabaseUnavailableError
+
+ALPHA = {
+    "db_alpha_dsn": "dbhost.example:1521/FREEPDB1",
+    "db_alpha_user": "alpha_app",
+    "db_alpha_password": "pw-secret-9",
+}
+
+
+@pytest.fixture
+def fakes(monkeypatch) -> dict[str, FakeDatabase]:
+    """Swap the Oracle adapter for fakes, one per database opened."""
+    made: dict[str, FakeDatabase] = {}
+
+    def fake_oracle(name, target, settings):
+        made[name] = FakeDatabase()
+        return made[name]
+
+    monkeypatch.setattr(container, "OracleDatabase", fake_oracle)
+    return made
+
+
+@pytest.mark.anyio
+async def test_opens_and_checks_each_configured_database(fakes, caplog):
+    caplog.set_level(logging.INFO, logger="app.core.container")
+    databases = await container.open_databases(Settings(_env_file=None, **ALPHA))
+
+    assert databases.get("alpha") is fakes["alpha"]
+    assert fakes["alpha"].calls == [Call("fetch_one", "SELECT 1 AS ok FROM dual", {})]
+    with pytest.raises(DatabaseUnavailableError):
+        databases.get("stage1")
+    messages = [r.getMessage() for r in caplog.records]
+    assert "database ready" in messages
+    assert "databases not set up here" in messages
+    assert "dbhost" not in caplog.text and "pw-secret-9" not in caplog.text
+
+
+@pytest.mark.anyio
+async def test_a_database_that_is_down_does_not_stop_startup(fakes, monkeypatch, caplog):
+    def down(name, target, settings):
+        fake = FakeDatabase()
+        fake.answers.append(DatabaseUnavailableError(name, "DPY-6005"))
+        return fake
+
+    monkeypatch.setattr(container, "OracleDatabase", down)
+    databases = await container.open_databases(Settings(_env_file=None, **ALPHA))
+
+    assert databases.get("alpha") is not None
+    [warning] = [r for r in caplog.records if r.getMessage() == "database not reachable"]
+    assert warning.db == "alpha" and warning.reason == "DPY-6005"
+
+
+@pytest.mark.anyio
+async def test_nothing_set_up_opens_nothing(fakes):
+    databases = await container.open_databases(Settings(_env_file=None))
+    assert fakes == {}
+    with pytest.raises(DatabaseUnavailableError):
+        databases.get("alpha")

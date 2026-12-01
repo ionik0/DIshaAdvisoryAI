@@ -9,6 +9,9 @@ dependencies = [
     "uvicorn>=0.30",
     "pydantic>=2.7",
     "pydantic-settings>=2.3",
+    "oracledb>=26.2",
+    "alembic>=1.20.1",
+    "pyjwt[crypto]>=2.15.1",
 ]
 
 [dependency-groups]
@@ -28,4 +31,13 @@ line-length = 100
 target-version = "py311"
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "B", "UP", "SIM"]
+# E, F, I, B, UP, SIM: correctness and style.
+# S: security checks (bandit), including S608 for SQL built from strings, S105-S107 for
+#    hardcoded secrets and S311 for insecure random numbers.
+# ASYNC: blocking calls inside async code. PERF: slow patterns.
+# BLE: catching every error silently. T20: print() instead of logging.
+select = ["E", "F", "I", "B", "UP", "SIM", "S", "ASYNC", "PERF", "BLE", "T20"]
+
+[tool.ruff.lint.per-file-ignores]
+# pytest checks results with assert; tests use made-up passwords such as "pw-secret-9".
+"tests/**" = ["S101", "S105", "S106"]

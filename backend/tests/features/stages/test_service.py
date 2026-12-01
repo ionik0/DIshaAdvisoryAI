@@ -78,6 +78,15 @@ def test_deep_plan_refused_before_scaling():
         service.check_plan(3, [A.CFO, A.ARGUER], deep=True)
 
 
+def test_too_many_agents_is_refused(monkeypatch):
+    # Today's table never lets a plan pass the other checks and still go over the limit, so this
+    # safety net is tested with a stage whose limit is lower than its list of agents.
+    mvp = service.get_stage(2)
+    monkeypatch.setitem(service._BY_ID, mvp.id, mvp.model_copy(update={"max_agents": 2}))
+    with pytest.raises(StageRuleError, match="Too many agents: 3 picked, limit is 2"):
+        service.check_plan(2, [A.CMO, A.CFO])
+
+
 # --- check_fit (soft warning) ---------------------------------------------------------------
 
 

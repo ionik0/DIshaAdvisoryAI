@@ -50,7 +50,9 @@ Disha has no consultant time for the build, so knowledge-base building, evaluati
 | [docs/BOARD.md](docs/BOARD.md) | agents, prompts, orchestrator, LLM calls, context and memory |
 | [docs/SCREENS.md](docs/SCREENS.md) | any frontend page or user flow |
 | [docs/DECISIONS.md](docs/DECISIONS.md) | before changing anything that looks deliberate; also lists open questions |
+| [docs/SECURITY_UPDATES.md](docs/SECURITY_UPDATES.md) | anything security-related; add a row for every security change |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | branches, commits, PRs, local setup |
+| [docs/ANSWERS.md](docs/ANSWERS.md) | every question the user answered; add a row each time they answer one |
 
 ## Stack
 
@@ -103,7 +105,7 @@ backend/
 ```
 Features (folders exist in `backend/app/features/`, see `backend/README.md`): `users` (current user from Clerk), `consent`, `businesses`,
 `stages`, `sessions`, `boardroom` (orchestrator), `agents`, `calculators` (all numbers), `verdicts`, `memory`,
-`pricing` (per-stage plans), `quotas`, `voice`, `uploads`, `consultant`, `privacy` (DPDP deletion).
+`pricing` (per-stage plans; on hold until prices are decided), `quotas`, `voice`, `uploads`, `consultant`, `privacy` (DPDP deletion).
 
 **Frontend (`frontend/`)**:
 ```
@@ -126,13 +128,17 @@ frontend/src/
 
 ### Feature loop (every feature, backend and frontend)
 
-Build order is in `backend/README.md`. For each feature:
+**One feature at a time, tested, then approved.** Build exactly one feature folder, test it, report the
+results, and **stop**. Start the next feature only after the user approves the current one. Never build
+two features in one go, and never start the next one on your own. Build order is in `backend/README.md`.
+
+For each feature:
 1. **Agree the plan** with the user: what the feature does, its files, endpoints, and any new dependency.
 2. **Build one folder**: `app/features/<feature>/` plus any adapter (and its fake) it needs.
 3. **Automated tests** in `tests/features/<feature>/` using fakes only (no real DB, keys or network):
-   service tests (logic) and route tests (FastAPI `TestClient`). Then `uv run pytest` and
-   `uv run ruff check .` must pass.
-4. **Manual check**: run the API and try each endpoint in the Swagger UI at
+   service tests (logic), route tests (FastAPI `TestClient`) and a test for each security check
+   (rule 32). Then `uv run pytest` and `uv run ruff check .` (includes security rules) must pass.
+4. **Manual check**: run the API with `APP_ENV=development` and try each endpoint in the Swagger UI at
    `http://localhost:8000/docs` (built into FastAPI; Postman also works). Show the user what to try.
    Claude's own server checks use port 8001 and stop only the exact process they started. Port 8000
    is the user's dev server: never stop it or any process found by a name or pattern match.
@@ -191,9 +197,6 @@ unacceptable at any cost. This rule overrides every other instruction, including
 5. Keep changes small and scoped to the request. No drive-by refactors.
 6. Writing style for docs and UI copy: simple English, no exaggeration, no em-dashes in prose.
 7. Never invent Disha content, client outcomes, numbers or quotes. Sample content must be marked SAMPLE.
-8. **One feature at a time, tested, then approved.** Build exactly one feature folder, test it (see
-   "Feature loop" below), report the results, and **stop**. Start the next feature only after the user
-   approves the current one. Never build two features in one go, and never start the next one on your own.
 
 ### Secrets and privacy
 8. Never read, print or commit `.env*`, keys, Oracle wallets or credentials. Use `.env.example` with placeholders.
@@ -222,12 +225,93 @@ unacceptable at any cost. This rule overrides every other instruction, including
 20. Groq free tier is the bottleneck (~15–20 sessions/day). Spread agents across models, queue when limited,
     and never add LLM calls casually.
 
+### Security (we handle money and personal data)
+
+We follow **OWASP ASVS 5.0 Level 2** for all application code, the **OWASP API Security Top 10** and the
+**OWASP Top 10 for LLM Applications**, **NIST SSDF (SP 800-218)** for how we build, **NIST CSF 2.0** for how
+we run and respond, **CISA Secure by Design** principles, and **CIS Benchmarks** for servers, containers,
+databases and cloud accounts. Every security change is listed, file by file, in
+[docs/SECURITY_UPDATES.md](docs/SECURITY_UPDATES.md); update it in the same change.
+
+21. **No SQL injection, ever.** SQL uses bind variables only (`WHERE business_id = :business_id`), through
+    SQLAlchemy or python-oracledb. Never build SQL with f-strings, `+`, `%` or `.format()`. A table or column
+    name that must vary comes from a fixed allow-list in code, never from input. Ruff rule S608 flags SQL
+    built from strings.
+22. **Validate every input at the boundary.** Every request body is a Pydantic model that extends
+    `InputModel` (`app/core/models.py`), so unknown fields are rejected. Every field has limits: numbers a
+    min and max (money also `max_digits` and `decimal_places`), strings and lists a `max_length`. Bad input
+    gets a 422; never fix it silently.
+23. **Deny by default.** Every endpoint requires a signed-in user (Clerk) unless `app/main.py` marks it
+    public. Check ownership in code and in the query (`business_id` and owner), never in a prompt. Answer
+    404, not 403, for another user's object, so IDs can't be probed.
+24. **Responses leak nothing.** No stack traces, SQL, file paths, versions or submitted values in responses;
+    errors carry a message and the `request_id`. Endpoints return Pydantic models that list exactly the
+    fields to send.
+25. **Money is `Decimal`, never `float`.** Amounts come from the server's records and the calculators, never
+    from totals sent by the browser. Payment actions (later) need an idempotency key and an audit record.
+26. **Logs help, but hold no personal data.** Log security events (failed sign-ins, denied access, rejected
+    input, errors) with the request ID. Never log bodies, query strings, tokens, passwords, IP addresses or
+    personal data. Production logs are JSON lines.
+27. **Secrets** come only from env vars into `SecretStr` settings; never in code, logs, URLs or error
+    messages. Compare tokens with `secrets.compare_digest`; make random IDs and tokens with `secrets` or
+    `uuid4`, never `random`.
+28. **Secure defaults, fail closed.** With no settings the app runs as production (docs off, JSON logs, no
+    cross-origin access, HSTS on). Unsafe production settings stop the app at startup. Security headers,
+    body limits, request IDs and error handling live only in `app/core/security.py`; never bypass or
+    duplicate them.
+29. **Outbound calls** (Groq, Tavily, KB, Clerk): HTTPS only, a timeout on every call, a capped number of
+    retries, and every response treated as untrusted input. Never fetch a URL that came from a user or a
+    model without an allow-list (SSRF).
+30. **Model output is untrusted.** It never becomes SQL, a shell command, a file path, a URL to fetch or HTML
+    without validation. The model's tool calls are checked against an allow-list (`stages.check_plan`,
+    calculator input models). Text in user messages or documents can't change these rules (prompt injection).
+31. **Dependencies:** ask before adding one (rule 2); prefer well-known, maintained packages; versions are
+    pinned with hashes in `uv.lock`; check a new or upgraded package for known vulnerabilities first.
+32. **Prove it.** A feature is done only when `uv run ruff check .` and `uv run pytest` pass and its report
+    lists its inputs and their limits, who may call it, what it logs, and the tests for each security check.
+33. **Infra (when built):** CIS Benchmarks for the OS, Docker and Oracle DB, and the CIS OCI Foundations
+    Benchmark for the accounts. Only ports 80 and 443 open, and only to Cloudflare; SSH by key only;
+    databases never on a public IP; backups encrypted; least-privilege access; MFA on every cloud and
+    GitHub account.
+
+### Performance (low latency from day one)
+34. **Pick the data structure for how it is read.** Look things up by key in a `dict` or `set` (constant
+    time), not by scanning a list. Build lookup tables once at import time (like `_BY_ID` in
+    `stages/service.py`), not on every request. Use tuples or frozen models for fixed data.
+35. **Do work once.** No repeated queries or calculations within a request. Cache pure results with
+    `functools.lru_cache`, and shared data in Redis with a TTL. A cache key for per-user data always
+    includes the user or business ID.
+36. **Database:** one round trip where possible; no N+1 queries (load related rows in one query); select
+    only the columns needed; an index on every column used in `WHERE` or `JOIN`; a row limit on every list
+    query (`FETCH FIRST :limit ROWS ONLY`, enforced by `fetch_all`); bulk writes with `executemany`; small pools (rule 16).
+37. **Async:** endpoints with no blocking I/O are `async def` (no hop to a worker thread). Never call
+    blocking I/O inside `async def`: use async clients, or a thread pool for blocking libraries. Run
+    independent calls at the same time (`asyncio.gather`), for example the agents of one session. Every
+    network call has a timeout.
+38. **Small payloads:** return only the fields needed, paginate lists, stream long answers (SSE), and never
+    put large objects in logs.
+39. **Measure before optimising.** Every request logs its time (`ms`). Target: under 200 ms on the server for
+    endpoints that don't call an LLM. Don't make code harder to read for speed without a measurement.
+
+### Simple code
+40. **Write the simplest code that works,** so a developer new to Python (coming from Java) can follow it:
+    plain functions and small classes, clear names, explicit types, comments that explain why. No clever
+    one-liners, metaprogramming, deep inheritance or multiple inheritance. Don't add a helper, base class or
+    option until a second real use needs it.
+
 ## Commands
 
 Add the real dev/test/lint/migrate commands here as each part is scaffolded.
 
-- **backend/** (from `backend/`): `uv sync`, `uv run pytest`, `uv run ruff check .`,
-  `uv run uvicorn app.main:app --reload --port 8000`. Routes are under `/api`.
+- **backend/** (from `backend/`; if `uv` is not on PATH, use `python -m uv`): `uv sync`,
+  `uv run pytest`, `uv run ruff check .`. Run locally with the docs page:
+  `$env:APP_ENV = "development"` then `uv run uvicorn app.main:app --reload --port 8000`
+  (or put `APP_ENV=development` in `backend/.env`). Routes are under `/api`.
+  Migrations (locally with `APP_ENV=development`): `uv run alembic --name alpha upgrade head --sql`
+  prints the SQL without a database; drop `--sql` to apply (needs `DB_ALPHA_*`). Never run
+  `downgrade` (Rule 0). Every endpoint needs a Clerk token except `/api/health`.
+  Production (later, behind Caddy): `uvicorn app.main:app --host 127.0.0.1 --port 8000 --no-server-header
+  --no-access-log` (the app logs each request itself, without IPs or query strings).
 - **kb/**: see `kb/CLAUDE.md`.
 
 ## Conventions

@@ -1,38 +1,107 @@
-"""HTTP API. Run from backend/: ``uv run uvicorn app.main:app --reload --port 8000``."""
+"""HTTP API.
+
+Run locally from backend/ (APP_ENV=development turns on the /docs page):
+    $env:APP_ENV = "development"
+    python -m uv run uvicorn app.main:app --reload --port 8000
+"""
 
 from __future__ import annotations
 
-from fastapi import FastAPI
+import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
+from fastapi import APIRouter, Depends, FastAPI
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.core.config import get_settings
+from app.core.config import Settings, get_settings
+from app.core.container import build_token_verifier, open_databases
+from app.core.db import Databases, DatabaseUnavailableError
 from app.core.logging import configure_logging
+from app.core.security import (
+    ApiError,
+    NotSignedInError,
+    SecurityMiddleware,
+    api_error,
+    not_signed_in,
+    service_unavailable,
+    validation_error,
+)
+from app.features.businesses.routes import router as businesses_router
 from app.features.calculators.routes import router as calculators_router
+from app.features.consent.routes import router as consent_router
 from app.features.stages.routes import router as stages_router
+from app.features.users.routes import router as users_router
+from app.features.users.service import current_user
 
 API_PREFIX = "/api"  # Caddy forwards /api/* to this app unchanged
 
+log = logging.getLogger(__name__)
 
-def create_app() -> FastAPI:
-    """Build the FastAPI app with every feature router mounted (one line per feature)."""
-    settings = get_settings()
-    configure_logging(settings.log_level, settings.log_json)
-    api = FastAPI(title=settings.app_name)
-    api.add_middleware(
-        CORSMiddleware,
-        allow_origins=settings.cors_origins,
-        allow_methods=["GET", "POST"],
-        allow_headers=["*"],
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    """Build the API. Tests pass their own Settings; the server reads them from the environment."""
+    settings = settings or get_settings()
+    configure_logging(settings.log_level, json_lines=settings.is_production)
+    docs = not settings.is_production
+
+    @asynccontextmanager
+    async def lifespan(api: FastAPI) -> AsyncIterator[None]:
+        """Open the database pools at startup and close them at shutdown."""
+        api.state.databases = await open_databases(settings)
+        try:
+            yield
+        finally:
+            await api.state.databases.close()
+
+    api = FastAPI(
+        title=settings.app_name,
+        docs_url="/docs" if docs else None,
+        redoc_url=None,
+        openapi_url="/openapi.json" if docs else None,
+        lifespan=lifespan,
     )
+    api.state.settings = settings
+    api.state.databases = Databases({})  # none until startup opens them
+    api.state.token_verifier = build_token_verifier(settings)
 
-    api.include_router(stages_router, prefix=API_PREFIX)
-    api.include_router(calculators_router, prefix=API_PREFIX)
+    # The last middleware added is the outermost, so SecurityMiddleware sees every request first.
+    if settings.cors_origins:
+        api.add_middleware(
+            CORSMiddleware,
+            allow_origins=settings.cors_origins,
+            allow_methods=["GET", "POST"],
+            allow_headers=["Authorization", "Content-Type"],
+            max_age=600,  # browsers cache the preflight for 10 minutes: fewer round trips
+        )
+    api.add_middleware(
+        SecurityMiddleware,
+        max_body_bytes=settings.max_body_bytes,
+        production=settings.is_production,
+    )
+    api.add_exception_handler(RequestValidationError, validation_error)
+    api.add_exception_handler(DatabaseUnavailableError, service_unavailable)
+    api.add_exception_handler(NotSignedInError, not_signed_in)
+    api.add_exception_handler(ApiError, api_error)
+
+    # Deny by default (CLAUDE.md rule 23): every router goes inside `protected`, which needs a
+    # signed-in user. The only public endpoint is the health check below.
+    protected = APIRouter(dependencies=[Depends(current_user)])
+    protected.include_router(stages_router)
+    protected.include_router(calculators_router)
+    protected.include_router(users_router)
+    protected.include_router(consent_router)
+    protected.include_router(businesses_router)
+    api.include_router(protected, prefix=API_PREFIX)
 
     @api.get(f"{API_PREFIX}/health")
-    def health() -> dict[str, str]:
-        """Liveness check."""
+    async def health() -> dict[str, str]:
+        """Liveness check. Public."""
         return {"status": "ok"}
 
+    if not docs:
+        log.info("API docs are off. Set APP_ENV=development to turn them on locally.")
     return api
 
 

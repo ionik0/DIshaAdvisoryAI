@@ -1,0 +1,74 @@
+"""Alpha DB access for businesses.
+
+Every query filters by the owner's user_id (CLAUDE.md rule 9), so one founder can never read
+another's business, and skips businesses marked deleted (soft delete, Rule 0).
+"""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import LiteralString
+
+from app.core.ports import Database, Row
+from app.features.businesses.models import BusinessInput
+
+_COUNT: LiteralString = (
+    "SELECT COUNT(*) AS n FROM businesses WHERE user_id = :user_id AND deleted_at IS NULL"
+)
+
+_INSERT: LiteralString = (
+    "INSERT INTO businesses (business_id, user_id, name, industry, business_size, team_size, "
+    "stage, stage_db, capital_inr, users_count, paying_users, created_at, updated_at) "
+    "VALUES (:business_id, :user_id, :name, :industry, :business_size, :team_size, "
+    ":stage, :stage_db, :capital_inr, :users_count, :paying_users, :created_at, :created_at)"
+)
+
+_LIST: LiteralString = (
+    "SELECT business_id, name, industry, business_size, team_size, stage, capital_inr, "
+    "users_count, paying_users, created_at FROM businesses "
+    "WHERE user_id = :user_id AND deleted_at IS NULL "
+    "ORDER BY created_at DESC FETCH FIRST :limit ROWS ONLY"
+)
+
+_GET: LiteralString = (
+    "SELECT business_id, name, industry, business_size, team_size, stage, capital_inr, "
+    "users_count, paying_users, created_at FROM businesses "
+    "WHERE business_id = :business_id AND user_id = :user_id AND deleted_at IS NULL"
+)
+
+
+async def count_active(alpha: Database, user_id: str) -> int:
+    row = await alpha.fetch_one(_COUNT, {"user_id": user_id})
+    return int(row["n"]) if row else 0
+
+
+async def add(alpha: Database, row: dict[str, object]) -> None:
+    await alpha.execute(_INSERT, row)
+
+
+async def list_for_owner(alpha: Database, user_id: str, limit: int) -> list[Row]:
+    return await alpha.fetch_all(_LIST, {"user_id": user_id}, limit=limit)
+
+
+async def get_for_owner(alpha: Database, user_id: str, business_id: str) -> Row | None:
+    return await alpha.fetch_one(_GET, {"business_id": business_id, "user_id": user_id})
+
+
+def new_row(
+    business_id: str, user_id: str, stage_db: str, created_at: datetime, data: BusinessInput
+) -> dict[str, object]:
+    """The values for one INSERT, with the API's field names mapped to column names."""
+    return {
+        "business_id": business_id,
+        "user_id": user_id,
+        "name": data.name,
+        "industry": data.industry.value,
+        "business_size": data.size.value,
+        "team_size": data.team_size,
+        "stage": int(data.stage),
+        "stage_db": stage_db,
+        "capital_inr": data.capital_inr,
+        "users_count": data.users,
+        "paying_users": data.paying_users,
+        "created_at": created_at,
+    }

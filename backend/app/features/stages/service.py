@@ -8,11 +8,13 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
+from app.core.db import DbName
 from app.core.formatting import group_indian, inr
 from app.features.stages.config import STAGES
 from app.features.stages.models import (
     AgentRole,
     Debate,
+    DeepMode,
     FitInput,
     FitResult,
     FitWarning,
@@ -24,8 +26,10 @@ from app.features.stages.models import (
 __all__ = [
     "AgentRole",
     "Debate",
+    "DeepMode",
     "FitInput",
     "FitResult",
+    "FitWarning",
     "Stage",
     "StageId",
     "StageRuleError",
@@ -36,9 +40,19 @@ __all__ = [
     "get_stage",
     "list_stages",
     "max_agents",
+    "stage_db",
 ]
 
+# Lookup table built once at import: finding a stage is a dict lookup, not a search.
 _BY_ID: dict[StageId, Stage] = {stage.id: stage for stage in STAGES}
+
+# The logical database that holds each stage's sessions (docs/DATA_MODEL.md, "Routing").
+_STAGE_DB: dict[StageId, DbName] = {
+    StageId.IDEATION: "stage1",
+    StageId.MVP: "stage2",
+    StageId.EARLY_TRACTION: "stage3",
+    StageId.SCALING: "stage4",
+}
 
 
 class UnknownStageError(LookupError):
@@ -62,16 +76,23 @@ def get_stage(stage_id: int) -> Stage:
         raise UnknownStageError(f"Unknown stage: {stage_id}") from exc
 
 
-def _require_deep(stage: Stage) -> None:
-    if not stage.deep_mode:
+def stage_db(stage_id: int) -> DbName:
+    """The logical database for this stage's sessions, such as "stage2" for MVP."""
+    return _STAGE_DB[get_stage(stage_id).id]
+
+
+def _deep_mode(stage: Stage) -> DeepMode:
+    """The stage's Deep mode settings, or ``StageRuleError`` if it has none."""
+    if stage.deep is None:
         raise StageRuleError(f"Deep mode is not available in {stage.name}.")
+    return stage.deep
 
 
 def allowed_agents(stage_id: int, deep: bool = False) -> tuple[AgentRole, ...]:
     """Agents the Strategist may use in this stage. Deep mode adds the Arguer (Scaling only)."""
     stage = get_stage(stage_id)
     if deep:
-        _require_deep(stage)
+        _deep_mode(stage)
         return (*stage.agents, AgentRole.ARGUER)
     return stage.agents
 
@@ -79,11 +100,7 @@ def allowed_agents(stage_id: int, deep: bool = False) -> tuple[AgentRole, ...]:
 def max_agents(stage_id: int, deep: bool = False) -> int:
     """Most agents one question may use, Strategist included."""
     stage = get_stage(stage_id)
-    if deep:
-        _require_deep(stage)
-        assert stage.max_agents_deep is not None
-        return stage.max_agents_deep
-    return stage.max_agents
+    return _deep_mode(stage).max_agents if deep else stage.max_agents
 
 
 def check_plan(stage_id: int, executives: Sequence[AgentRole], deep: bool = False) -> None:
@@ -93,23 +110,26 @@ def check_plan(stage_id: int, executives: Sequence[AgentRole], deep: bool = Fals
     In Deep mode each Arguer is paired with one picked executive, so ``ARGUER`` may repeat.
     An empty list is allowed: the Strategist can answer or ask a clarifying question alone.
     """
-    allowed = set(allowed_agents(stage_id, deep))
-    if AgentRole.STRATEGIST in executives:
-        raise StageRuleError("The Strategist is always present. Do not list it.")
-
+    stage = get_stage(stage_id)
+    allowed = set(allowed_agents(stage_id, deep))  # also refuses Deep mode outside Scaling
+    limit = max_agents(stage_id, deep)
     picked = [role for role in executives if role is not AgentRole.ARGUER]
     arguers = len(executives) - len(picked)
 
+    # 1. The Strategist is never listed.
+    if AgentRole.STRATEGIST in executives:
+        raise StageRuleError("The Strategist is always present. Do not list it.")
+    # 2. Each executive at most once.
     if len(set(picked)) != len(picked):
         raise StageRuleError("Each executive can be picked only once per question.")
+    # 3. Only agents this stage allows.
     not_allowed = sorted({role.value for role in executives if role not in allowed})
     if not_allowed:
-        stage = get_stage(stage_id)
         raise StageRuleError(f"Not allowed in {stage.name}: {', '.join(not_allowed)}.")
+    # 4. Every Arguer pairs with a picked executive.
     if arguers > len(picked):
         raise StageRuleError("Each Arguer must be paired with one picked executive.")
-
-    limit = max_agents(stage_id, deep)
+    # 5. Within the stage's limit, counting the Strategist.
     if 1 + len(executives) > limit:
         raise StageRuleError(f"Too many agents: {1 + len(executives)} picked, limit is {limit}.")
 

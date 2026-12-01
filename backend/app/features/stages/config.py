@@ -6,12 +6,9 @@ Change it only together with docs/BOARD.md.
 
 from __future__ import annotations
 
-from app.features.stages.models import AgentRole, Debate, Range, Stage, StageId
+from app.features.stages.models import AgentRole, Debate, DeepMode, Range, Stage, StageId
 
 LAKH = 100_000
-
-_A = AgentRole
-_SIX = (_A.STRATEGIST, _A.CEO, _A.CFO, _A.COO, _A.CMO, _A.CCO)
 
 STAGES: tuple[Stage, ...] = (
     Stage(
@@ -22,10 +19,10 @@ STAGES: tuple[Stage, ...] = (
         team_size=Range(min=1, max=5),
         users=Range(min=0, max=100),
         users_are_paying=False,
-        agents=(_A.STRATEGIST, _A.CMO, _A.FUNDING_FINDER),
+        agents=(AgentRole.STRATEGIST, AgentRole.CMO, AgentRole.FUNDING_FINDER),
         max_agents=3,
         debate=Debate.NONE,
-        agent_modes={_A.CMO: "market_research"},
+        agent_modes={AgentRole.CMO: "market_research"},
     ),
     Stage(
         id=StageId.MVP,
@@ -35,7 +32,7 @@ STAGES: tuple[Stage, ...] = (
         team_size=Range(min=2, max=10),
         users=Range(min=100, max=5_000),
         users_are_paying=False,
-        agents=(_A.STRATEGIST, _A.CMO, _A.CFO, _A.FUNDING_FINDER),
+        agents=(AgentRole.STRATEGIST, AgentRole.CMO, AgentRole.CFO, AgentRole.FUNDING_FINDER),
         max_agents=4,
         debate=Debate.NONE,
     ),
@@ -47,7 +44,14 @@ STAGES: tuple[Stage, ...] = (
         team_size=Range(min=10, max=50),
         users=Range(min=5_000, max=1 * LAKH),
         users_are_paying=True,
-        agents=_SIX,
+        agents=(
+            AgentRole.STRATEGIST,
+            AgentRole.CEO,
+            AgentRole.CFO,
+            AgentRole.COO,
+            AgentRole.CMO,
+            AgentRole.CCO,
+        ),
         max_agents=6,
         debate=Debate.CROSS_CHECK,
     ),
@@ -59,11 +63,16 @@ STAGES: tuple[Stage, ...] = (
         team_size=Range(min=50),
         users=Range(min=1 * LAKH),
         users_are_paying=True,
-        agents=_SIX,
+        agents=(
+            AgentRole.STRATEGIST,
+            AgentRole.CEO,
+            AgentRole.CFO,
+            AgentRole.COO,
+            AgentRole.CMO,
+            AgentRole.CCO,
+        ),
         max_agents=6,
         debate=Debate.CROSS_CHECK,
-        deep_mode=True,
-        max_agents_deep=11,
-        debate_deep=Debate.ARGUER_PAIRS,
+        deep=DeepMode(max_agents=11, debate=Debate.ARGUER_PAIRS),
     ),
 )
