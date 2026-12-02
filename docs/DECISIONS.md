@@ -20,6 +20,30 @@ Ask the user before acting on any of these.
 9. **Model memory on VM-B:** the KB service loads bge-m3 and bge-reranker-v2-m3 next to Oracle DB Free (4 PDBs)
    and Celery workers on a 2 OCPU / 12 GB ARM VM. Measure latency and RAM before committing.
 10. Who writes the real KB content, and in which languages.
+11. **Plan details still "Suggested" in the pricing PDF v4:** Pro prices, session counts, deep research and
+    quick-task counts, seats, carry-over, expiry of packs and tokens, ₹49 / ₹79 tokens, bundles, fair-use
+    limits, the session definition, GST in or out of the price.
+12. **Payments:** how a Topmate purchase reaches the backend (webhook, manual entry, export), and which
+    provider handles monthly and yearly autopay if Topmate can't.
+13. **Paid models:** which paid model APIs (premium, standard) are approved, and from when. Each needs the
+    user's yes (CLAUDE.md rule 3).
+14. **Team seats:** how 3 or 5 people share one Pro account and its businesses (today one owner per business).
+15. **Deep research and quick tasks:** what each one does.
+16. **Arguers and Deep mode** from the old stage design: keep in some form, or drop?
+
+## 2026-12-03: Plans replace stages; one sessions DB
+- **Decision:** The startup stage is removed. The founder's plan (Free, Starter, Pro pack, Pro monthly,
+  Pro yearly, from `Disha_AI_Pricing_Draft_v4.pdf`) decides the agents, models and allowances; tokens buy
+  extra sessions. A `plans` feature replaces `stages` (and the on-hold `pricing`). Session messages go to
+  one `sessions` DB instead of `stage1`-`stage4`; more sessions DBs can be added later, spread by
+  business. The `businesses` and `chats` migrations are rewritten without stage columns, because no
+  database has run them. Values the PDF marks "Suggested" go into the plans config as editable defaults.
+- **Why:** The user's decision (docs/ANSWERS.md, rows 40-43). The Free plan keeps the zero-budget rule;
+  paid plans pay for paid models.
+- **Consequence:** CLAUDE.md, BOARD.md, DATA_MODEL.md, ARCHITECTURE.md and SCREENS.md now describe plans.
+  The code still has the `stages` feature and stage columns until the plans change is built. These earlier
+  entries are replaced: "Stage is chosen per business", "Per-stage data lives in the feature that uses it",
+  "Pricing on hold", and the stage parts of "Businesses" and "Sessions" below.
 
 ## 2026-12-01: Sessions: no Redis yet, 2,000-character questions
 - **Decision:** Sessions find a chat's stage DB with one indexed Alpha query; Redis (and the

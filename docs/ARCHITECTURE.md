@@ -13,8 +13,8 @@ depend on it (see "Logical databases" below).
 | Account | Role | Runs |
 |---|---|---|
 | **A: App** (VM-A) | Serves every API request, holds identity | Caddy, FastAPI, orchestrator, Redis, Presidio, **Alpha DB** (Oracle DB Free), Object Storage (uploads) |
-| **B: Stage data** (VM-B) | Advisory data | **DB1–DB4** as 4 pluggable DBs in one Oracle DB Free instance, Celery workers (memory extraction, OCR, ingestion, scheme refresh, embeddings), **KB service** (`kb/`, with the bge-m3 and reranker models) |
-| **C: Backup, KB, maintenance** (VM-C) | Copies + supporting data | Oracle DB Free with **Alpha copy** and **DB1–DB4 copies**; Always Free Autonomous DB #1 = **KB DB** (vectors); Always Free Autonomous DB #2 = **Maintenance DB** |
+| **B: Sessions data** (VM-B) | Advisory data | **Sessions DB** (one pluggable DB in an Oracle DB Free instance; more can be added later), Celery workers (memory extraction, OCR, ingestion, scheme refresh, embeddings), **KB service** (`kb/`, with the bge-m3 and reranker models) |
+| **C: Backup, KB, maintenance** (VM-C) | Copies + supporting data | Oracle DB Free with **Alpha copy** and **sessions DB copy**; Always Free Autonomous DB #1 = **KB DB** (vectors); Always Free Autonomous DB #2 = **Maintenance DB** |
 
 Each account belongs to a different teammate, in their own name, with their own card (Oracle allows one Free
 Tier account per person). Owners add the team admin as an IAM user; nobody shares passwords. Owners log in at
@@ -27,10 +27,10 @@ Errors go to **Sentry free** (the old plan self-hosted GlitchTip on account D, w
 ```
 Browser ─pages─> Vercel (Next.js)
 Browser ─API──> Cloudflare (DNS, TLS, rate limit) ─> VM-A Caddy ─/api/*─> FastAPI
-FastAPI ─> Alpha DB (A) · stage DBs (B) · Redis (A) · Groq / Tavily / Firecrawl
+FastAPI ─> Alpha DB (A) · sessions DB (B) · Redis (A) · Groq / Tavily / Firecrawl
 FastAPI ─HTTP + X-API-Key─> KB service on VM-B ─> KB DB (C)
 FastAPI ─SSE─> browser
-FastAPI ─Celery job via Redis─> workers on VM-B ─> stage DB, Maintenance DB
+FastAPI ─Celery job via Redis─> workers on VM-B ─> sessions DB, Maintenance DB
 ```
 
 Only Cloudflare can reach VM-A. The API accepts browser calls only from the Vercel domain (CORS). Databases
@@ -45,11 +45,8 @@ Code uses logical names only. Physical placement lives in env/config.
 
 | Logical name | Env var | Primary today | Copy today | Contents |
 |---|---|---|---|---|
-| `alpha` | `DB_ALPHA_DSN` | A, DB Free | C, every 6 h | users, businesses, chat index, stage routing, quotas, facts, decisions |
-| `stage1` | `DB_STAGE1_DSN` | B, PDB | C, nightly | Ideation businesses' messages, verdicts, agent outputs, summaries |
-| `stage2` | `DB_STAGE2_DSN` | B, PDB | C, nightly | same, MVP |
-| `stage3` | `DB_STAGE3_DSN` | B, PDB | C, nightly | same, Early Traction |
-| `stage4` | `DB_STAGE4_DSN` | B, PDB | C, nightly | same, Scaling |
+| `alpha` | `DB_ALPHA_DSN` | A, DB Free | C, every 6 h | users, consent, businesses, chat index and routing, plans, tokens, facts, decisions |
+| `sessions` | `DB_SESSIONS_DSN` | B, PDB | C, nightly | every business's messages, verdicts, agent outputs, summaries (replaces `stage1`-`stage4`, 2026-12-03) |
 | `kb` | `DB_KB_DSN` | C, Autonomous DB #1 | dump to B2 nightly | knowledge chunks, schemes, client document chunks (all with vectors) |
 | `maint` | `DB_MAINT_DSN` | C, Autonomous DB #2 | dump to B2 nightly | usage, costs, eval results, feedback, job logs |
 
@@ -68,8 +65,8 @@ Oracle Database Free: 2 CPUs, 2 GB RAM, 12 GB user data per instance. Always Fre
 | Instance | Budget |
 |---|---|
 | A: Alpha DB | up to 8 GB |
-| B: DB1 / DB2 / DB3 / DB4 | 2 / 2 / 3 / 5 GB |
-| C: Alpha copy + stage copies | must fit 12 GB together; rebalance from real usage |
+| B: Sessions DB | up to 12 GB |
+| C: Alpha copy + sessions copy | must fit 12 GB together; rebalance from real usage |
 | C: KB (Autonomous) | up to 16 GB |
 | C: Maintenance (Autonomous) | up to 16 GB |
 
@@ -81,7 +78,7 @@ C's shared 12 GB is not a practical limit for a long time. Alerts fire at 80% of
 | What | Copy goes to | How often | Method |
 |---|---|---|---|
 | Alpha DB | C (Alpha copy) | every 6 h | Data Pump export → import |
-| DB1–DB4 | C (stage copies) | nightly | Data Pump export per PDB → import |
+| Sessions DB | C (sessions copy) | nightly | Data Pump export → import |
 | KB DB | B2 (and C block volume) | nightly | `python -m app.cli backup` in `kb/` (JSONL with vectors); source files are kept so the KB can be re-ingested |
 | Maintenance DB | B2 | nightly | Data Pump export |
 | All dumps, compressed | Backblaze B2 | nightly, latest kept | upload |
@@ -97,9 +94,9 @@ primaries are intact; re-create copies, restore KB/Maintenance from B2.
 Done as monthly revenue grows and Disha approves paid capacity. Until Disha approves a paid step, the rule is:
 no billing upgrades (no Oracle Pay As You Go, no billing details on Groq).
 
-1. Each role is its own compose file in `infra/` (`app`, `stage`, `backup`). Consolidating means running
+1. Each role is its own compose file in `infra/` (`app`, `sessions`, `backup`). Consolidating means running
    several roles on one VM and pointing env vars at the new locations.
-2. A single Oracle DB Free instance caps at 12 GB, so on one account the stage DBs and Alpha will not all fit
+2. A single Oracle DB Free instance caps at 12 GB, so on one account the sessions DB and Alpha will not all fit
    one DB Free; expect to move the larger ones to paid Autonomous DB at that point.
 3. **Copies in the same account don't protect against losing that account.** Before consolidating, B2 dumps
    must be verified by restore tests, because they become the only off-account copy.

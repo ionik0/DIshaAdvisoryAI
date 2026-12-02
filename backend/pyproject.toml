@@ -12,6 +12,7 @@ dependencies = [
     "oracledb>=26.2",
     "alembic>=1.20.1",
     "pyjwt[crypto]>=2.15.1",
+    "redis>=8.2",
 ]
 
 [dependency-groups]

@@ -8,15 +8,21 @@ baseline in `app/core/` (see docs/SECURITY_UPDATES.md), the DB foundation, `user
 (Clerk sign-in; every endpoint except `/api/health` needs it), `consent`, `businesses` and
 `sessions`.
 
+**Stages are being replaced by plans** (docs/DECISIONS.md, 2026-12-03). The `stages` feature, the stage
+columns in `businesses` and `chats`, and the `stage1`-`stage4` databases described below are still in the
+code until the plans change (next step) is built.
+
 ## Build order
 
 One feature at a time; each is tested and approved before the next (CLAUDE.md, "Feature loop").
 
-0. stages (built) -> 1. calculators (built) -> 2. DB foundation (built: core/db.py, oracle
-adapter, Alembic alpha) -> 3. users (built) -> 4. consent (built) -> 5. businesses (built) -> 6. sessions (built) -> 7. quotas -> 8. agents ->
-9. boardroom + verdicts -> 10. memory -> 11. uploads -> 12. voice -> 13. consultant -> 14. privacy
+Built: 0. stages (to be replaced) -> 1. calculators -> 2. DB foundation -> 3. users -> 4. consent ->
+5. businesses -> 6. sessions.
 
-On hold: **pricing**, until the team decides the prices. `quotas` starts with limits from settings.
+Next: 7. **plans** (replaces `stages`: plan catalogue served by API; businesses lose the stage; one
+`sessions` DB; the never-run migrations rewritten) -> 8. quotas (plan sessions, tokens, fair-use limits;
+Redis) -> 9. agents -> 10. boardroom + verdicts -> 11. memory -> 12. uploads -> 13. voice ->
+14. consultant (calls per plan) -> 15. privacy. Later: billing (Topmate purchases), team seats.
 
 ## Commands (run from `backend/`)
 

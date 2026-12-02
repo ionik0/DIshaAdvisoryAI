@@ -25,7 +25,7 @@ Local setup commands for frontend and backend will be added here once they are s
 
 ## Commits
 
-- Small and focused. Imperative subject under ~70 chars, e.g. `Add stage routing cache`.
+- Small and focused. Imperative subject under ~70 chars, e.g. `Add session routing cache`.
 - Never commit `.env*`, keys, Oracle wallets or dumps.
 
 ## Pull requests

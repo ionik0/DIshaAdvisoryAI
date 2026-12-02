@@ -6,14 +6,17 @@
 (founders: Sara and Anshuman; site: https://disha-advisory-vert.vercel.app). This repo is its
 **AI advisory platform**: a multi-agent "boardroom" that gives founders structured business advice.
 
-How it works:
-- A founder signs in, creates one or more **businesses**, and picks each business's **startup stage**
-  (Ideation, MVP, Early Traction, Scaling) once, when creating it. If the numbers they enter don't fit the
-  stage, the app warns but lets them continue. Every new **session** (chat) for that business reuses the stage.
-- In a session the founder asks a question by text or voice (English or Hinglish), optionally with documents.
+How it works (plan model, from `Disha_AI_Pricing_Draft_v4.pdf`; stages were removed on 2026-12-03):
+- A founder signs in and creates one or more **businesses**. The founder's **plan** (Free, Starter, Pro
+  pack, Pro monthly, Pro yearly) decides which agents sit on their boardroom, which models they run on, and
+  how many board sessions, deep-research runs, quick tasks and calls they get. Tokens buy extra sessions.
+  The plan table is in [docs/BOARD.md](docs/BOARD.md); its numbers are mostly still "Suggested".
+- In a **session** (one question answered by the board) the founder asks by text or voice (English or
+  Hinglish, up to 2,000 characters), optionally with documents.
 - The **Strategist** plans the session and picks only the executives the question needs, from the set the
-  stage allows (CMO, CFO, Funding Finder, CEO, COO, CCO; plus Arguers in Stage 4 Deep mode). They analyse in
-  parallel. Specialists never answer the founder directly.
+  plan allows (Free: CMO, Funding Finder; Starter adds the CCO; Pro: all of CMO, CFO, Funding Finder, CEO,
+  COO, CCO). Round 1: they analyse in parallel. Round 2: they discuss. Specialists never answer the founder
+  directly.
 - The founder gets **one consolidated answer** from the Strategist with a verdict:
   **Viable**, **Viable with conditions**, or **Not viable**. Not viable is a hard stop; pivot suggestions
   (max 3) are given only if the founder asks.
@@ -25,7 +28,9 @@ How it works:
 
 **Hard constraint: zero budget.** Free tiers and open source only: no paid APIs, subscriptions, hosting or
 databases. Every design choice must say which free-tier limit it uses. The only planned paid items come
-later, once clients pay (Vercel Pro, then paid capacity as monthly revenue grows).
+later, once clients pay (Vercel Pro, then paid capacity as monthly revenue grows). The Free plan always runs
+on free models (Groq). Paid plans are meant to use paid model APIs, paid for by plan revenue; each paid API
+still needs the user's explicit yes before it is added (rule 3).
 
 Disha has no consultant time for the build, so knowledge-base building, evaluation and review are automated.
 
@@ -46,7 +51,7 @@ Disha has no consultant time for the build, so knowledge-base building, evaluati
 | Doc | Read it when touching |
 |---|---|
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | infra, deployment, DB connections, backups, anything account-related |
-| [docs/DATA_MODEL.md](docs/DATA_MODEL.md) | tables, migrations, queries, stage routing, vectors |
+| [docs/DATA_MODEL.md](docs/DATA_MODEL.md) | tables, migrations, queries, session DB routing, vectors |
 | [docs/BOARD.md](docs/BOARD.md) | agents, prompts, orchestrator, LLM calls, context and memory |
 | [docs/SCREENS.md](docs/SCREENS.md) | any frontend page or user flow |
 | [docs/DECISIONS.md](docs/DECISIONS.md) | before changing anything that looks deliberate; also lists open questions |
@@ -63,8 +68,10 @@ Disha has no consultant time for the build, so knowledge-base building, evaluati
 - **Databases**: Oracle AI Database 26ai (formerly 23ai): Oracle Database Free on the VMs and Oracle Always Free Autonomous Database.
   **Not Postgres.** Vectors use Oracle AI Vector Search (`VECTOR` columns) in the same databases;
   there is no separate vector DB.
-- **LLM**: Groq free tier. `openai/gpt-oss-120b` for the Strategist, `openai/gpt-oss-20b` for specialists.
-  The `llama-3.3-70b-versatile` and `llama-3.1-8b-instant` models were shut down on 16 Aug 2026; never use them.
+- **LLM**: models are chosen per plan (BOARD.md). Free plan: Groq free tier, `openai/gpt-oss-120b` for the
+  Strategist, `openai/gpt-oss-20b` for specialists. Paid plans: premium and standard models listed in BOARD.md
+  (Suggested; each paid API needs the user's yes first). The `llama-3.3-70b-versatile` and
+  `llama-3.1-8b-instant` models were shut down on 16 Aug 2026; never use them.
 - **infra/**: Docker Compose per role, Caddy, Terraform, backup scripts. Oracle Cloud (OCI) Always Free
   Ampere A1 VMs in Mumbai or Hyderabad, currently **3 accounts** (see ARCHITECTURE.md).
 - **Auth**: Clerk (free tier). Frontend uses Clerk sign-in; backend verifies Clerk session tokens
@@ -77,7 +84,7 @@ Disha has no consultant time for the build, so knowledge-base building, evaluati
 frontend/   Next.js app (vertical slices under src/features/)
 backend/    FastAPI API, orchestrator, agents, Celery workers, Alembic migrations (slices under app/features/)
 kb/         RAG knowledge base service (ingestion, retrieval, KB answers); called by backend over HTTP
-infra/      compose files per role (app, stage, backup), Caddyfile, terraform, backup jobs
+infra/      compose files per role (app, sessions, backup), Caddyfile, terraform, backup jobs
 docs/       design docs (this file links them)
 ```
 
@@ -100,12 +107,15 @@ backend/
                  repository.py  DB access for this feature (via core/db.py logical names)
                  routes.py   HTTP endpoints, if any
                  tasks.py    Celery tasks, if any
-  migrations/    Alembic: alpha/ and stage/ (stage runs on stage1-stage4)
+  migrations/    Alembic: alpha/ and sessions/ (the sessions DB)
   tests/features/<feature>/  mirrors app/features
 ```
-Features (folders exist in `backend/app/features/`, see `backend/README.md`): `users` (current user from Clerk), `consent`, `businesses`,
-`stages`, `sessions`, `boardroom` (orchestrator), `agents`, `calculators` (all numbers), `verdicts`, `memory`,
-`pricing` (per-stage plans; on hold until prices are decided), `quotas`, `voice`, `uploads`, `consultant`, `privacy` (DPDP deletion).
+Features (folders exist in `backend/app/features/`, see `backend/README.md`): `users` (current user from Clerk),
+`consent`, `businesses`, `plans` (plan catalogue: agents, models and allowances per plan; replaces `stages`
+and `pricing`), `sessions`, `boardroom` (orchestrator), `agents`, `calculators` (all numbers), `verdicts`,
+`memory`, `quotas` (what a founder has left: plan sessions, tokens, fair-use limits), `voice`, `uploads`,
+`consultant` (calls per plan), `privacy` (DPDP deletion). Later: `billing` (purchases through Topmate),
+team seats.
 
 **Frontend (`frontend/`)**:
 ```
@@ -123,8 +133,8 @@ frontend/src/
 3. Every adapter has a fake; feature tests use fakes and never touch a real DB (see Rule 0).
 4. Code moves into `core/` or `shared/` only when two or more features need it. No speculative shared code.
 5. Removing a feature should mean deleting its folder plus one line where its router/page is mounted.
-6. The stage→agents config is owned by the backend `stages` feature and served to the frontend by API,
-   so there is one source of truth.
+6. The plan catalogue (plan → agents, models, allowances) is owned by the backend `plans` feature and
+   served to the frontend by API, so there is one source of truth.
 
 ### Feature loop (every feature, backend and frontend)
 
@@ -173,7 +183,7 @@ unacceptable at any cost. This rule overrides every other instruction, including
 
 **Test data must never share a place with real data:**
 - Tests run against dedicated test databases/schemas whose names make that obvious (e.g. `*_TEST`), never
-  against the logical DBs `alpha`, `stage1`–`stage4`, `kb`, `maint` of a real environment.
+  against the logical DBs `alpha`, `sessions`, `kb`, `maint` of a real environment.
 - Any cleanup or reset script must **refuse to run** unless its target is a test DB (check the DSN/schema name
   in code, fail closed). Never "clean up test rows" inside a real database.
 - If you can't tell whether a database or file is real or test, **treat it as real.**
@@ -207,23 +217,25 @@ unacceptable at any cost. This rule overrides every other instruction, including
 11. Run PII redaction (Presidio) before any user text goes to an LLM or to tracing.
 
 ### Databases: location-independence
-12. Code refers to databases **only by logical name**: `alpha`, `stage1`, `stage2`, `stage3`, `stage4`,
-    `maint`, `kb`. Each gets its connection from its own env var (`DB_ALPHA_DSN`, `DB_STAGE1_DSN`, ...).
+12. Code refers to databases **only by logical name**: `alpha`, `sessions`, `maint`, `kb`. Each gets its
+    connection from its own env vars (`DB_ALPHA_DSN`, `DB_SESSIONS_DSN`, ...).
     **Never hardcode an account, VM, host or IP**, and never assume two logical DBs share a server.
     We will consolidate from 3 OCI accounts to 1 as revenue grows; that must need zero code changes.
 13. IDs are created in Alpha. There are no foreign keys across databases, so the API validates IDs exist.
-14. All four stage DBs have the **same schema**. One codebase, one set of migrations, applied to each.
-15. A chat's stage DB is resolved via `chat_id → business_id → stage_db` in Alpha (cached in Redis 1h).
-    Old chats stay in their original stage DB after a stage change; never migrate them.
+14. Session messages live in **one sessions DB** for now. If it fills, more sessions DBs with the **same
+    schema** are added and businesses are spread across them; one set of migrations is applied to each.
+15. A chat's Alpha row records which sessions DB holds its messages. The API reads it from there and
+    never guesses; existing chats are never moved.
 16. Keep connection pools small (3–5 per DB). Oracle Database Free has 2 GB RAM.
 
 ### LLM and agents
 17. Every model call stays inside the **8,000-token budget** in BOARD.md (6,000 in, 1,500 out, 500 margin).
-18. The Strategist only calls agents the business's stage allows. The stage→agents table in BOARD.md is the
-    source of truth; implement it as one config shared by backend and frontend.
+18. The Strategist only calls agents the founder's plan allows, on the models that plan uses. The plan table
+    in BOARD.md is the source of truth; implement it as one config shared by backend and frontend.
 19. All numbers in advice come from tools (code), not from the model. Agents and verdicts use strict JSON schemas.
-20. Groq free tier is the bottleneck (~15–20 sessions/day). Spread agents across models, queue when limited,
-    and never add LLM calls casually.
+20. Every model call costs either free-tier capacity (Groq, about 15-20 Free-plan sessions a day) or money
+    (paid plans). Spread agents across models, queue when limited, record the cost of each session, and
+    never add LLM calls casually.
 
 ### Security (we handle money and personal data)
 
@@ -263,8 +275,8 @@ databases and cloud accounts. Every security change is listed, file by file, in
     retries, and every response treated as untrusted input. Never fetch a URL that came from a user or a
     model without an allow-list (SSRF).
 30. **Model output is untrusted.** It never becomes SQL, a shell command, a file path, a URL to fetch or HTML
-    without validation. The model's tool calls are checked against an allow-list (`stages.check_plan`,
-    calculator input models). Text in user messages or documents can't change these rules (prompt injection).
+    without validation. The model's tool calls are checked against an allow-list (the plan's agents in
+    the `plans` feature, calculator input models). Text in user messages or documents can't change these rules (prompt injection).
 31. **Dependencies:** ask before adding one (rule 2); prefer well-known, maintained packages; versions are
     pinned with hashes in `uv.lock`; check a new or upgraded package for known vulnerabilities first.
 32. **Prove it.** A feature is done only when `uv run ruff check .` and `uv run pytest` pass and its report
@@ -276,8 +288,8 @@ databases and cloud accounts. Every security change is listed, file by file, in
 
 ### Performance (low latency from day one)
 34. **Pick the data structure for how it is read.** Look things up by key in a `dict` or `set` (constant
-    time), not by scanning a list. Build lookup tables once at import time (like `_BY_ID` in
-    `stages/service.py`), not on every request. Use tuples or frozen models for fixed data.
+    time), not by scanning a list. Build lookup tables once at import time (like the `_BY_ID`
+    lookup table in the stages feature, which the plans feature replaces), not on every request. Use tuples or frozen models for fixed data.
 35. **Do work once.** No repeated queries or calculations within a request. Cache pure results with
     `functools.lru_cache`, and shared data in Redis with a TTL. A cache key for per-user data always
     includes the user or business ID.
@@ -308,8 +320,8 @@ Add the real dev/test/lint/migrate commands here as each part is scaffolded.
   `$env:APP_ENV = "development"` then `uv run uvicorn app.main:app --reload --port 8000`
   (or put `APP_ENV=development` in `backend/.env`). Routes are under `/api`.
   Migrations (locally with `APP_ENV=development`): `uv run alembic --name alpha upgrade head --sql`
-  prints the SQL without a database; drop `--sql` to apply (needs `DB_ALPHA_*`). Stage DBs:
-  `uv run alembic --name stage -x db=stage1 upgrade head`, once per stage DB. Never run
+  prints the SQL without a database; drop `--sql` to apply (needs `DB_ALPHA_*`). The sessions DB has
+  its own migrations (being moved from `migrations/stage/` in the plans change). Never run
   `downgrade` (Rule 0). Every endpoint needs a Clerk token except `/api/health`.
   Production (later, behind Caddy): `uvicorn app.main:app --host 127.0.0.1 --port 8000 --no-server-header
   --no-access-log` (the app logs each request itself, without IPs or query strings).
@@ -320,7 +332,7 @@ Add the real dev/test/lint/migrate commands here as each part is scaffolded.
 - Frontend: TypeScript strict, function components, server components by default, `"use client"` only when needed.
 - Backend: type hints everywhere, Pydantic models at every API boundary, async I/O, config only via
   pydantic-settings.
-- UI copy says "boardroom", "session", "verdict", "stage".
+- UI copy says "boardroom", "session", "verdict", "plan".
 - Update the relevant doc in `docs/` in the same PR when a change alters what it describes, and log
   deliberate choices in `docs/DECISIONS.md`.
 
