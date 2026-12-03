@@ -31,6 +31,17 @@ Ask the user before acting on any of these.
 15. **Deep research and quick tasks:** what each one does.
 16. **Arguers and Deep mode** from the old stage design: keep in some form, or drop?
 
+## 2026-12-03: Quotas: plan allowances in Alpha, fair use in Redis, tokens with billing
+- **Decision:** Plan allowances (what the founder paid for) are counted in Alpha, durable and
+  checked in one MERGE. Free weeks run Monday to Sunday, India time. Fair use (10 sessions and
+  30 quick tasks a day, Suggested) is counted in Redis (Valkey locally), short-lived. Tokens are
+  built with billing. Production refuses to start without `REDIS_URL`; development without it
+  counts in memory. A request that fails on our side gives its units back.
+- **Why:** The user's answers (docs/ANSWERS.md, rows 46-48). Money-related counts must survive a
+  Redis restart; daily fair-use counts don't need to.
+- **Consequence:** `reserve()` and `refund()` are what the boardroom calls. Paid plans' periods
+  need billing data (purchase date, billing date).
+
 ## 2026-12-03: Plans replace stages; one sessions DB
 - **Decision:** The startup stage is removed. The founder's plan (Free, Starter, Pro pack, Pro monthly,
   Pro yearly, from `Disha_AI_Pricing_Draft_v4.pdf`) decides the agents, models and allowances; tokens buy

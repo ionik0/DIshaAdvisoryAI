@@ -9,11 +9,13 @@ import asyncio
 import logging
 
 from app.adapters.clerk.verifier import ClerkTokenVerifier
+from app.adapters.fake.counters import FakeCounters
 from app.adapters.fake.token_verifier import FakeTokenVerifier
 from app.adapters.oracle.database import OracleDatabase
+from app.adapters.redis.counters import RedisCounters
 from app.core.config import Settings
 from app.core.db import DB_NAMES, Databases, DatabaseUnavailableError, DbName, configured_targets
-from app.core.ports import Database, TokenVerifier
+from app.core.ports import Counters, CountersUnavailableError, Database, TokenVerifier
 
 log = logging.getLogger(__name__)
 
@@ -35,6 +37,26 @@ def build_token_verifier(settings: Settings) -> TokenVerifier | None:
         log.info("sign-in not set up here: protected endpoints answer 401")
         return None
     return ClerkTokenVerifier(key, settings.clerk_issuer, settings.clerk_authorized_parties)
+
+
+def build_counters(settings: Settings) -> Counters:
+    """Redis counters, or in-memory ones in development when REDIS_URL is empty (production
+    refuses to start without it). Nothing connects until the first use."""
+    url = settings.redis_url.get_secret_value()
+    if url:
+        return RedisCounters(url)
+    log.warning("REDIS_URL is empty: fair-use counts are kept in this process only")
+    return FakeCounters()
+
+
+async def check_counters(counters: Counters) -> None:
+    """Log whether Redis answers. The app starts either way; requests needing it get 503."""
+    try:
+        await counters.ping()
+    except CountersUnavailableError:
+        log.warning("redis not reachable")
+    else:
+        log.info("redis ready")
 
 
 async def open_databases(settings: Settings) -> Databases:

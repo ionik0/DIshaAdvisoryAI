@@ -36,6 +36,11 @@ class DatabaseUnavailableError(Exception):
         self.reason = reason
 
 
+class DuplicateRowError(Exception):
+    """An INSERT or MERGE hit a unique key (ORA-00001), for example when two requests create the
+    same row at the same moment. Callers that expect this retry once."""
+
+
 # --- where each database is ---------------------------------------------------------------
 
 

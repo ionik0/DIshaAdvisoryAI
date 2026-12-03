@@ -10,7 +10,7 @@ from pydantic import SecretStr
 from app.adapters.oracle import database as oracle_module
 from app.adapters.oracle.database import OracleDatabase
 from app.core.config import Settings
-from app.core.db import DatabaseUnavailableError, DbTarget, UnsafeSqlError
+from app.core.db import DatabaseUnavailableError, DbTarget, DuplicateRowError, UnsafeSqlError
 
 pytestmark = pytest.mark.anyio
 
@@ -219,6 +219,30 @@ async def test_connection_goes_back_to_the_pool_after_an_error(monkeypatch):
     with pytest.raises(oracledb.DatabaseError):
         await db.execute("INSERT INTO t (a) VALUES (:a)", {"a": 1})
     assert connection.closed
+
+
+async def test_unique_key_clash_becomes_duplicate_row(monkeypatch):
+    pool, _, cursor = _with_rows([], [])
+
+    async def clash(*args, **kwargs):
+        raise oracledb.IntegrityError(SimpleNamespace(full_code="ORA-00001", message="x"))
+
+    cursor.execute = clash
+    db, _ = _make(monkeypatch, pool)
+    with pytest.raises(DuplicateRowError):
+        await db.execute("INSERT INTO t (a) VALUES (:a)", {"a": 1})
+
+
+async def test_other_integrity_errors_are_not_hidden(monkeypatch):
+    pool, _, cursor = _with_rows([], [])
+
+    async def missing_parent(*args, **kwargs):
+        raise oracledb.IntegrityError(SimpleNamespace(full_code="ORA-02291", message="x"))
+
+    cursor.execute = missing_parent
+    db, _ = _make(monkeypatch, pool)
+    with pytest.raises(oracledb.IntegrityError):
+        await db.execute("INSERT INTO t (a) VALUES (:a)", {"a": 1})
 
 
 async def test_close_closes_the_pool(monkeypatch):

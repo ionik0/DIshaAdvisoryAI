@@ -5,7 +5,7 @@ read the "Code structure" section of the root `CLAUDE.md` first.
 
 Status: features are built one at a time. Built so far: `calculators`, the security baseline in
 `app/core/` (see docs/SECURITY_UPDATES.md), the DB foundation, `users` (Clerk sign-in; every
-endpoint except `/api/health` needs it), `consent`, `businesses`, `sessions` and `plans`.
+endpoint except `/api/health` needs it), `consent`, `businesses`, `sessions`, `plans` and `quotas`.
 Stages were removed on 2026-12-03 and replaced by plans (docs/DECISIONS.md).
 
 ## Build order
@@ -13,11 +13,10 @@ Stages were removed on 2026-12-03 and replaced by plans (docs/DECISIONS.md).
 One feature at a time; each is tested and approved before the next (CLAUDE.md, "Feature loop").
 
 Built: calculators -> DB foundation -> users -> consent -> businesses -> sessions -> plans (replaced
-the earlier `stages` feature).
+the earlier `stages` feature) -> quotas.
 
-Next: 8. quotas (plan sessions, tokens, fair-use limits; Redis) -> 9. agents -> 10. boardroom +
-verdicts -> 11. memory -> 12. uploads -> 13. voice -> 14. consultant (calls per plan) -> 15. privacy.
-Later: billing (Topmate purchases), team seats.
+Next: 9. agents -> 10. boardroom + verdicts -> 11. memory -> 12. uploads -> 13. voice ->
+14. consultant (calls per plan) -> 15. privacy. Later: billing (Topmate purchases, tokens), team seats.
 
 ## Commands (run from `backend/`)
 
@@ -53,7 +52,10 @@ Instead of setting `APP_ENV` in each terminal, you can put `APP_ENV=development`
    works with the main Python, where uv is installed).
 4. Open http://localhost:8000/docs, click **Authorize**, type `dev`, and you are the test founder
    `user_dev`. Try in order: `GET /api/users/me`, `POST /api/consent`, `POST /api/businesses`,
-   `POST /api/businesses/{id}/sessions`, `GET /api/sessions/{id}`, `GET /api/plans`.
+   `POST /api/businesses/{id}/sessions`, `GET /api/sessions/{id}`, `GET /api/plans`,
+   `GET /api/quotas/me`.
+
+The script also starts a local Redis (`disha-valkey-test`, Valkey, port 6379 on this PC only).
 
 Without `APP_ENV=development` the server refuses to start (production needs the Clerk keys).
 `DEV_SIGN_IN` is refused in production.
@@ -72,6 +74,9 @@ From env vars or `backend/.env` (gitignored). With none set, the app runs as pro
 | `CLERK_JWT_KEY` | empty | Clerk's PEM public key (dashboard, API keys, "Show JWT public key"). Required in production |
 | `CLERK_ISSUER` | empty | Clerk Frontend API URL (`https://...`), checked against the token's `iss`. Required in production |
 | `CLERK_AUTHORIZED_PARTIES` | `[]` | Frontend origins as a JSON list, checked against the token's `azp`, for example `["https://disha-advisory-vert.vercel.app"]`. Production accepts `https://` only |
+| `REDIS_URL` | empty | Redis (Valkey) for fair-use counters, for example `redis://localhost:6379/0`. Required in production; empty in development keeps counts in memory |
+| `FAIR_USE_SESSIONS_PER_DAY` | `10` | Board sessions per founder per day (pricing PDF, Suggested) |
+| `FAIR_USE_QUICK_TASKS_PER_DAY` | `30` | Quick tasks per founder per day (Suggested) |
 | `DEV_SIGN_IN` | `false` | Development only: the token `dev` signs in as `user_dev`. Production refuses to start with it on |
 | `MAX_BUSINESSES_PER_USER` | `20` | Most businesses one founder may have (also the list page size) |
 | `MAX_SESSIONS_PER_BUSINESS` | `1000` | Most sessions one business may have |
@@ -144,6 +149,21 @@ Each feature folder holds `models.py`, `service.py` (the only entry point for ot
 `repository.py`, and `routes.py` / `tasks.py` when needed.
 
 ## Built features
+
+### quotas
+What a founder has used and has left. Tokens come with billing (docs/ANSWERS.md, row 47).
+- `GET /api/quotas/me` (sign-in and consent): the plan, each allowance (board sessions, deep
+  research, quick tasks) with limit, used, left and `refills_at`, and fair use today.
+- For the boardroom: `service.reserve(...)` before a board session, deep research or quick task,
+  and `service.refund(...)` if it then fails on our side.
+  - Plan allowance, counted in Alpha (`allowance_usage`): Free gets 3 board sessions a week,
+    Monday to Sunday India time. One MERGE checks the limit and adds one, so two requests at once
+    can't both take the last one. Used up: 429 `allowance_used` with `Retry-After` until Monday.
+    Not on the plan (Free has no deep research or quick tasks): 403 `not_in_plan`.
+  - Fair use per day, counted in Redis: 10 sessions and 30 quick tasks (settings). Over it:
+    429 `fair_use` with `Retry-After` until midnight India time, and the plan unit is given back.
+  - Redis down: 503, and nothing stays taken.
+- Paid plans' periods (purchase date, billing date) come with billing; until then everyone is Free.
 
 ### plans
 The plan table from docs/BOARD.md (pricing draft v4), in `app/features/plans/config.py`, the only

@@ -29,6 +29,20 @@ as any security work (CLAUDE.md rules 21-33). File paths are relative to `backen
 | Dependency vulnerability scanning | Not yet (a new tool needs the user's OK). |
 | Infra hardening (CIS) | Not yet (no infra built). |
 
+## 2026-12-03: Quotas (quotas feature)
+
+No new Python packages (`redis` 8.2.0 was approved earlier). New Docker image for local testing
+only: `valkey/valkey:9.2-alpine` (BSD licence), approved by the user (docs/ANSWERS.md, row 48).
+
+| Control | What it does | Files | Standards | Tests |
+|---|---|---|---|---|
+| Limits that hold under load | One MERGE checks the allowance and adds one, so parallel requests can't both take the last unit; a unique-key clash on the first use retries once. | `features/quotas/repository.py`, `adapters/oracle/database.py`, `core/db.py` | API4, API6; ASVS V2 (business logic) | `test_two_first_requests_at_once_retry_once`, `test_unique_key_clash_becomes_duplicate_row` |
+| Fair use per day | 10 sessions and 30 quick tasks per founder per day in Redis; over it, 429 with `Retry-After`, and the plan unit is given back. | `features/quotas/service.py`, `adapters/redis/counters.py` | API4 (resource limits) | `test_fair_use_over_the_daily_limit_gives_everything_back` |
+| Nothing stays taken on failure | Redis down after the plan unit was taken: the unit is given back and the API answers 503. `refund()` never takes counts below zero (code and a `used >= 0` constraint). | `features/quotas/service.py`, migration `2026_12_03_d20e706d7292_create_allowance_usage.py` | ASVS V2 | `test_redis_down_gives_the_plan_unit_back_and_is_503`, `test_refund` |
+| Fail closed on Redis | Production refuses to start without `REDIS_URL`. Every Redis call has a 1-second time limit; errors become 503 without details. | `core/config.py`, `adapters/redis/counters.py`, `main.py` | CISA (secure defaults); rule 37 | `test_production_refuses_to_start_without_redis`, `test_redis_errors_become_unavailable`, `test_real_redis_wiring_when_redis_is_down_is_503` |
+| Counter keys from fixed parts | Redis keys are built from a fixed kind, the verified user ID and the date, never from user text. | `features/quotas/service.py` | ASVS V2 | `test_reserve_counts_in_alpha_and_redis` |
+| Tests never touch Redis | Tests point `REDIS_URL` at a closed local port and use `FakeCounters`. Local Redis listens on 127.0.0.1 only. | `tests/conftest.py`, `scripts/local-db.ps1` | Rule 0; CIS Docker | all tests |
+
 ## 2026-12-03: Local testing (dev sign-in, local test database)
 
 The user could not test manually: the server refuses to start without `APP_ENV=development`, every

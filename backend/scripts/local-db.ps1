@@ -10,8 +10,9 @@ What it does:
   2. Creates two TEST users: DISHA_TEST (for the alpha tables) and DISHA_SESSIONS_TEST (for the
      sessions tables). Names end in _TEST so nobody mistakes them for real data (CLAUDE.md Rule 0).
   3. Applies our migrations to both.
-It never deletes anything. If the container already exists, it is only started.
-To stop the database later (data is kept):  docker stop disha-oracle-test
+  4. Starts a local Redis (Valkey) container named disha-valkey-test on 127.0.0.1:6379.
+It never deletes anything. If a container already exists, it is only started.
+To stop them later (data is kept):  docker stop disha-oracle-test disha-valkey-test
 #>
 
 $ErrorActionPreference = "Stop"
@@ -53,6 +54,17 @@ if ($isNew) {
     docker exec $Container createAppUser DISHA_SESSIONS_TEST $password FREEPDB1 | Out-Null
 }
 
+# Redis for fair-use counters: Valkey (the BSD-licensed open-source Redis), on this PC only.
+$RedisContainer = "disha-valkey-test"
+$RedisImage = "valkey/valkey:9.2-alpine"
+$redisExisting = docker ps -a --filter "name=^$RedisContainer$" --format "{{.Names}}"
+if (-not $redisExisting) {
+    Write-Host "Creating the local Redis (Valkey) container..."
+    docker run -d --name $RedisContainer -p 127.0.0.1:6379:6379 $RedisImage | Out-Null
+} else {
+    docker start $RedisContainer | Out-Null
+}
+
 # These settings live only in this PowerShell window; the server started from it can use them.
 $env:APP_ENV = "development"
 $env:DB_ALPHA_DSN = $Dsn
@@ -88,6 +100,7 @@ Write-Host "DB_ALPHA_PASSWORD=<your password>"
 Write-Host "DB_SESSIONS_DSN=$Dsn"
 Write-Host "DB_SESSIONS_USER=DISHA_SESSIONS_TEST"
 Write-Host "DB_SESSIONS_PASSWORD=<your password>"
+Write-Host "REDIS_URL=redis://localhost:6379/0"
 Write-Host ""
 Write-Host "Then, from the backend folder, start the server:"
 Write-Host "  .\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --port 8000"

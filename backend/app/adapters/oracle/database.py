@@ -14,7 +14,14 @@ from typing import Any, LiteralString
 import oracledb
 
 from app.core.config import Settings
-from app.core.db import DatabaseUnavailableError, DbTarget, check_list, check_read, check_write
+from app.core.db import (
+    DatabaseUnavailableError,
+    DbTarget,
+    DuplicateRowError,
+    check_list,
+    check_read,
+    check_write,
+)
 from app.core.ports import Database, Params, Row
 
 
@@ -75,7 +82,12 @@ class OracleDatabase(Database):
     async def execute(self, sql: LiteralString, params: Params) -> int:
         check_write(sql)
         async with self._connection() as connection, connection.cursor() as cursor:
-            await cursor.execute(sql, params)
+            try:
+                await cursor.execute(sql, params)
+            except oracledb.IntegrityError as exc:
+                if _error_code(exc) == "ORA-00001":  # unique key: the row already exists
+                    raise DuplicateRowError(self.name) from exc
+                raise
             return cursor.rowcount
 
     async def execute_many(self, sql: LiteralString, rows: Sequence[Params]) -> int:

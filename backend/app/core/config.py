@@ -61,6 +61,14 @@ class Settings(BaseSettings):
     # test founder (user_dev), so Swagger works without Clerk. Production refuses to start with it.
     dev_sign_in: bool = False
 
+    # Redis (Valkey) for short-lived counters such as fair-use limits, for example
+    # REDIS_URL=redis://localhost:6379/0. Required in production; in development an empty value
+    # keeps the counts in memory, in this process only.
+    redis_url: SecretStr = SecretStr("")
+    # Fair use per founder per day (pricing PDF v4, "Suggested"): stops scripts and resold accounts.
+    fair_use_sessions_per_day: int = Field(default=10, ge=1, le=1000)
+    fair_use_quick_tasks_per_day: int = Field(default=30, ge=1, le=10_000)
+
     # Most businesses one founder may have, so one account can't fill the Alpha DB (API4).
     max_businesses_per_user: int = Field(default=20, ge=1, le=1000)
     # Most sessions one business may have, so empty sessions can't pile up without end (API4).
@@ -91,6 +99,9 @@ class Settings(BaseSettings):
         parties = self.clerk_authorized_parties
         if not parties or not all(party.startswith("https://") for party in parties):
             raise ValueError("CLERK_AUTHORIZED_PARTIES must list https:// frontend origins.")
+        # In-memory counts would reset on restart and differ per process: refuse.
+        if not self.redis_url.get_secret_value():
+            raise ValueError("REDIS_URL is required in production.")
         return self
 
 

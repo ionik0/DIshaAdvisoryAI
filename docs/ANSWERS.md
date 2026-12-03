@@ -6,6 +6,9 @@ the user answers a question or gives a decision in chat.
 
 | # | Date | Question | Answer | Applied in |
 |---|---|---|---|---|
+| 48 | 2026-12-03 | Fair-use limits (10 sessions / 30 quick tasks per seat per day): later with Pro, or now with Redis? | **Now, with Redis** (Redis adapter and fake, local Redis in Docker with the `valkey/valkey` image) | `quotas` feature, `adapters/redis/` |
+| 47 | 2026-12-03 | Build the token wallet now or with billing? | **With billing**; quotas counts plan allowances only | `quotas` feature (tokens later) |
+| 46 | 2026-12-03 | What counts as a week for "3 board sessions a week"? (Mon-Sun IST / rolling 7 days) | **Monday to Sunday, IST** (resets Monday 00:00 India time) | `quotas` feature |
 | 45 | 2026-12-03 | Local test database for manual testing? (Oracle Free in Docker / not now) | **Oracle Free in Docker** (`gvenzl/oracle-free` image, test user `DISHA_TEST`, only on the user's PC) | local machine; README "Manual testing" |
 | 44 | 2026-12-03 | (user could not run the API on 8000/8001) Add a development-only test sign-in? (dev sign-in / real Clerk tokens) | **Add dev-only sign-in**: `DEV_SIGN_IN=true` with `APP_ENV=development`; production refuses to start with it on | `core/config.py`, `core/container.py`, adapters |
 | 43 | 2026-12-03 | Start changing the backend now, with PDF values as editable defaults? (docs first then plans / only docs / stay on hold) | **Yes: docs first, then the plans feature**, one feature at a time | All docs; then `plans` replaces `stages` |

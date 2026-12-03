@@ -22,9 +22,14 @@ pending_facts  (fact_id PK, business_id FK, field, value, source, confirmed)
 decisions      (decision_id PK, business_id FK, chat_id, text, follow_up_on, outcome)
 ```
 
-Plans (to be designed with the `quotas` and `billing` features): the founder's current plan and its
-validity, what is left of each allowance (board sessions, deep research, quick tasks, calls), tokens
-bought (type, count, expiry, used, refunded), and team seats. Daily fair-use counts live in Redis.
+```
+allowance_usage (user_id FK, kind, period_start, used)   built; PK (user_id, kind, period_start);
+                kind board_session|deep_research|quick_task; Free periods start Monday, India time
+```
+
+Still to design with `billing`: the founder's current plan and its validity, tokens bought (type,
+count, expiry, used, refunded), calls, and team seats. Daily fair-use counts live in Redis
+(keys `fair:<kind>:<user_id>:<date>`, kept 2 days).
 
 `size` (Solo founder / Micro / Small / Medium) and `employees` come from the New Business form; see
 [SCREENS.md](SCREENS.md).

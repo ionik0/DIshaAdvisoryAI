@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from app import main
+from app.adapters.fake.counters import FakeCounters
 from app.adapters.fake.database import FakeDatabase
 from app.core.config import Settings
 from app.core.db import Databases, get_databases
@@ -211,6 +212,20 @@ def test_production_is_the_default():
 def test_production_refuses_to_start_without_sign_in(bad):
     with pytest.raises(ValidationError):
         Settings(_env_file=None, app_env="production", **bad)
+
+
+def test_production_refuses_to_start_without_redis():
+    with pytest.raises(ValidationError, match="REDIS_URL"):
+        Settings(_env_file=None, app_env="production", redis_url="")
+
+
+def test_shutdown_closes_redis():
+    app = create_app(Settings(_env_file=None, app_env="production"))
+    counters = FakeCounters()
+    app.state.counters = counters
+    with TestClient(app):
+        pass
+    assert counters.closed
 
 
 def test_dev_sign_in_is_refused_in_production():

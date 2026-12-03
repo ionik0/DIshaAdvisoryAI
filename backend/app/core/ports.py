@@ -55,6 +55,40 @@ class Database(ABC):
         """Close every connection. Called once, at shutdown."""
 
 
+# --- counters (Redis) -----------------------------------------------------------------------
+
+
+class CountersUnavailableError(Exception):
+    """The counter store can't be reached. The API answers 503."""
+
+
+class Counters(ABC):
+    """Short-lived whole-number counters with an expiry, such as "sessions today" (fair use).
+
+    Keys are built in code from fixed parts and IDs, never from free text a user typed.
+    """
+
+    @abstractmethod
+    async def add_one(self, key: str, expire_after_s: int) -> int:
+        """Add 1 and return the new value. The key expires `expire_after_s` after first use."""
+
+    @abstractmethod
+    async def take_one_back(self, key: str) -> None:
+        """Undo one add_one (for a refund). Never goes below 0."""
+
+    @abstractmethod
+    async def get(self, key: str) -> int:
+        """The current value; 0 if the key doesn't exist."""
+
+    @abstractmethod
+    async def ping(self) -> None:
+        """Raise CountersUnavailableError if the store doesn't answer."""
+
+    @abstractmethod
+    async def close(self) -> None:
+        """Close the connection. Called once, at shutdown."""
+
+
 # --- sign-in --------------------------------------------------------------------------------
 
 
