@@ -18,11 +18,11 @@ CONSENTED = {"version": CONSENT_VERSION, "anonymised_use": False, "created_at": 
 BID, CID = "b" * 32, "c" * 32
 BUSINESS_ROW = {
     "business_id": BID, "name": "Kulhad Co.", "industry": "food-beverage",
-    "business_size": "micro", "team_size": Decimal(3), "stage": Decimal(1),
+    "business_size": "micro", "team_size": Decimal(3),
     "capital_inr": None, "users_count": None, "paying_users": None, "created_at": WHEN,
 }
 CHAT_ROW = {
-    "chat_id": CID, "business_id": BID, "stage_db": "stage1", "title": "New session",
+    "chat_id": CID, "business_id": BID, "messages_db": "sessions", "title": "New session",
     "created_at": WHEN, "last_active_at": WHEN,
 }
 
@@ -33,14 +33,14 @@ def alpha() -> FakeDatabase:
 
 
 @pytest.fixture
-def stage1() -> FakeDatabase:
+def sessions_db() -> FakeDatabase:
     return FakeDatabase()
 
 
 @pytest.fixture
-def app(alpha, stage1):
+def app(alpha, sessions_db):
     app = create_app(Settings(_env_file=None, app_env="production", max_sessions_per_business=2))
-    dbs = Databases({"alpha": alpha, "stage1": stage1})
+    dbs = Databases({"alpha": alpha, "sessions": sessions_db})
     app.dependency_overrides[get_databases] = lambda: dbs
     return app
 
@@ -55,7 +55,7 @@ def test_start_without_a_body(client, alpha):
     response = client.post(f"/api/businesses/{BID}/sessions")
     assert response.status_code == 201
     assert response.json()["title"] == "New session"
-    assert alpha.calls[-1].params["stage_db"] == "stage1"
+    assert alpha.calls[-1].params["messages_db"] == "sessions"
 
 
 def test_start_with_a_title(client, alpha):
@@ -91,9 +91,9 @@ def test_list_limit_is_checked(client, alpha, query):
     assert client.get(f"/api/businesses/{BID}/sessions?{query}").status_code == 422
 
 
-def test_read(client, alpha, stage1):
+def test_read(client, alpha, sessions_db):
     alpha.answers.extend([CONSENTED, CHAT_ROW])
-    stage1.answers.append([
+    sessions_db.answers.append([
         {"message_id": "1" * 32, "seq": Decimal(1), "role": "founder", "content": "Hi",
          "created_at": WHEN},
     ])
@@ -102,14 +102,14 @@ def test_read(client, alpha, stage1):
     body = response.json()
     assert body["session"]["chat_id"] == CID
     assert body["messages"][0]["content"] == "Hi"
-    assert stage1.calls[0].params["before_seq"] == 5
+    assert sessions_db.calls[0].params["before_seq"] == 5
 
 
-def test_someone_elses_session_is_404(client, alpha, stage1):
+def test_someone_elses_session_is_404(client, alpha, sessions_db):
     alpha.answers.extend([CONSENTED, None])
     response = client.get(f"/api/sessions/{CID}")
     assert (response.status_code, response.json()["code"]) == (404, "not_found")
-    assert stage1.calls == []  # the stage DB is never touched
+    assert sessions_db.calls == []  # the sessions DB is never touched
 
 
 @pytest.mark.parametrize("query", ["before_seq=0", "limit=0", "limit=101"])

@@ -6,6 +6,8 @@ the user answers a question or gives a decision in chat.
 
 | # | Date | Question | Answer | Applied in |
 |---|---|---|---|---|
+| 45 | 2026-12-03 | Local test database for manual testing? (Oracle Free in Docker / not now) | **Oracle Free in Docker** (`gvenzl/oracle-free` image, test user `DISHA_TEST`, only on the user's PC) | local machine; README "Manual testing" |
+| 44 | 2026-12-03 | (user could not run the API on 8000/8001) Add a development-only test sign-in? (dev sign-in / real Clerk tokens) | **Add dev-only sign-in**: `DEV_SIGN_IN=true` with `APP_ENV=development`; production refuses to start with it on | `core/config.py`, `core/container.py`, adapters |
 | 43 | 2026-12-03 | Start changing the backend now, with PDF values as editable defaults? (docs first then plans / only docs / stay on hold) | **Yes: docs first, then the plans feature**, one feature at a time | All docs; then `plans` replaces `stages` |
 | 42 | 2026-12-03 | Rewrite the businesses and chats migrations (never run anywhere, no data) or add new ones on top? | **Rewrite them** | `migrations/alpha/versions/` (when the code changes) |
 | 41 | 2026-12-03 | With stages gone, where do session messages go? (one sessions DB / split by plan / spread by business across 4) | **One sessions DB for now**; spread by business later if it fills | ARCHITECTURE.md, DATA_MODEL.md, `core/db.py` (when the code changes) |

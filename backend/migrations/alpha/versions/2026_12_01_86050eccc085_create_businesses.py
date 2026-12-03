@@ -23,8 +23,8 @@ depends_on: str | Sequence[str] | None = None
 
 def upgrade() -> None:
     # One row per business. user_id is the owner; every query filters by it (rule 9).
-    # stage_db is the logical stage database for this business's sessions (rule 15).
-    # deleted_at is set instead of removing the row (Rule 0).
+    # deleted_at is set instead of removing the row (Rule 0). (Rewritten on 2026-12-03 without
+    # the stage columns, before any database ran it: docs/ANSWERS.md row 42.)
     op.create_table(
         "businesses",
         sa.Column("business_id", sa.String(32), primary_key=True),
@@ -33,18 +33,12 @@ def upgrade() -> None:
         sa.Column("industry", sa.String(30), nullable=False),
         sa.Column("business_size", sa.String(10), nullable=False),
         sa.Column("team_size", sa.Integer(), nullable=False),
-        sa.Column("stage", sa.Integer(), nullable=False),
-        sa.Column("stage_db", sa.String(10), nullable=False),
         sa.Column("capital_inr", sa.Numeric(16, 0), nullable=True),
         sa.Column("users_count", sa.Numeric(12, 0), nullable=True),
         sa.Column("paying_users", sa.Numeric(12, 0), nullable=True),
         sa.Column("created_at", sa.TIMESTAMP(timezone=True), nullable=False),
         sa.Column("updated_at", sa.TIMESTAMP(timezone=True), nullable=False),
         sa.Column("deleted_at", sa.TIMESTAMP(timezone=True), nullable=True),
-        sa.CheckConstraint("stage BETWEEN 1 AND 4", name="ck_businesses_stage"),
-        sa.CheckConstraint(
-            "stage_db IN ('stage1', 'stage2', 'stage3', 'stage4')", name="ck_businesses_stage_db"
-        ),
     )
     # Lists and counts are "this owner's businesses, newest first" (rule 36).
     op.create_index("ix_businesses_user_created", "businesses", ["user_id", "created_at"])

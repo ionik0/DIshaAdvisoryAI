@@ -10,7 +10,6 @@ from typing import Annotated
 from pydantic import AfterValidator, BaseModel, Field, StringConstraints
 
 from app.core.models import InputModel
-from app.features.stages.service import FitWarning, StageId
 
 
 class Industry(StrEnum):
@@ -59,14 +58,13 @@ BusinessName = Annotated[
 
 
 class BusinessInput(InputModel):
-    """The New Business form. The stage is chosen once here and used by every session."""
+    """The New Business form. (The founder's agents come from their plan, not from here.)"""
 
     name: BusinessName = Field(examples=["Kulhad Co."])
     industry: Industry
     size: BusinessSize
     team_size: int = Field(ge=1, le=1_000_000, description="Including founders")
-    stage: StageId
-    # Optional numbers, used for the stage-fit warning. Whole rupees.
+    # Optional facts about the business. Whole rupees.
     capital_inr: int | None = Field(default=None, ge=0, le=10**15)
     users: int | None = Field(default=None, ge=0, le=10**10)
     paying_users: int | None = Field(default=None, ge=0, le=10**10)
@@ -80,20 +78,10 @@ class BusinessOut(BaseModel):
     industry: Industry
     size: BusinessSize
     team_size: int
-    stage: StageId
-    stage_name: str
     capital_inr: int | None
     users: int | None
     paying_users: int | None
     created_at: datetime
-
-
-class CreatedBusiness(BaseModel):
-    """What POST /api/businesses returns: the business, plus stage-fit warnings that never
-    block creation."""
-
-    business: BusinessOut
-    warnings: list[FitWarning]
 
 
 class Option(BaseModel):

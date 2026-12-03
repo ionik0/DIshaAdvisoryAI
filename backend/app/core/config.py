@@ -38,18 +38,9 @@ class Settings(BaseSettings):
     db_alpha_dsn: str = ""
     db_alpha_user: str = ""
     db_alpha_password: SecretStr = SecretStr("")
-    db_stage1_dsn: str = ""
-    db_stage1_user: str = ""
-    db_stage1_password: SecretStr = SecretStr("")
-    db_stage2_dsn: str = ""
-    db_stage2_user: str = ""
-    db_stage2_password: SecretStr = SecretStr("")
-    db_stage3_dsn: str = ""
-    db_stage3_user: str = ""
-    db_stage3_password: SecretStr = SecretStr("")
-    db_stage4_dsn: str = ""
-    db_stage4_user: str = ""
-    db_stage4_password: SecretStr = SecretStr("")
+    db_sessions_dsn: str = ""
+    db_sessions_user: str = ""
+    db_sessions_password: SecretStr = SecretStr("")
     db_maint_dsn: str = ""
     db_maint_user: str = ""
     db_maint_password: SecretStr = SecretStr("")
@@ -66,6 +57,9 @@ class Settings(BaseSettings):
     clerk_jwt_key: SecretStr = SecretStr("")
     clerk_issuer: str = ""
     clerk_authorized_parties: list[str] = []
+    # Local testing only: with APP_ENV=development, the bearer token "dev" signs in as a fixed
+    # test founder (user_dev), so Swagger works without Clerk. Production refuses to start with it.
+    dev_sign_in: bool = False
 
     # Most businesses one founder may have, so one account can't fill the Alpha DB (API4).
     max_businesses_per_user: int = Field(default=20, ge=1, le=1000)
@@ -81,6 +75,8 @@ class Settings(BaseSettings):
         """Stop the app at startup if production settings are unsafe (fail closed)."""
         if not self.is_production:
             return self
+        if self.dev_sign_in:
+            raise ValueError("DEV_SIGN_IN is for local development only; turn it off.")
         for origin in self.cors_origins:
             if not origin.startswith("https://"):
                 raise ValueError(

@@ -1,4 +1,4 @@
-"""Shared Alembic runner for every database group (alpha, and stage1-stage4).
+"""Shared Alembic runner for every database group (alpha and sessions).
 
 Each env.py calls run_migrations() with the logical database name. Connection settings come
 from DB_<NAME>_DSN, _USER and _PASSWORD through app/core/db.py, never from alembic.ini. With

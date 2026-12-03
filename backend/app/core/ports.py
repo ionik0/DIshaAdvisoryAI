@@ -20,7 +20,7 @@ Params = Mapping[str, Any]
 
 
 class Database(ABC):
-    """One logical database (alpha, stage1-stage4 or maint).
+    """One logical database (alpha, sessions or maint).
 
     Works like JDBC's PreparedStatement: the SQL uses :name placeholders and the values travel
     separately, so input can never change the SQL (CLAUDE.md rule 21). The SQL must be a fixed

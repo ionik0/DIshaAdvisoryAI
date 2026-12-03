@@ -1,6 +1,5 @@
 """Migration rules (CLAUDE.md Rule 0): only add, never go back. No database is used."""
 
-import argparse
 import importlib.util
 import io
 import re
@@ -48,9 +47,9 @@ def test_downgrade_is_turned_off(path):
         _load(path).downgrade()
 
 
-@pytest.fixture(params=["alpha", "stage"])
+@pytest.fixture(params=["alpha", "sessions"])
 def scripts_copy(request) -> Iterator[Config]:
-    """An Alembic config for a throwaway copy of migrations/alpha or migrations/stage, so the
+    """An Alembic config for a throwaway copy of migrations/alpha or migrations/sessions, so the
     repo is not changed. Uses tempfile, not pytest's tmp_path, which was slow on Windows."""
     with tempfile.TemporaryDirectory() as folder:
         scripts = Path(folder) / request.param
@@ -83,7 +82,7 @@ def test_full_schema_sql():
     alpha = _sql("alpha")
     for table in ("users", "consent_records", "businesses", "chats"):
         assert f"CREATE TABLE {table} (" in alpha
-    assert "CREATE TABLE messages (" in _sql("stage")
+    assert "CREATE TABLE messages (" in _sql("sessions")
 
 
 def _sql(section: str) -> str:
@@ -94,18 +93,17 @@ def _sql(section: str) -> str:
     return buffer.getvalue()
 
 
-def test_online_migration_without_database_settings_stops():
-    config = Config(str(BACKEND / "alembic.ini"), ini_section="alpha")
-    with pytest.raises(SystemExit, match="Set DB_ALPHA_DSN"):
+@pytest.mark.parametrize(("section", "env"), [("alpha", "DB_ALPHA"), ("sessions", "DB_SESSIONS")])
+def test_online_migration_without_database_settings_stops(section, env):
+    config = Config(str(BACKEND / "alembic.ini"), ini_section=section)
+    with pytest.raises(SystemExit, match=f"Set {env}_DSN"):
         command.upgrade(config, "head")  # tests blank every DB_* setting (conftest.py)
 
 
-@pytest.mark.parametrize("db", ["", "alpha", "maint", "stage5"])
-def test_stage_migrations_must_name_a_stage_database(db):
-    options = argparse.Namespace(x=[f"db={db}"] if db else [])
-    config = Config(str(BACKEND / "alembic.ini"), ini_section="stage", cmd_opts=options)
-    with pytest.raises(SystemExit, match="Name the stage database"):
-        command.upgrade(config, "head")  # refused before any connection is tried
+def test_no_stage_columns_are_left():
+    """Stages were removed (2026-12-03); the rewritten migrations must not bring them back."""
+    sql = _sql("alpha") + _sql("sessions")
+    assert "stage" not in sql.lower()
 
 
 def test_no_command_runs_without_naming_the_database():

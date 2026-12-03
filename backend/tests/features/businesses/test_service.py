@@ -12,7 +12,6 @@ from app.features.businesses import service
 from app.features.businesses.config import FORM_OPTIONS, INDUSTRY_LABELS, SIZE_LABELS
 from app.features.businesses.models import BusinessSize, Industry
 from app.features.businesses.service import BusinessInput
-from app.features.stages.service import StageId, stage_db
 from app.features.users.service import CurrentUser
 
 pytestmark = pytest.mark.anyio
@@ -28,7 +27,6 @@ def _input(**changes) -> BusinessInput:
         "industry": "food-beverage",
         "size": "micro",
         "team_size": 3,
-        "stage": 2,
         **changes,
     }
     return BusinessInput(**values)
@@ -42,7 +40,6 @@ def _row(**changes) -> dict:
         "industry": "food-beverage",
         "business_size": "micro",
         "team_size": Decimal(3),
-        "stage": Decimal(2),
         "capital_inr": Decimal(500000),
         "users_count": None,
         "paying_users": Decimal(40),
@@ -51,17 +48,13 @@ def _row(**changes) -> dict:
     }
 
 
-# --- options and stage routing --------------------------------------------------------------
+# --- form options ----------------------------------------------------------------------------
 
 
 def test_every_industry_and_size_has_a_label():
     assert set(INDUSTRY_LABELS) == set(Industry)
     assert set(SIZE_LABELS) == set(BusinessSize)
     assert [o.value for o in FORM_OPTIONS.industries] == [i.value for i in Industry]
-
-
-def test_each_stage_has_its_own_database():
-    assert [stage_db(s) for s in StageId] == ["stage1", "stage2", "stage3", "stage4"]
 
 
 # --- create ---------------------------------------------------------------------------------
@@ -71,28 +64,16 @@ async def test_create():
     alpha = FakeDatabase()
     alpha.answers.append({"n": Decimal(0)})  # count
 
-    created = await service.create(Databases({"alpha": alpha}), ME, _input(), max_per_user=20)
+    business = await service.create(Databases({"alpha": alpha}), ME, _input(), max_per_user=20)
 
-    business = created.business
     assert len(business.business_id) == 32
-    assert (business.stage, business.stage_name) == (StageId.MVP, "MVP / Validation")
+    assert business.name == "Kulhad Co."
     insert = alpha.calls[1]
     assert insert.sql.startswith("INSERT INTO businesses")
     assert insert.params["user_id"] == "user_abc"
-    assert insert.params["stage_db"] == "stage2"
+    assert "stage" not in " ".join(insert.params)
     assert insert.params["business_size"] == "micro"
     assert insert.params["created_at"] == business.created_at
-
-
-async def test_numbers_that_dont_fit_warn_but_still_create():
-    alpha = FakeDatabase()
-    alpha.answers.append({"n": Decimal(0)})
-    data = _input(stage=1, team_size=40, capital_inr=50_000_000)
-
-    created = await service.create(Databases({"alpha": alpha}), ME, data, max_per_user=20)
-
-    assert {w.field for w in created.warnings} == {"team_size", "capital_inr"}
-    assert alpha.calls[1].sql.startswith("INSERT")
 
 
 async def test_limit_per_founder():
@@ -109,11 +90,11 @@ async def test_limit_per_founder():
 
 async def test_list_mine():
     alpha = FakeDatabase()
-    alpha.answers.append([_row(), _row(business_id="b" * 32, stage=Decimal(4))])
+    alpha.answers.append([_row(), _row(business_id="b" * 32, name="Chai Labs")])
 
     businesses = await service.list_mine(Databases({"alpha": alpha}), ME, limit=20)
 
-    assert [b.stage_name for b in businesses] == ["MVP / Validation", "Scaling"]
+    assert [b.name for b in businesses] == ["Kulhad Co.", "Chai Labs"]
     assert businesses[0].capital_inr == 500000 and businesses[0].users is None
     assert alpha.calls[0].params == {"user_id": "user_abc", "limit": 20}
 

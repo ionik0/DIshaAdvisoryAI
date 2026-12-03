@@ -288,8 +288,8 @@ databases and cloud accounts. Every security change is listed, file by file, in
 
 ### Performance (low latency from day one)
 34. **Pick the data structure for how it is read.** Look things up by key in a `dict` or `set` (constant
-    time), not by scanning a list. Build lookup tables once at import time (like the `_BY_ID`
-    lookup table in the stages feature, which the plans feature replaces), not on every request. Use tuples or frozen models for fixed data.
+    time), not by scanning a list. Build lookup tables once at import time (like `_BY_ID` in
+    `plans/service.py`), not on every request. Use tuples or frozen models for fixed data.
 35. **Do work once.** No repeated queries or calculations within a request. Cache pure results with
     `functools.lru_cache`, and shared data in Redis with a TTL. A cache key for per-user data always
     includes the user or business ID.
@@ -320,9 +320,11 @@ Add the real dev/test/lint/migrate commands here as each part is scaffolded.
   `$env:APP_ENV = "development"` then `uv run uvicorn app.main:app --reload --port 8000`
   (or put `APP_ENV=development` in `backend/.env`). Routes are under `/api`.
   Migrations (locally with `APP_ENV=development`): `uv run alembic --name alpha upgrade head --sql`
-  prints the SQL without a database; drop `--sql` to apply (needs `DB_ALPHA_*`). The sessions DB has
-  its own migrations (being moved from `migrations/stage/` in the plans change). Never run
+  prints the SQL without a database; drop `--sql` to apply (needs `DB_ALPHA_*`). The sessions DB:
+  `uv run alembic --name sessions upgrade head`. Never run
   `downgrade` (Rule 0). Every endpoint needs a Clerk token except `/api/health`.
+  Manual testing: `backend/README.md` "Manual testing on your PC" (local Oracle in Docker via
+  `scripts/local-db.ps1`, `DEV_SIGN_IN=true` so Swagger accepts the token `dev`).
   Production (later, behind Caddy): `uvicorn app.main:app --host 127.0.0.1 --port 8000 --no-server-header
   --no-access-log` (the app logs each request itself, without IPs or query strings).
 - **kb/**: see `kb/CLAUDE.md`.

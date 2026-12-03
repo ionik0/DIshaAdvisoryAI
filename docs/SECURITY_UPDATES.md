@@ -29,6 +29,30 @@ as any security work (CLAUDE.md rules 21-33). File paths are relative to `backen
 | Dependency vulnerability scanning | Not yet (a new tool needs the user's OK). |
 | Infra hardening (CIS) | Not yet (no infra built). |
 
+## 2026-12-03: Local testing (dev sign-in, local test database)
+
+The user could not test manually: the server refuses to start without `APP_ENV=development`, every
+endpoint needs a Clerk token, and database endpoints need Oracle (docs/ANSWERS.md, rows 44-45).
+
+| Control | What it does | Files | Standards | Tests |
+|---|---|---|---|---|
+| Dev sign-in fails closed | `DEV_SIGN_IN=true` lets the fixed token `dev` sign in as `user_dev`, only with `APP_ENV=development`. In production the setting stops the app at startup; the code also checks it is not production. Off by default. A warning is logged at startup when it is on. | `core/config.py`, `core/container.py` | CISA (secure defaults); ASVS V6, V13 | `test_dev_sign_in_is_refused_in_production`, `test_dev_sign_in_is_off_by_default`, `test_dev_sign_in_works_only_with_the_dev_token` |
+| Local test database kept apart | `scripts/local-db.ps1` runs Oracle Free in Docker on this PC only (port bound to 127.0.0.1), with users ending in `_TEST`. The user chooses the password; it is never printed or stored by the script. The script never deletes anything. | `backend/scripts/local-db.ps1` | Rule 0; rule 8; CIS Docker (no exposed ports) | manual |
+
+## 2026-12-03: Plans replace stages (plans feature)
+
+No new packages. `redis` 8.2.0 (MIT, no known vulnerabilities on PyPI) was added earlier the same
+day, approved by the user, for the coming quotas feature; nothing uses it yet.
+
+| Control | What it does | Files | Standards | Tests |
+|---|---|---|---|---|
+| Agent allow-list per plan | `check_board` refuses the Strategist itself, a repeated agent, or any agent the founder's plan doesn't include, before any agent runs. Replaces `stages.check_plan`. | `features/plans/service.py` | LLM06 (excessive agency); rule 30 | `test_invalid_boards` |
+| One source of truth for plans | Plans, prices and allowances live only in `plans/config.py` and are served read-only; nothing in a request can change them. Everyone counts as Free until billing records purchases. | `features/plans/` | ASVS V2 (business logic); API6 | `test_everyone_is_on_free_until_billing_exists`, `test_catalogue` |
+| Sign-in for the plan list | `/api/plans` needs sign-in like every other endpoint (rule 23). | `main.py` | ASVS V8 | `test_sign_in_required` (plans) |
+| Old fields refused | A request still sending `stage` or `messages_db` to create a business gets a 422. | `features/businesses/models.py` | API6 (mass assignment) | `test_bad_input_is_422` (businesses) |
+| Routing only to known sessions DBs | Chats record `messages_db`; code accepts only `sessions`, and a database constraint does too. | `features/sessions/service.py`, chats migration | rule 30 | `test_a_chat_pointing_at_a_non_sessions_database_is_refused` |
+| No stage columns come back | A test fails if the migration SQL mentions a stage. | `tests/migrations/test_migrations.py` | Rule 0 (schema matches the design) | `test_no_stage_columns_are_left` |
+
 ## 2026-12-01: Sessions (sessions feature)
 
 No new packages.

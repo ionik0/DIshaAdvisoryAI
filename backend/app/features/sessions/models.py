@@ -81,5 +81,5 @@ class ChatRef(BaseModel):
     chat_id: str
     business_id: str
     user_id: str
-    stage_db: str
+    messages_db: str
     session: SessionOut

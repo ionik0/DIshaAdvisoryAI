@@ -22,7 +22,7 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
-    # The messages of every session in this stage. No foreign keys: chats live in Alpha, a
+    # The messages of every session. No foreign keys: chats live in Alpha, a
     # different database (rule 13), so the API checks the chat first. Every row carries
     # business_id, and every query filters by it (rule 9).
     op.create_table(

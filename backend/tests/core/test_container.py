@@ -37,7 +37,7 @@ async def test_opens_and_checks_each_configured_database(fakes, caplog):
     assert databases.get("alpha") is fakes["alpha"]
     assert fakes["alpha"].calls == [Call("fetch_one", "SELECT 1 AS ok FROM dual", {})]
     with pytest.raises(DatabaseUnavailableError):
-        databases.get("stage1")
+        databases.get("sessions")
     messages = [r.getMessage() for r in caplog.records]
     assert "database ready" in messages
     assert "databases not set up here" in messages

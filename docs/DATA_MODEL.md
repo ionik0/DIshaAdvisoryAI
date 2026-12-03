@@ -5,8 +5,8 @@ more with the same schema if it fills, docs/ANSWERS.md row 41). Knowledge lives 
 in **Maintenance** (structure to be finalised).
 Where each DB physically runs: [ARCHITECTURE.md](ARCHITECTURE.md#logical-databases).
 
-Stages were removed on 2026-12-03. The `businesses` and `chats` migrations still have stage columns; they
-were never run anywhere, so they are rewritten without them (row 42) in the plans change.
+Stages were removed on 2026-12-03. The `businesses` and `chats` migrations were rewritten without stage
+columns (docs/ANSWERS.md row 42); no database had run them.
 
 ## Alpha DB
 
@@ -15,9 +15,9 @@ users          (user_id PK = Clerk user ID, created_at, deleted_at)   built; nam
 consent_records (record_id PK, user_id FK, version, anonymised_use, created_at)   built; rows only added
 businesses     (business_id PK, user_id FK, name, industry, business_size, team_size, capital_inr,
                 users_count, paying_users, created_at, updated_at, deleted_at)
-                built (stage columns being removed); team_size includes founders; profile_json later
+                built; team_size includes founders; profile_json later
 chats          (chat_id PK, business_id FK, user_id FK, messages_db, title, created_at, last_active_at,
-                deleted_at)   built (stage_db becomes messages_db, today always "sessions")
+                deleted_at)   built; messages_db is today always "sessions"
 pending_facts  (fact_id PK, business_id FK, field, value, source, confirmed)
 decisions      (decision_id PK, business_id FK, chat_id, text, follow_up_on, outcome)
 ```

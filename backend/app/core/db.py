@@ -1,6 +1,6 @@
 """Databases by logical name, and the SQL rules every database adapter checks.
 
-Code names a database only by its logical name: alpha, stage1-stage4 or maint (CLAUDE.md rule
+Code names a database only by its logical name: alpha, sessions or maint (CLAUDE.md rule
 12). This file is the only place that turns a name into connection settings (DB_ALPHA_DSN,
 DB_ALPHA_USER, DB_ALPHA_PASSWORD, ...), so moving a database to another server or account means
 changing env vars, not code. The kb database belongs to the kb/ service, which the backend calls
@@ -19,8 +19,8 @@ from pydantic import SecretStr
 from app.core.config import Settings
 from app.core.ports import Database
 
-DbName = Literal["alpha", "stage1", "stage2", "stage3", "stage4", "maint"]
-DB_NAMES: frozenset[str] = frozenset({"alpha", "stage1", "stage2", "stage3", "stage4", "maint"})
+DbName = Literal["alpha", "sessions", "maint"]
+DB_NAMES: frozenset[str] = frozenset({"alpha", "sessions", "maint"})
 
 
 class DatabaseUnavailableError(Exception):
@@ -57,10 +57,7 @@ def configured_targets(settings: Settings) -> dict[DbName, DbTarget]:
     s = settings
     every: dict[DbName, tuple[str, str, SecretStr]] = {
         "alpha": (s.db_alpha_dsn, s.db_alpha_user, s.db_alpha_password),
-        "stage1": (s.db_stage1_dsn, s.db_stage1_user, s.db_stage1_password),
-        "stage2": (s.db_stage2_dsn, s.db_stage2_user, s.db_stage2_password),
-        "stage3": (s.db_stage3_dsn, s.db_stage3_user, s.db_stage3_password),
-        "stage4": (s.db_stage4_dsn, s.db_stage4_user, s.db_stage4_password),
+        "sessions": (s.db_sessions_dsn, s.db_sessions_user, s.db_sessions_password),
         "maint": (s.db_maint_dsn, s.db_maint_user, s.db_maint_password),
     }
     targets: dict[DbName, DbTarget] = {}

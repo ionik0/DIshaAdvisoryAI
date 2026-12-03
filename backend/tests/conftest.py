@@ -14,7 +14,7 @@ import pytest
 
 from tests import clerk_test_keys
 
-for _db in ("ALPHA", "STAGE1", "STAGE2", "STAGE3", "STAGE4", "MAINT"):
+for _db in ("ALPHA", "SESSIONS", "MAINT"):
     for _part in ("DSN", "USER", "PASSWORD"):
         os.environ[f"DB_{_db}_{_part}"] = ""
 

@@ -1,6 +1,6 @@
-"""DB access for sessions: the chat index in Alpha, and messages in the chat's stage DB.
+"""DB access for sessions: the chat index in Alpha, and messages in the chat's sessions DB.
 
-Alpha queries filter by the owner's user_id and skip deleted chats and businesses. Stage-DB
+Alpha queries filter by the owner's user_id and skip deleted chats and businesses. Sessions-DB
 queries filter by chat_id and business_id (CLAUDE.md rule 9).
 """
 
@@ -19,8 +19,8 @@ _COUNT_FOR_BUSINESS: LiteralString = (
 )
 
 _INSERT_CHAT: LiteralString = (
-    "INSERT INTO chats (chat_id, business_id, user_id, stage_db, title, created_at, "
-    "last_active_at) VALUES (:chat_id, :business_id, :user_id, :stage_db, :title, "
+    "INSERT INTO chats (chat_id, business_id, user_id, messages_db, title, created_at, "
+    "last_active_at) VALUES (:chat_id, :business_id, :user_id, :messages_db, :title, "
     ":created_at, :created_at)"
 )
 
@@ -32,7 +32,7 @@ _LIST_FOR_BUSINESS: LiteralString = (
 
 # The chat must be the founder's, and neither it nor its business may be deleted.
 _GET_CHAT: LiteralString = (
-    "SELECT c.chat_id, c.business_id, c.stage_db, c.title, c.created_at, c.last_active_at "
+    "SELECT c.chat_id, c.business_id, c.messages_db, c.title, c.created_at, c.last_active_at "
     "FROM chats c JOIN businesses b ON b.business_id = c.business_id "
     "WHERE c.chat_id = :chat_id AND c.user_id = :user_id "
     "AND c.deleted_at IS NULL AND b.deleted_at IS NULL"
@@ -70,7 +70,7 @@ async def touch_chat(alpha: Database, user_id: str, chat_id: str) -> None:
     await alpha.execute(_TOUCH_CHAT, {"chat_id": chat_id, "user_id": user_id})
 
 
-# --- stage DB ---------------------------------------------------------------------------------
+# --- sessions DB ------------------------------------------------------------------------------
 
 # The next number is worked out inside the INSERT, in one round trip. If two messages race,
 # the unique (chat_id, seq) constraint stops the second one instead of storing a duplicate.
@@ -93,30 +93,30 @@ _PAGE: LiteralString = (
 )
 
 
-async def add_message(stage: Database, row: dict[str, object]) -> None:
-    await stage.execute(_INSERT_MESSAGE, row)
+async def add_message(messages: Database, row: dict[str, object]) -> None:
+    await messages.execute(_INSERT_MESSAGE, row)
 
 
-async def get_message(stage: Database, business_id: str, message_id: str) -> Row | None:
+async def get_message(messages: Database, business_id: str, message_id: str) -> Row | None:
     params = {"message_id": message_id, "business_id": business_id}
-    return await stage.fetch_one(_GET_MESSAGE, params)
+    return await messages.fetch_one(_GET_MESSAGE, params)
 
 
 async def page_of_messages(
-    stage: Database, chat_id: str, business_id: str, before_seq: int, limit: int
+    messages: Database, chat_id: str, business_id: str, before_seq: int, limit: int
 ) -> list[Row]:
     params = {"chat_id": chat_id, "business_id": business_id, "before_seq": before_seq}
-    return await stage.fetch_all(_PAGE, params, limit=limit)
+    return await messages.fetch_all(_PAGE, params, limit=limit)
 
 
 def new_chat_row(
-    chat_id: str, business_id: str, user_id: str, stage_db: str, title: str, created_at: datetime
+    chat_id: str, business_id: str, user_id: str, messages_db: str, title: str, created_at: datetime
 ) -> dict[str, object]:
     return {
         "chat_id": chat_id,
         "business_id": business_id,
         "user_id": user_id,
-        "stage_db": stage_db,
+        "messages_db": messages_db,
         "title": title,
         "created_at": created_at,
     }

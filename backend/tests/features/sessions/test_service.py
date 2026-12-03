@@ -1,4 +1,4 @@
-"""sessions service, with fake Alpha and stage databases."""
+"""sessions service, with fake Alpha and sessions databases."""
 
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -21,11 +21,11 @@ BID, CID, MID = "b" * 32, "c" * 32, "d" * 32
 
 BUSINESS_ROW = {
     "business_id": BID, "name": "Kulhad Co.", "industry": "food-beverage",
-    "business_size": "micro", "team_size": Decimal(3), "stage": Decimal(2),
+    "business_size": "micro", "team_size": Decimal(3),
     "capital_inr": None, "users_count": None, "paying_users": None, "created_at": WHEN,
 }
 CHAT_ROW = {
-    "chat_id": CID, "business_id": BID, "stage_db": "stage2", "title": "Pricing",
+    "chat_id": CID, "business_id": BID, "messages_db": "sessions", "title": "Pricing",
     "created_at": WHEN, "last_active_at": WHEN,
 }
 
@@ -38,14 +38,14 @@ def _message_row(seq: int, role: str = "founder") -> dict:
 def _chat() -> ChatRef:
     session = SessionOut(chat_id=CID, business_id=BID, title="Pricing", created_at=WHEN,
                          last_active_at=WHEN)
-    return ChatRef(chat_id=CID, business_id=BID, user_id="user_abc", stage_db="stage2",
+    return ChatRef(chat_id=CID, business_id=BID, user_id="user_abc", messages_db="sessions",
                    session=session)
 
 
 # --- start and list -------------------------------------------------------------------------
 
 
-async def test_start_uses_the_business_stage_database():
+async def test_start_puts_new_sessions_in_the_sessions_database():
     alpha = FakeDatabase()
     alpha.answers.extend([BUSINESS_ROW, {"n": Decimal(0)}])
 
@@ -56,7 +56,7 @@ async def test_start_uses_the_business_stage_database():
     assert session.title == "Pricing" and len(session.chat_id) == 32
     insert = alpha.calls[-1]
     assert insert.sql.startswith("INSERT INTO chats")
-    assert insert.params["stage_db"] == "stage2"  # MVP business -> stage2
+    assert insert.params["messages_db"] == "sessions"
     assert insert.params["user_id"] == "user_abc" and insert.params["business_id"] == BID
 
 
@@ -91,7 +91,7 @@ async def test_get_chat_checks_owner_and_deleted_rows():
     alpha = FakeDatabase()
     alpha.answers.append(CHAT_ROW)
     chat = await service.get_chat(Databases({"alpha": alpha}), ME, CID)
-    assert (chat.stage_db, chat.business_id) == ("stage2", BID)
+    assert (chat.messages_db, chat.business_id) == ("sessions", BID)
     sql = alpha.calls[0].sql
     assert "c.user_id = :user_id" in sql
     assert "c.deleted_at IS NULL AND b.deleted_at IS NULL" in sql
@@ -103,53 +103,44 @@ async def test_someone_elses_session_is_404():
     assert (error.value.status, error.value.code) == (404, "not_found")
 
 
-async def test_a_chat_pointing_at_a_non_stage_database_is_refused():
+async def test_a_chat_pointing_at_a_non_sessions_database_is_refused():
     alpha = FakeDatabase()
-    alpha.answers.append({**CHAT_ROW, "stage_db": "alpha"})
+    alpha.answers.append({**CHAT_ROW, "messages_db": "alpha"})
     with pytest.raises(RuntimeError):
         await service.get_chat(Databases({"alpha": alpha}), ME, CID)
 
 
-async def test_read_goes_to_the_chats_stage_database_oldest_first():
-    alpha, stage2, stage3 = FakeDatabase(), FakeDatabase(), FakeDatabase()
+async def test_read_goes_to_the_chats_database_oldest_first():
+    alpha, sessions_db, maint = FakeDatabase(), FakeDatabase(), FakeDatabase()
     alpha.answers.append(CHAT_ROW)
-    stage2.answers.append([_message_row(3), _message_row(2, "board")])  # newest first from DB
+    sessions_db.answers.append([_message_row(3), _message_row(2, "board")])  # newest first from DB
 
     result = await service.read(
-        Databases({"alpha": alpha, "stage2": stage2, "stage3": stage3}), ME, CID, 10**9, 50
+        Databases({"alpha": alpha, "sessions": sessions_db, "maint": maint}), ME, CID, 10**9, 50
     )
 
     assert [m.seq for m in result.messages] == [2, 3]
-    assert stage3.calls == []
-    assert stage2.calls[0].params == {
+    assert maint.calls == []
+    assert sessions_db.calls[0].params == {
         "chat_id": CID, "business_id": BID, "before_seq": 10**9, "limit": 50
     }
-
-
-async def test_old_chats_stay_in_their_stage_database():
-    # The business is now Scaling (stage4), but this chat was started in MVP (stage2).
-    alpha, stage2 = FakeDatabase(), FakeDatabase()
-    alpha.answers.append(CHAT_ROW)
-    await service.read(Databases({"alpha": alpha, "stage2": stage2}), ME, CID, 10**9, 50)
-    assert len(stage2.calls) == 1
 
 
 # --- add_message ----------------------------------------------------------------------------
 
 
 async def test_add_message():
-    alpha, stage2 = FakeDatabase(), FakeDatabase()
-    stage2.answers.extend([1, _message_row(1)])
+    alpha, sessions_db = FakeDatabase(), FakeDatabase()
+    sessions_db.answers.extend([1, _message_row(1)])
 
-    message = await service.add_message(
-        Databases({"alpha": alpha, "stage2": stage2}), _chat(), Role.FOUNDER, "How do I price?"
-    )
+    dbs = Databases({"alpha": alpha, "sessions": sessions_db})
+    message = await service.add_message(dbs, _chat(), Role.FOUNDER, "How do I price?")
 
     assert (message.seq, message.role) == (1, Role.FOUNDER)
-    insert = stage2.calls[0]
+    insert = sessions_db.calls[0]
     assert insert.sql.startswith("INSERT INTO messages")
     assert insert.params["business_id"] == BID and insert.params["chat_id"] == CID
-    assert stage2.calls[1].params["business_id"] == BID
+    assert sessions_db.calls[1].params["business_id"] == BID
     assert alpha.calls[0].sql.startswith("UPDATE chats SET last_active_at")
     assert alpha.calls[0].params == {"chat_id": CID, "user_id": "user_abc"}
 
@@ -164,24 +155,23 @@ async def test_add_message():
     ],
 )
 async def test_add_message_refuses_empty_or_too_long(role, content):
-    stage2 = FakeDatabase()
+    sessions_db = FakeDatabase()
     with pytest.raises(ValueError):
-        await service.add_message(Databases({"stage2": stage2}), _chat(), role, content)
-    assert stage2.calls == []
+        await service.add_message(Databases({"sessions": sessions_db}), _chat(), role, content)
+    assert sessions_db.calls == []
 
 
 async def test_longest_allowed_messages_are_stored():
-    alpha, stage2 = FakeDatabase(), FakeDatabase()
-    stage2.answers.extend([1, _message_row(1), 1, _message_row(2, "board")])
-    dbs = Databases({"alpha": alpha, "stage2": stage2})
+    alpha, sessions_db = FakeDatabase(), FakeDatabase()
+    sessions_db.answers.extend([1, _message_row(1), 1, _message_row(2, "board")])
+    dbs = Databases({"alpha": alpha, "sessions": sessions_db})
     await service.add_message(dbs, _chat(), Role.FOUNDER, "q" * MAX_QUESTION_CHARS)
     await service.add_message(dbs, _chat(), Role.BOARD, "a" * MAX_ANSWER_CHARS)
 
 
 async def test_message_missing_after_insert_is_an_error():
-    stage2 = FakeDatabase()
-    stage2.answers.extend([1, None])
+    sessions_db = FakeDatabase()
+    sessions_db.answers.extend([1, None])
+    dbs = Databases({"alpha": FakeDatabase(), "sessions": sessions_db})
     with pytest.raises(RuntimeError):
-        await service.add_message(
-            Databases({"alpha": FakeDatabase(), "stage2": stage2}), _chat(), Role.FOUNDER, "Hi"
-        )
+        await service.add_message(dbs, _chat(), Role.FOUNDER, "Hi")

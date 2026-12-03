@@ -39,9 +39,9 @@ def test_every_name_can_be_set_up():
         values[f"db_{name}_password"] = "pw-123"
     targets = configured_targets(Settings(_env_file=None, **values))
     assert set(targets) == DB_NAMES
-    assert targets["stage3"].dsn == "stage3-host:1521/FREEPDB1"
-    assert targets["stage3"].user == "stage3_app"
-    assert targets["stage3"].password == SecretStr("pw-123")
+    assert targets["sessions"].dsn == "sessions-host:1521/FREEPDB1"
+    assert targets["sessions"].user == "sessions_app"
+    assert targets["sessions"].password == SecretStr("pw-123")
 
 
 @pytest.mark.parametrize(
@@ -77,8 +77,8 @@ def test_get_returns_the_database():
 
 
 def test_get_not_set_up_is_unavailable():
-    with pytest.raises(DatabaseUnavailableError, match="stage2") as error:
-        Databases({}).get("stage2")
+    with pytest.raises(DatabaseUnavailableError, match="sessions") as error:
+        Databases({}).get("sessions")
     assert error.value.reason == "not set up here"
 
 
@@ -89,9 +89,9 @@ def test_get_unknown_name_is_a_bug():
 
 @pytest.mark.anyio
 async def test_close_closes_every_database():
-    alpha, stage1 = FakeDatabase(), FakeDatabase()
-    await Databases({"alpha": alpha, "stage1": stage1}).close()
-    assert alpha.closed and stage1.closed
+    alpha, sessions = FakeDatabase(), FakeDatabase()
+    await Databases({"alpha": alpha, "sessions": sessions}).close()
+    assert alpha.closed and sessions.closed
 
 
 # --- SQL rules ------------------------------------------------------------------------------

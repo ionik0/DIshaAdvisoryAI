@@ -31,8 +31,8 @@ from app.core.security import (
 from app.features.businesses.routes import router as businesses_router
 from app.features.calculators.routes import router as calculators_router
 from app.features.consent.routes import router as consent_router
+from app.features.plans.routes import router as plans_router
 from app.features.sessions.routes import router as sessions_router
-from app.features.stages.routes import router as stages_router
 from app.features.users.routes import router as users_router
 from app.features.users.service import current_user
 
@@ -89,7 +89,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # Deny by default (CLAUDE.md rule 23): every router goes inside `protected`, which needs a
     # signed-in user. The only public endpoint is the health check below.
     protected = APIRouter(dependencies=[Depends(current_user)])
-    protected.include_router(stages_router)
+    protected.include_router(plans_router)
     protected.include_router(calculators_router)
     protected.include_router(users_router)
     protected.include_router(consent_router)

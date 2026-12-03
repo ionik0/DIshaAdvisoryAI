@@ -41,7 +41,8 @@ Ask the user before acting on any of these.
 - **Why:** The user's decision (docs/ANSWERS.md, rows 40-43). The Free plan keeps the zero-budget rule;
   paid plans pay for paid models.
 - **Consequence:** CLAUDE.md, BOARD.md, DATA_MODEL.md, ARCHITECTURE.md and SCREENS.md now describe plans.
-  The code still has the `stages` feature and stage columns until the plans change is built. These earlier
+  The `plans` feature replaced `stages` in the code the same day (stage-fit warnings, Deep mode
+  and Arguers were removed with it; see open question 16). These earlier
   entries are replaced: "Stage is chosen per business", "Per-stage data lives in the feature that uses it",
   "Pricing on hold", and the stage parts of "Businesses" and "Sessions" below.
 

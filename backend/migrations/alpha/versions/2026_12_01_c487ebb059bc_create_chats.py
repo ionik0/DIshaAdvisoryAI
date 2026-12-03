@@ -22,8 +22,9 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
-    # The index of every session (chat). Its messages live in the stage DB named in stage_db,
-    # which never changes, even if the business later moves to another stage (rule 15).
+    # The index of every session (chat). Its messages live in the sessions DB named in
+    # messages_db, which never changes (rule 15). Rewritten on 2026-12-03 (stage_db became
+    # messages_db) before any database ran it: docs/ANSWERS.md row 42.
     op.create_table(
         "chats",
         sa.Column("chat_id", sa.String(32), primary_key=True),
@@ -31,14 +32,13 @@ def upgrade() -> None:
             "business_id", sa.String(32), sa.ForeignKey("businesses.business_id"), nullable=False
         ),
         sa.Column("user_id", sa.String(64), sa.ForeignKey("users.user_id"), nullable=False),
-        sa.Column("stage_db", sa.String(10), nullable=False),
+        sa.Column("messages_db", sa.String(20), nullable=False),
         sa.Column("title", sa.String(80), nullable=False),
         sa.Column("created_at", sa.TIMESTAMP(timezone=True), nullable=False),
         sa.Column("last_active_at", sa.TIMESTAMP(timezone=True), nullable=False),
         sa.Column("deleted_at", sa.TIMESTAMP(timezone=True), nullable=True),
-        sa.CheckConstraint(
-            "stage_db IN ('stage1', 'stage2', 'stage3', 'stage4')", name="ck_chats_stage_db"
-        ),
+        # Only known sessions DBs. Widen this (in a new migration) when one is added.
+        sa.CheckConstraint("messages_db IN ('sessions')", name="ck_chats_messages_db"),
     )
     # A business's sessions, most recently active first (rule 36).
     op.create_index("ix_chats_business_active", "chats", ["business_id", "last_active_at"])
