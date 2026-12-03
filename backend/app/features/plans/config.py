@@ -70,6 +70,7 @@ PLANS: tuple[Plan, ...] = (
         seats=1,
         carry_over_sessions=0,
         expires_after_months=6,
+        discussion_round=True,
     ),
     Plan(
         id=PlanId.PRO_PACK,
@@ -87,6 +88,7 @@ PLANS: tuple[Plan, ...] = (
         seats=3,
         carry_over_sessions=0,
         expires_after_months=6,
+        discussion_round=True,
     ),
     Plan(
         id=PlanId.PRO_MONTHLY,
@@ -104,6 +106,7 @@ PLANS: tuple[Plan, ...] = (
         seats=3,
         carry_over_sessions=10,
         expires_after_months=None,
+        discussion_round=True,
         extras=("Priority queue",),
     ),
     Plan(
@@ -122,6 +125,7 @@ PLANS: tuple[Plan, ...] = (
         seats=5,
         carry_over_sessions=15,
         expires_after_months=None,
+        discussion_round=True,
         extras=(
             "Priority queue",
             "60-minute strategy review every quarter",

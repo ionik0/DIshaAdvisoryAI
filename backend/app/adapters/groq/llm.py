@@ -1,8 +1,9 @@
 """Groq adapter for the LLM port: chat completions over its OpenAI-style HTTPS API, with httpx.
 
 No SDK: one small client we control (CLAUDE.md rule 29): HTTPS only, a time limit on every call,
-a capped number of retries on 429 and 5xx (waiting for `retry-after`, at most 30 s), and the
-reply treated as untrusted input. Nothing of the prompt or the reply is logged.
+a capped number of retries on 5xx and network errors (waiting for `retry-after`, at most 30 s),
+no retry on 429 (the free-tier limit: fail fast), and the reply treated as untrusted input.
+Nothing of the prompt or the reply is logged.
 """
 
 from __future__ import annotations
@@ -61,7 +62,12 @@ class GroqLLM(LLM):
                 await asyncio.sleep(min(2.0**attempt, MAX_WAIT_S))
                 attempt += 1
                 continue
-            if response.status_code == 429 or response.status_code >= 500:
+            if response.status_code == 429:
+                # Free-tier limit (tokens per minute or per day). Fail fast instead of waiting
+                # (docs/ANSWERS.md, row 54): the founder gets "busy, try again", quota back.
+                log.warning("model busy", extra={"status": 429, "model": model})
+                raise LLMBusyError("groq 429")
+            if response.status_code >= 500:
                 log.warning("model busy", extra={"status": response.status_code, "model": model})
                 if attempt == self._max_retries:
                     raise LLMBusyError(f"groq {response.status_code}")

@@ -39,6 +39,7 @@ __all__ = [
     "get_chat",
     "list_for_business",
     "read",
+    "recent_messages",
     "start",
 ]
 
@@ -115,6 +116,14 @@ async def read(
     )
     messages = [_message(row) for row in reversed(rows)]
     return SessionWithMessages(session=chat.session, messages=messages)
+
+
+async def recent_messages(databases: Databases, chat: ChatRef, limit: int) -> list[MessageOut]:
+    """The last `limit` messages of a chat the founder owns (from get_chat), oldest first."""
+    rows = await repository.page_of_messages(
+        databases.get(chat.messages_db), chat.chat_id, chat.business_id, 10**9, limit
+    )
+    return [_message(row) for row in reversed(rows)]
 
 
 async def add_message(databases: Databases, chat: ChatRef, role: Role, content: str) -> MessageOut:

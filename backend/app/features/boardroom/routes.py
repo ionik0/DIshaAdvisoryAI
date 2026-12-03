@@ -1,0 +1,63 @@
+"""POST /api/sessions/{chat_id}/ask: ask the board. Needs sign-in and consent.
+
+Everything that can be refused is checked before the stream starts, so it gets a normal status
+code: the session must be the founder's (404), a model API must be set up (503), and the quota
+must allow one more board session (429/403). After that the answer streams as server-sent events
+(docs/ANSWERS.md, row 53); problems then arrive as an `error` event.
+"""
+
+from __future__ import annotations
+
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Path
+from fastapi.responses import StreamingResponse
+
+from app.core.config import Settings, app_settings
+from app.core.counters import get_counters
+from app.core.db import Databases, get_databases
+from app.core.ports import LLM, Counters, Redactor
+from app.features.agents.service import get_llm, get_redactor
+from app.features.boardroom import service
+from app.features.boardroom.models import AskInput
+from app.features.consent.service import require_consent
+from app.features.quotas import service as quotas
+from app.features.quotas.service import Kind
+from app.features.sessions import service as sessions
+from app.features.users.service import CurrentUser
+
+router = APIRouter(tags=["boardroom"])
+
+
+@router.post(
+    "/sessions/{chat_id}/ask",
+    response_class=StreamingResponse,
+    responses={200: {"content": {"text/event-stream": {}}}},
+)
+async def ask(
+    chat_id: Annotated[str, Path(pattern=r"^[0-9a-f]{32}$")],
+    data: AskInput,
+    user: Annotated[CurrentUser, Depends(require_consent)],
+    databases: Annotated[Databases, Depends(get_databases)],
+    counters: Annotated[Counters, Depends(get_counters)],
+    llm: Annotated[LLM, Depends(get_llm)],
+    redactor: Annotated[Redactor, Depends(get_redactor)],
+    settings: Annotated[Settings, Depends(app_settings)],
+) -> StreamingResponse:
+    """Ask the board one question. Streams `status`, `agent_started`, `agent_done`, then
+    `verdict` (or `clarify`, or `error`) as server-sent events."""
+    chat = await sessions.get_chat(databases, user, chat_id)
+    reservation = await quotas.reserve(
+        databases,
+        counters,
+        user,
+        Kind.BOARD_SESSION,
+        settings.fair_use_sessions_per_day,
+        settings.fair_use_quick_tasks_per_day,
+    )
+    board = service.Board(databases=databases, counters=counters, llm=llm, redactor=redactor)
+    return StreamingResponse(
+        service.run(board, user, chat, data.question, reservation),
+        media_type="text/event-stream",
+        headers={"X-Accel-Buffering": "no"},  # proxies must pass events on at once
+    )

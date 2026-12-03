@@ -1,0 +1,291 @@
+"""The boardroom session, end to end with fakes: model, redactor, databases, counters."""
+
+import json
+from datetime import UTC, date, datetime
+from decimal import Decimal
+
+import pytest
+
+from app.adapters.fake.counters import FakeCounters
+from app.adapters.fake.database import FakeDatabase
+from app.adapters.fake.llm import FakeLLM
+from app.adapters.fake.redactor import FakeRedactor
+from app.core.db import Databases, DatabaseUnavailableError
+from app.core.ports import LLMBusyError
+from app.features.boardroom import service
+from app.features.plans import service as plans
+from app.features.plans.service import ModelTier
+from app.features.quotas.service import Kind, Reservation
+from app.features.sessions.service import ChatRef, SessionOut
+from app.features.users.service import CurrentUser
+
+pytestmark = pytest.mark.anyio
+
+ME = CurrentUser(user_id="user_abc")
+WHEN = datetime(2026, 12, 3, 9, 0, tzinfo=UTC)
+BID, CID = "b" * 32, "c" * 32
+QUESTION = "I am Asha. Should I sell kulhad chai at ₹40 a cup? I have ₹3,00,000."
+BUSINESS_ROW = {
+    "business_id": BID, "name": "Kulhad Co.", "industry": "food-beverage",
+    "business_size": "micro", "team_size": Decimal(2), "capital_inr": Decimal(300000),
+    "users_count": None, "paying_users": None, "created_at": WHEN,
+}
+RESERVATION = Reservation(user_id="user_abc", kind=Kind.BOARD_SESSION,
+                          period_start=date(2026, 11, 30), fair_use_key="fair:k")
+
+
+def _chat() -> ChatRef:
+    session = SessionOut(chat_id=CID, business_id=BID, title="Pricing", created_at=WHEN,
+                         last_active_at=WHEN)
+    return ChatRef(chat_id=CID, business_id=BID, user_id="user_abc", messages_db="sessions",
+                   session=session)
+
+
+def _message_row(seq: int, role: str, content: str) -> dict:
+    return {"message_id": f"{seq:032d}", "seq": Decimal(seq), "role": role, "content": content,
+            "created_at": WHEN}
+
+
+def _plan(executives, clarify=None) -> str:
+    return json.dumps({"executives": executives, "clarifying_question": clarify})
+
+
+def _finding(**changes) -> str:
+    body = {"summary": "Price per cup.", "points": [], "risks": [], "calculations": [],
+            "questions_for_founder": [], "confidence": "medium", **changes}
+    return json.dumps(body)
+
+
+def _verdict(answer="It can work at ₹40 a cup with your ₹3,00,000.", **changes) -> str:
+    body = {"verdict": "viable", "answer": answer, "conditions": [], "next_steps": ["Test it"],
+            "risks": [], "assumptions": [], "pivots": [], "follow_up": None,
+            "confidence": "medium", **changes}
+    return json.dumps(body)
+
+
+class World:
+    """Fake databases, counters, model and redactor for one session."""
+
+    def __init__(self):
+        self.alpha = FakeDatabase()
+        self.sessions_db = FakeDatabase()
+        self.counters = FakeCounters()
+        self.llm = FakeLLM()
+        self.redactor = FakeRedactor({"Asha": "<PERSON>"})
+        self.alpha.answers.append(BUSINESS_ROW)
+        self.sessions_db.answers.append([])  # no earlier messages
+
+    def saves_two_messages(self):
+        self.sessions_db.answers.extend(
+            [1, _message_row(1, "founder", QUESTION), 1, _message_row(2, "board", "answer")]
+        )
+
+    async def run(self, question=QUESTION) -> list[tuple[str, dict]]:
+        board = service.Board(
+            databases=Databases({"alpha": self.alpha, "sessions": self.sessions_db}),
+            counters=self.counters, llm=self.llm, redactor=self.redactor,
+        )
+        events = []
+        async for text in service.run(board, ME, _chat(), question, RESERVATION):
+            name = text.split("\n")[0].removeprefix("event: ")
+            data = json.loads(text.split("\n")[1].removeprefix("data: "))
+            events.append((name, data))
+        return events
+
+    def refunded(self) -> bool:
+        return any(c.sql.startswith("UPDATE allowance_usage") for c in self.alpha.calls)
+
+
+@pytest.fixture
+def world() -> World:
+    return World()
+
+
+# --- the happy path ---------------------------------------------------------------------------
+
+
+async def test_a_question_gets_a_checked_verdict(world):
+    world.llm.answers.extend([_plan(["cmo"]), _finding(), _verdict()])
+    world.saves_two_messages()
+
+    events = await world.run()
+
+    names = [name for name, _ in events]
+    assert names == ["status", "status", "agent_started", "agent_done", "status", "verdict"]
+    verdict = events[-1][1]
+    assert verdict["verdict"]["verdict"] == "viable"
+    assert verdict["agents"] == ["cmo"]
+    # Models: the Strategist on 120b, the CMO on 20b. Personal details never reach a model.
+    assert [c.model for c in world.llm.calls] == [
+        "openai/gpt-oss-120b", "openai/gpt-oss-20b", "openai/gpt-oss-120b"
+    ]
+    assert all("Asha" not in c.user for c in world.llm.calls)
+    # Saved: both messages (the founder's original text), the verdict and the CMO's output.
+    inserts = [c for c in world.sessions_db.calls if c.method in ("execute", "execute_many")]
+    assert [c.sql.split()[2] for c in inserts] == ["messages", "messages", "verdicts",
+                                                    "agent_outputs"]
+    assert inserts[0].params["content"] == QUESTION
+    assert all(c.params["business_id"] == BID for c in inserts[:3])
+    assert not world.refunded()
+
+
+async def test_numbers_from_calculations_are_allowed(world):
+    runway = {"calculator": "runway",
+              "inputs": {"cash_inr": 300000, "monthly_expenses_inr": 60000,
+                         "monthly_revenue_inr": 0}}
+    world.llm.answers.extend([
+        _plan(["funding_finder"]),
+        _finding(calculations=[runway]),
+        _verdict(answer="Your ₹3,00,000 lasts 5 months at ₹60,000 a month."),
+    ])
+    world.saves_two_messages()
+    events = await world.run()
+    assert events[-1][0] == "verdict"
+    assert events[-1][1]["calculations"][0]["name"] == "runway"
+    assert "Runway is 5 months" in world.llm.calls[2].user  # the Strategist saw the result
+
+
+async def test_context_has_the_business_history_and_calculation_notes(world):
+    world.alpha.answers[0] = {**BUSINESS_ROW, "users_count": Decimal(900),
+                              "paying_users": Decimal(120)}
+    world.sessions_db.answers[0] = [
+        _message_row(1, "founder", "Earlier: what price?"),
+        _message_row(2, "board", "Earlier answer: ₹35 a cup."),
+    ]
+    bad_calc = {"calculator": "valuation", "inputs": {}}
+    world.llm.answers.extend([
+        _plan(["cmo"]),
+        _finding(calculations=[bad_calc]),
+        _verdict(answer="With 900 users and 120 paying, and ₹35 tried before, test ₹40."),
+    ])
+    world.saves_two_messages()
+
+    events = await world.run()
+
+    assert events[-1][0] == "verdict"  # 900, 120 and ₹35 are known numbers, so they pass
+    agent_message = world.llm.calls[1].user
+    assert "Users: 900" in agent_message and "Paying users: 120" in agent_message
+    assert "Founder: Earlier: what price?" in agent_message
+    assert "Board: Earlier answer" in agent_message
+    assert "Calculation valuation: not run (unknown calculator)" in world.llm.calls[2].user
+
+
+async def test_the_strategist_can_only_pick_from_the_plan(world):
+    # Free has CMO and Funding Finder; the CFO, a repeat and a made-up name are dropped.
+    world.llm.answers.extend([_plan(["cfo", "cmo", "cmo", "hacker"]), _finding(), _verdict()])
+    world.saves_two_messages()
+    events = await world.run()
+    assert events[-1][1]["agents"] == ["cmo"]
+    assert len(world.llm.calls) == 3
+
+
+async def test_no_executives_means_the_strategist_answers_alone(world):
+    world.llm.answers.extend([_plan([]), _verdict()])
+    world.saves_two_messages()
+    events = await world.run()
+    assert events[-1][1]["agents"] == []
+    assert "Executives' findings: none" in world.llm.calls[1].user
+
+
+# --- clarifying questions and failures --------------------------------------------------------
+
+
+async def test_a_vague_question_gets_a_clarifying_question_and_no_quota_used(world):
+    world.llm.answers.append(_plan([], clarify="What do you sell, and to whom?"))
+    world.saves_two_messages()
+    events = await world.run("Help?")
+    assert events[-1] == ("clarify", {"question": "What do you sell, and to whom?",
+                                      "message_id": "0" * 31 + "2"})
+    assert world.refunded()
+
+
+async def test_busy_model_fails_fast_and_gives_the_quota_back(world):
+    world.llm.answers.append(LLMBusyError("groq 429"))
+    events = await world.run()
+    assert events[-1] == ("error", {"code": "board_busy",
+                                    "detail": "The board is busy. Please try again in a minute."})
+    assert world.refunded()
+    assert world.counters.values.get("fair:k") == 0
+
+
+async def test_plan_in_the_wrong_shape_fails(world):
+    world.llm.answers.append("not json")
+    events = await world.run()
+    assert events[-1][1]["code"] == "board_failed"
+    assert world.refunded()
+
+
+async def test_an_agent_with_a_bad_answer_is_left_out(world):
+    world.llm.answers.extend([_plan(["cmo", "funding_finder"]), "bad", _finding(), _verdict()])
+    world.saves_two_messages()
+    events = await world.run()
+    done = [data for name, data in events if name == "agent_done"]
+    assert sorted(d["ok"] for d in done) == [False, True]
+    assert len(events[-1][1]["agents"]) == 1
+
+
+async def test_no_agent_answering_fails_the_session(world):
+    world.llm.answers.extend([_plan(["cmo"]), "bad"])
+    events = await world.run()
+    assert events[-1][1]["code"] == "board_failed"
+    assert world.refunded()
+
+
+async def test_made_up_numbers_get_one_fix_up_retry(world):
+    world.llm.answers.extend([
+        _plan(["cmo"]), _finding(),
+        _verdict(answer="Expect ₹9,00,000 a year."),  # not from the founder or a calculator
+        _verdict(),
+    ])
+    world.saves_two_messages()
+    events = await world.run()
+    assert events[-1][0] == "verdict"
+    assert "numbers that are not in the founder's message" in world.llm.calls[3].user
+    assert "900000" in world.llm.calls[3].user
+
+
+async def test_a_verdict_failing_twice_fails_the_session(world):
+    world.llm.answers.extend([_plan(["cmo"]), _finding(), "not json", "still not json"])
+    events = await world.run()
+    assert events[-1][1]["code"] == "board_failed"
+    assert "not the required JSON" in world.llm.calls[3].user
+    assert world.refunded()
+    assert not any(c.sql.startswith("INSERT INTO messages") for c in world.sessions_db.calls)
+
+
+async def test_database_down_is_reported_and_quota_given_back(world):
+    world.alpha.answers.clear()
+    world.alpha.answers.append(DatabaseUnavailableError("alpha", "DPY-6005"))
+    events = await world.run()
+    assert events[-1][1]["code"] == "unavailable"
+    assert world.refunded()
+
+
+# --- round 2 (paid plans) ---------------------------------------------------------------------
+
+
+async def test_round_two_on_plans_that_have_it(world, monkeypatch):
+    # A Pro plan, pointed at the free models only for this test (paid models aren't approved).
+    pro = plans.get_plan("pro_pack").model_copy(update={"models": ModelTier.FREE})
+    monkeypatch.setattr(service.plans, "current_plan", lambda user_id: pro)
+    world.llm.answers.extend([
+        _plan(["cmo", "cfo"]),
+        _finding(summary="CMO round one"), _finding(summary="CFO round one"),
+        _finding(summary="CMO round two"), _finding(summary="CFO round two"),
+        _verdict(),
+    ])
+    world.saves_two_messages()
+
+    events = await world.run()
+
+    assert ("status", {"step": "discussing"}) in events
+    round_two = world.llm.calls[3:5]
+    assert all("round one" in call.user for call in round_two)  # each saw the other's findings
+    assert "round two" in world.llm.calls[5].user  # the verdict used the round-2 findings
+
+
+async def test_paid_plan_without_an_approved_model_fails_cleanly(world, monkeypatch):
+    monkeypatch.setattr(service.plans, "current_plan", lambda user_id: plans.get_plan("starter"))
+    events = await world.run()
+    assert events[-1][1]["code"] == "board_failed"
+    assert world.refunded()

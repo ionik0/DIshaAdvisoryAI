@@ -44,11 +44,13 @@ __all__ = [
     "AgentOutputError",
     "AgentResult",
     "BoardContext",
+    "board_message",
     "estimate_tokens",
     "get_llm",
     "get_redactor",
     "prepare_context",
     "run_agent",
+    "with_background",
 ]
 
 log = logging.getLogger(__name__)
@@ -112,8 +114,15 @@ async def prepare_context(
     return BoardContext(question=question, business=business, background=background)
 
 
-def _user_message(system: str, context: BoardContext) -> str:
-    """The question, the business and as much background as fits the input budget."""
+def with_background(context: BoardContext, extra: str) -> BoardContext:
+    """The same context with more background in front (for example other agents' findings).
+    The extra text comes from model answers built on already-redacted input."""
+    background = f"{extra}\n\n{context.background}".strip()
+    return BoardContext(question=context.question, business=context.business, background=background)
+
+
+def board_message(system: str, context: BoardContext) -> str:
+    """The question, the business and as much background as fits the input budget (rule 17)."""
     head = (
         f"Founder's question:\n{context.question}\n\n"
         f"Business:\n{context.business or '(no details given)'}\n\n"
@@ -140,7 +149,7 @@ async def run_agent(llm: LLM, role: AgentRole, plan: Plan, context: BoardContext
         raise ValueError(f"{role.value} is not an executive on the {plan.name} plan.")
     model = _model_for(plan)
     system = system_prompt(role)
-    user = _user_message(system, context)
+    user = board_message(system, context)
 
     started = time.perf_counter()
     reply = await llm.complete(model, system, user, MAX_OUTPUT_TOKENS, json_mode=True)

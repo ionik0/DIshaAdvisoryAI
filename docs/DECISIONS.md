@@ -15,8 +15,8 @@ Ask the user before acting on any of these.
 6. **Maintenance DB** structure is not decided.
 7. **Pay As You Go:** the system design suggests it later; the RAG repo rule says never. Current rule: not
    until Disha approves a paid step.
-8. **Groq tokens-per-minute** per model vs 4–7+ calls of up to 8K tokens per session. Verify before building
-   the orchestrator.
+8. ~~Groq tokens-per-minute~~ Answered 2026-12-03: 8,000 tokens a minute and 200,000 a day per model
+   on the free tier (see "Boardroom" below).
 9. **Model memory on VM-B:** the KB service loads bge-m3 and bge-reranker-v2-m3 next to Oracle DB Free (4 PDBs)
    and Celery workers on a 2 OCPU / 12 GB ARM VM. Measure latency and RAM before committing.
 10. Who writes the real KB content, and in which languages.
@@ -30,6 +30,17 @@ Ask the user before acting on any of these.
 14. **Team seats:** how 3 or 5 people share one Pro account and its businesses (today one owner per business).
 15. **Deep research and quick tasks:** what each one does.
 16. **Arguers and Deep mode** from the old stage design: keep in some form, or drop?
+
+## 2026-12-03: Boardroom: streamed sessions, code-checked verdicts, fail fast on limits
+- **Decision:** `POST /api/sessions/{chat_id}/ask` streams server-sent events. The Strategist
+  (`openai/gpt-oss-120b`) plans and writes the verdict; agents run at the same time; round 2
+  only on paid plans; verdicts pass code checks (shape and traced numbers, one fix-up retry);
+  the judge model waits for paid plans; a Groq 429 fails fast and the quota is given back.
+  A clarifying question doesn't use up a board session.
+- **Why:** The user's answers (docs/ANSWERS.md, rows 51-54), and Groq's free-tier limits
+  (8,000 tokens a minute, 200,000 a day per model; open question 8, now answered).
+- **Consequence:** Free capacity is about 12-20 sessions a day in total. Memory and the KB are
+  not in the context yet (features 11 and later).
 
 ## 2026-12-03: Agents: httpx for model APIs, Presidio now, strict JSON findings
 - **Decision:** Model APIs are called with httpx through our own small adapter (Groq first; most

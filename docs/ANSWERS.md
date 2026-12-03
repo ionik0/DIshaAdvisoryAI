@@ -6,6 +6,10 @@ the user answers a question or gives a decision in chat.
 
 | # | Date | Question | Answer | Applied in |
 |---|---|---|---|---|
+| 54 | 2026-12-03 | When a model's per-minute token limit is reached: wait for the next minute, or fail fast? | **Fail fast**: 503 "the board is busy, try again in a minute", quota given back (no waiting on 429) | `adapters/groq/llm.py`, `boardroom` |
+| 53 | 2026-12-03 | How should the answer reach the browser? (stream with progress / one JSON reply) | **Stream with progress** (server-sent events) | `boardroom` routes |
+| 52 | 2026-12-03 | Verdict checks: code checks now and judge model later, or both now? | **Code checks now, judge later** (shape, and every money amount, percentage and large number traced to input or a calculator; one fix-up retry) | `verdicts` |
+| 51 | 2026-12-03 | Round 2 (agents discuss): paid plans only, every plan now, or not yet? (Groq free tier: 8,000 tokens a minute, 200,000 a day per model) | **Paid plans only**; Free's Strategist settles disagreements in its verdict call. A setting per plan | `plans/config.py`, `boardroom` |
 | 50 | 2026-12-03 | Personal-detail removal before model calls: pattern-based now and Presidio later, or Presidio now? | **Presidio now** (presidio-analyzer, presidio-anonymizer, spaCy and an English model) | `agents` feature, `adapters/presidio/` |
 | 49 | 2026-12-03 | HTTP client for model APIs? (httpx / groq SDK / openai SDK) | **httpx** (becomes an app dependency; our own small adapter, like kb/) | `agents` feature, `adapters/groq/` |
 | 48 | 2026-12-03 | Fair-use limits (10 sessions / 30 quick tasks per seat per day): later with Pro, or now with Redis? | **Now, with Redis** (Redis adapter and fake, local Redis in Docker with the `valkey/valkey` image) | `quotas` feature, `adapters/redis/` |

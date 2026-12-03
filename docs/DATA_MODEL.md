@@ -39,8 +39,10 @@ count, expiry, used, refunded), calls, and team seats. Daily fair-use counts liv
 ```
 messages        (message_id PK, chat_id, business_id, seq, role, content, created_at)   built;
                 role founder|board; unique (chat_id, seq)
-verdicts        (verdict_id PK, chat_id, business_id, seq, verdict_6kb, summary_150t, created_at)
-agent_outputs   (output_id PK, verdict_id FK, agent, claims_json, created_at)
+verdicts        (verdict_id PK, chat_id, business_id, message_id, verdict, body_json, created_at)
+                built; the answer text is the board message; summary_150t comes with memory
+agent_outputs   (output_id PK, verdict_id FK, business_id, agent, model, output_json,
+                input_tokens, output_tokens, created_at)   built
 chat_summaries  (chat_id PK, business_id, summary, embedding VECTOR, updated_at)
 ```
 

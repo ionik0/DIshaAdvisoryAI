@@ -80,6 +80,9 @@ class Plan(BaseModel):
     seats: int
     carry_over_sessions: int  # unused premium sessions kept at refill
     expires_after_months: int | None  # one-time packs only
+    # Round 2: agents see each other's findings and answer once more. Costs one more model call
+    # per agent, so only paid plans have it (docs/ANSWERS.md, row 51).
+    discussion_round: bool = False
     extras: tuple[str, ...] = ()
 
 

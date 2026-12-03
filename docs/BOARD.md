@@ -31,8 +31,14 @@ this table together. Items marked (S) are "Suggested" in the PDF and can still c
 **One session = one question answered by the board** (S): the founder asks one main question (up to
 2,000 characters, text or voice, documents if the plan allows) → the Strategist plans and picks only the
 agents needed, from the plan's set → **round 1:** those agents analyse in parallel → **round 2:** they
-discuss → the Strategist gives one answer with a verdict, plus one short follow-up. Specialists never
-answer the founder directly.
+discuss (paid plans only; on Free the Strategist settles disagreements in its verdict call,
+docs/ANSWERS.md row 51) → the Strategist gives one answer with a verdict, plus one short follow-up.
+Specialists never answer the founder directly. Built in `backend/app/features/boardroom/`.
+
+Groq free tier (official limits): 30 requests a minute, 1,000 a day, **8,000 tokens a minute and
+200,000 tokens a day per model**, shared by all founders. A Free session uses about 4 calls (plan,
+1-2 agents, verdict), so Free capacity is roughly 12-20 sessions a day in total. A 429 fails fast
+with "the board is busy" and the quota is given back (row 54).
 
 Not in the plan model (from the old stage design, now open): Arguers and Deep mode, the "market research
 mode" of the CMO for early businesses, and stage-fit warnings.
@@ -153,5 +159,7 @@ empty, rebuild the window from the last four `verdicts` rows.
   confidence, data needed); reject and retry on schema failure.
 - Ask clarifying questions when the input is too vague to judge.
 - All numbers come from tools, never from model text.
-- Every verdict passes code checks and a judge model before it is shown.
+- Every verdict passes code checks before it is shown: its exact shape, and every money amount,
+  percentage and large number traced to the founder or a calculator (one fix-up retry). The judge
+  model is added with paid plans (docs/ANSWERS.md, row 52).
 - UI footer on every session: "Decision support, not professional advice. Check important decisions with an expert."

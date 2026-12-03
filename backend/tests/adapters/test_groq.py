@@ -59,15 +59,25 @@ async def test_no_json_mode_sends_no_response_format(monkeypatch):
     assert "response_format" not in json.loads(seen[0].content)
 
 
-async def test_rate_limit_retries_then_succeeds(monkeypatch):
-    answers = [httpx.Response(429, headers={"retry-after": "3"}), httpx.Response(200, json=OK)]
+async def test_rate_limit_fails_fast_without_waiting(monkeypatch):
+    calls = []
+    llm, sleeps = _llm(
+        lambda r: calls.append(r) or httpx.Response(429, headers={"retry-after": "3"}), monkeypatch
+    )
+    with pytest.raises(LLMBusyError):
+        await llm.complete("m", "s", "u", 10, json_mode=True)
+    assert (len(calls), sleeps) == (1, [])
+
+
+async def test_server_error_retries_then_succeeds(monkeypatch):
+    answers = [httpx.Response(503, headers={"retry-after": "3"}), httpx.Response(200, json=OK)]
     llm, sleeps = _llm(lambda r: answers.pop(0), monkeypatch)
     reply = await llm.complete("m", "s", "u", 10, json_mode=True)
     assert reply.input_tokens == 120
     assert sleeps == [3.0]
 
 
-async def test_rate_limit_until_retries_run_out_is_busy(monkeypatch):
+async def test_server_errors_until_retries_run_out_is_busy(monkeypatch):
     llm, sleeps = _llm(lambda r: httpx.Response(503), monkeypatch, retries=2)
     with pytest.raises(LLMBusyError):
         await llm.complete("m", "s", "u", 10, json_mode=True)
@@ -75,14 +85,14 @@ async def test_rate_limit_until_retries_run_out_is_busy(monkeypatch):
 
 
 async def test_long_retry_after_is_capped(monkeypatch):
-    answers = [httpx.Response(429, headers={"retry-after": "3600"}), httpx.Response(200, json=OK)]
+    answers = [httpx.Response(502, headers={"retry-after": "3600"}), httpx.Response(200, json=OK)]
     llm, sleeps = _llm(lambda r: answers.pop(0), monkeypatch)
     await llm.complete("m", "s", "u", 10, json_mode=True)
     assert sleeps == [groq_module.MAX_WAIT_S]
 
 
 async def test_unreadable_retry_after_uses_backoff(monkeypatch):
-    answers = [httpx.Response(429, headers={"retry-after": "soon"}), httpx.Response(200, json=OK)]
+    answers = [httpx.Response(500, headers={"retry-after": "soon"}), httpx.Response(200, json=OK)]
     llm, sleeps = _llm(lambda r: answers.pop(0), monkeypatch)
     await llm.complete("m", "s", "u", 10, json_mode=True)
     assert sleeps == [1.0]

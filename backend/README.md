@@ -5,8 +5,8 @@ read the "Code structure" section of the root `CLAUDE.md` first.
 
 Status: features are built one at a time. Built so far: `calculators`, the security baseline in
 `app/core/` (see docs/SECURITY_UPDATES.md), the DB foundation, `users` (Clerk sign-in; every
-endpoint except `/api/health` needs it), `consent`, `businesses`, `sessions`, `plans`, `quotas`
-and `agents`.
+endpoint except `/api/health` needs it), `consent`, `businesses`, `sessions`, `plans`, `quotas`,
+`agents` and `boardroom` + `verdicts`.
 Stages were removed on 2026-12-03 and replaced by plans (docs/DECISIONS.md).
 
 ## Build order
@@ -14,9 +14,9 @@ Stages were removed on 2026-12-03 and replaced by plans (docs/DECISIONS.md).
 One feature at a time; each is tested and approved before the next (CLAUDE.md, "Feature loop").
 
 Built: calculators -> DB foundation -> users -> consent -> businesses -> sessions -> plans (replaced
-the earlier `stages` feature) -> quotas -> agents.
+the earlier `stages` feature) -> quotas -> agents -> boardroom + verdicts.
 
-Next: 10. boardroom + verdicts -> 11. memory -> 12. uploads -> 13. voice ->
+Next: 11. memory -> 12. uploads -> 13. voice ->
 14. consultant (calls per plan) -> 15. privacy. Later: billing (Topmate purchases, tokens), team seats.
 
 ## Commands (run from `backend/`)
@@ -78,7 +78,7 @@ From env vars or `backend/.env` (gitignored). With none set, the app runs as pro
 | `GROQ_API_KEY` | empty | Groq free-tier key for the Free plan's models. Required in production; empty in development makes model endpoints answer 503 |
 | `GROQ_BASE_URL` | `https://api.groq.com/openai/v1` | Must be `https://` |
 | `GROQ_TIMEOUT_S` | `60` | Seconds one model call may take |
-| `GROQ_MAX_RETRIES` | `2` | Retries on 429 or 5xx (waits for `retry-after`, at most 30 s) |
+| `GROQ_MAX_RETRIES` | `2` | Retries on 5xx and network errors (waits at most 30 s). A 429 (rate limit) is not retried |
 | `REDIS_URL` | empty | Redis (Valkey) for fair-use counters, for example `redis://localhost:6379/0`. Required in production; empty in development keeps counts in memory |
 | `FAIR_USE_SESSIONS_PER_DAY` | `10` | Board sessions per founder per day (pricing PDF, Suggested) |
 | `FAIR_USE_QUICK_TASKS_PER_DAY` | `30` | Quick tasks per founder per day (Suggested) |
@@ -154,6 +154,34 @@ Each feature folder holds `models.py`, `service.py` (the only entry point for ot
 `repository.py`, and `routes.py` / `tasks.py` when needed.
 
 ## Built features
+
+### boardroom + verdicts
+Ask the board one question and get one checked verdict, streamed.
+- `POST /api/sessions/{chat_id}/ask` (sign-in and consent), body `{"question"}` (1-2,000
+  characters, trimmed). Before the stream starts: your own session (else 404), a model API set
+  up (else 503), and a board session left in your quota (else 429 or 403).
+- Then server-sent events: `status` (reading, planning, discussing, writing), `agent_started`,
+  `agent_done`, and finally `verdict`, `clarify` or `error` (`board_busy`, `board_failed`,
+  `unavailable`).
+- Flow: business profile and the last 4 questions and answers of this session, personal details
+  removed once -> Strategist plan (`openai/gpt-oss-120b`; it may ask one clarifying question
+  instead) -> picked agents at the same time, kept to the plan -> round 2 only on plans that
+  have it (paid) -> Strategist verdict -> code checks -> saved.
+- Verdict (`verdicts.service.Verdict`): `viable`, `viable_with_conditions` or `not_viable`, the
+  answer (up to 6,000 characters), conditions, next steps (none when not viable), risks,
+  assumptions, pivots (only if asked), follow-up, confidence.
+- Number check: every money amount, percentage and number of 100 or more (or with decimals) in
+  the verdict must appear in your question, the business details, the session history or a
+  calculator result. Otherwise the Strategist gets one fix-up retry, then the session fails.
+- Saved in the sessions DB: your question and the board's answer (`messages`), the verdict
+  (`verdicts`) and each agent's work (`agent_outputs`). If no verdict is saved (busy model,
+  failure, lost connection, or a clarifying question), the board session goes back to your quota.
+- Groq rate limits (429) fail fast: "The board is busy. Please try again in a minute."
+- Not yet: the judge model (with paid plans), memory and the KB in the context.
+
+To try it: with the local database, `DEV_SIGN_IN=true` and `GROQ_API_KEY` set, create a business
+and a session, then call `POST /api/sessions/{chat_id}/ask` in Swagger. Swagger shows the events
+when the stream ends; a real frontend reads them as they arrive.
 
 ### agents
 The six executives (CMO, CFO, Funding Finder, CEO, COO, CCO). They never answer the founder: the

@@ -1,0 +1,126 @@
+"""POST /api/sessions/{chat_id}/ask: checks before the stream, then server-sent events."""
+
+import json
+from datetime import UTC, datetime
+from decimal import Decimal
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.adapters.fake.counters import FakeCounters
+from app.adapters.fake.database import FakeDatabase
+from app.adapters.fake.llm import FakeLLM
+from app.adapters.fake.redactor import FakeRedactor
+from app.core.config import Settings
+from app.core.counters import get_counters
+from app.core.db import Databases, get_databases
+from app.features.agents.service import get_llm, get_redactor
+from app.features.consent.config import CONSENT_VERSION
+from app.main import create_app
+from tests.clerk_test_keys import auth_header
+
+WHEN = datetime(2026, 12, 3, 9, 0, tzinfo=UTC)
+CONSENTED = {"version": CONSENT_VERSION, "anonymised_use": False, "created_at": WHEN}
+BID, CID = "b" * 32, "c" * 32
+CHAT_ROW = {"chat_id": CID, "business_id": BID, "messages_db": "sessions", "title": "Pricing",
+            "created_at": WHEN, "last_active_at": WHEN}
+BUSINESS_ROW = {
+    "business_id": BID, "name": "Kulhad Co.", "industry": "food-beverage",
+    "business_size": "micro", "team_size": Decimal(2), "capital_inr": None, "users_count": None,
+    "paying_users": None, "created_at": WHEN,
+}
+URL = f"/api/sessions/{CID}/ask"
+
+
+class Fakes:
+    def __init__(self):
+        self.alpha, self.sessions_db = FakeDatabase(), FakeDatabase()
+        self.llm, self.counters = FakeLLM(), FakeCounters()
+
+
+@pytest.fixture
+def fakes() -> Fakes:
+    return Fakes()
+
+
+@pytest.fixture
+def client(fakes) -> TestClient:
+    app = create_app(Settings(_env_file=None, app_env="production"))
+    dbs = Databases({"alpha": fakes.alpha, "sessions": fakes.sessions_db})
+    app.dependency_overrides[get_databases] = lambda: dbs
+    app.dependency_overrides[get_counters] = lambda: fakes.counters
+    app.dependency_overrides[get_llm] = lambda: fakes.llm
+    app.dependency_overrides[get_redactor] = lambda: FakeRedactor()
+    return TestClient(app, headers=auth_header())
+
+
+def test_ask_streams_progress_and_the_verdict(client, fakes):
+    fakes.alpha.answers.extend([CONSENTED, CHAT_ROW, 1, BUSINESS_ROW])  # consent, chat, quota
+    def message(seq, role):
+        return {"message_id": str(seq) * 32, "seq": seq, "role": role, "content": "x",
+                "created_at": WHEN}
+
+    fakes.sessions_db.answers.extend([[], 1, message(1, "founder"), 1, message(2, "board")])
+    fakes.llm.answers.extend([
+        json.dumps({"executives": [], "clarifying_question": None}),
+        json.dumps({"verdict": "viable", "answer": "Yes, test it first.", "conditions": [],
+                    "next_steps": [], "risks": [], "assumptions": [], "pivots": [],
+                    "follow_up": None, "confidence": "low"}),
+    ])
+
+    response = client.post(URL, json={"question": "Should I sell chai at college fests?"})
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/event-stream")
+    assert "event: status" in response.text
+    assert "event: verdict" in response.text
+    assert '"answer": "Yes, test it first."' in response.text
+
+
+def test_someone_elses_session_is_404_and_no_quota_is_used(client, fakes):
+    fakes.alpha.answers.extend([CONSENTED, None])
+    response = client.post(URL, json={"question": "Q?"})
+    assert (response.status_code, response.json()["code"]) == (404, "not_found")
+    assert not any(c.sql.startswith("MERGE INTO allowance_usage") for c in fakes.alpha.calls)
+    assert fakes.llm.calls == []
+
+
+def test_week_used_up_is_429_before_any_model_call(client, fakes):
+    fakes.alpha.answers.extend([CONSENTED, CHAT_ROW, 0])  # the MERGE added nothing
+    response = client.post(URL, json={"question": "Q?"})
+    assert (response.status_code, response.json()["code"]) == (429, "allowance_used")
+    assert "retry-after" in response.headers
+    assert fakes.llm.calls == []
+
+
+@pytest.mark.parametrize(
+    "body", [{"question": ""}, {"question": "   "}, {"question": "x" * 2001},
+             {"question": "ok", "plan": "pro_yearly"}, {}]
+)
+def test_bad_input_is_422(client, fakes, body):
+    fakes.alpha.answers.append(CONSENTED)
+    assert client.post(URL, json=body).status_code == 422
+    assert fakes.llm.calls == []
+
+
+def test_malformed_session_id_is_422(client, fakes):
+    fakes.alpha.answers.append(CONSENTED)
+    assert client.post("/api/sessions/nope/ask", json={"question": "Q?"}).status_code == 422
+
+
+def test_no_model_api_is_503_before_the_quota(fakes):
+    app = create_app(Settings(_env_file=None, app_env="development", groq_api_key=""))
+    app.dependency_overrides[get_databases] = lambda: Databases({"alpha": fakes.alpha})
+    app.dependency_overrides[get_counters] = lambda: fakes.counters
+    fakes.alpha.answers.append(CONSENTED)
+    with TestClient(app, headers=auth_header()) as client:  # startup: no key, no model client
+        response = client.post(URL, json={"question": "Q?"})
+    assert response.status_code == 503
+    assert not any(c.sql.startswith("MERGE") for c in fakes.alpha.calls)
+
+
+def test_consent_and_sign_in_required(client, fakes):
+    fakes.alpha.answers.append(None)
+    assert client.post(URL, json={"question": "Q?"}).status_code == 403
+    anonymous = TestClient(client.app)
+    assert anonymous.post(URL, json={"question": "Q?"}).status_code == 401

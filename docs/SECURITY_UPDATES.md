@@ -29,6 +29,22 @@ as any security work (CLAUDE.md rules 21-33). File paths are relative to `backen
 | Dependency vulnerability scanning | Not yet (a new tool needs the user's OK). |
 | Infra hardening (CIS) | Not yet (no infra built). |
 
+## 2026-12-03: Boardroom and verdicts
+
+No new packages.
+
+| Control | What it does | Files | Standards | Tests |
+|---|---|---|---|---|
+| Checks before any model call | Own session (404 otherwise), model API set up (503), quota reserved (429/403), all before the stream starts and before any model is called. | `features/boardroom/routes.py` | API1, API4; ASVS V8 | `test_someone_elses_session_is_404_and_no_quota_is_used`, `test_week_used_up_is_429_before_any_model_call`, `test_no_model_api_is_503_before_the_quota` |
+| The Strategist can't widen the board | Its picks are kept to the founder's plan (duplicates and unknown names dropped) and checked with `plans.check_board`. | `features/boardroom/service.py` | LLM06; rules 18, 30 | `test_the_strategist_can_only_pick_from_the_plan` |
+| Verdicts are untrusted model output | Exact JSON shape (fixed fields, sizes, allowed values); "not viable" can't carry a plan; one fix-up retry, then the session fails. | `features/verdicts/models.py`, `service.py` | LLM05; rule 30 | `test_wrong_shape_is_refused`, `test_a_verdict_failing_twice_fails_the_session` |
+| Numbers traced to tools | Every money amount, percentage and large number must come from the founder, the business, the session history or a calculator result; agents' own text doesn't count. | `features/verdicts/numbers.py`, `features/boardroom/service.py` | Rule 19; LLM09 (misinformation) | `test_made_up_numbers_are_caught`, `test_made_up_numbers_get_one_fix_up_retry` |
+| Personal details never reach a model | The question, profile and history are redacted once before planning; all calls use the redacted context. | `features/boardroom/service.py` | Rule 11; LLM02 | `test_a_question_gets_a_checked_verdict` |
+| Errors leak nothing, quota is safe | Stream errors are fixed messages with a code. If no verdict is saved (busy, failure, lost connection, clarifying question), the quota unit is given back; running agent calls are cancelled. | `features/boardroom/service.py` | ASVS V16; rule 24 | `test_busy_model_fails_fast_and_gives_the_quota_back`, `test_database_down_is_reported_and_quota_given_back` |
+| Fail fast on rate limits | A Groq 429 is not retried; it becomes `board_busy`. | `adapters/groq/llm.py` | API4; rule 20 | `test_rate_limit_fails_fast_without_waiting` |
+| Every stored row has business_id | Messages, verdicts and agent outputs all carry `business_id`, with indexes for the DPDP deletion job. | migration `2026_12_03_55c8354ea360_create_verdicts_and_agent_outputs.py` | Rule 9; DPDP | `test_save_stores_the_verdict_and_agent_outputs` |
+| No text in logs | Session logs hold the plan, agent count, verdict, tokens and time; never the question or the answer. | `features/boardroom/service.py` | Rule 26 | code review |
+
 ## 2026-12-03: Agents (agents feature)
 
 New packages (approved, docs/ANSWERS.md rows 49-50; no known vulnerabilities on PyPI):
