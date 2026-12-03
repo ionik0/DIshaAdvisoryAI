@@ -89,6 +89,54 @@ class Counters(ABC):
         """Close the connection. Called once, at shutdown."""
 
 
+# --- language models ------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class LLMReply:
+    """A model's answer. The text is untrusted input (CLAUDE.md rule 30): check it before use."""
+
+    text: str
+    model: str
+    input_tokens: int
+    output_tokens: int
+
+
+class LLMBusyError(Exception):
+    """The model provider kept refusing (rate limit or outage) after the allowed retries.
+    The API answers 503; the boardroom can queue the session instead."""
+
+
+class LLMError(Exception):
+    """The provider answered with an error or a reply we can't read."""
+
+
+class LLM(ABC):
+    """A chat model API (Groq today; paid providers later, chosen per plan)."""
+
+    @abstractmethod
+    async def complete(
+        self, model: str, system: str, user: str, max_tokens: int, json_mode: bool
+    ) -> LLMReply:
+        """One model call: system instructions, one user message, at most `max_tokens` out.
+        With json_mode the model is asked for a single JSON object."""
+
+    @abstractmethod
+    async def close(self) -> None:
+        """Close the HTTP client. Called once, at shutdown."""
+
+
+# --- personal details -----------------------------------------------------------------------
+
+
+class Redactor(ABC):
+    """Removes personal details from text before it goes to a model or to tracing (rule 11)."""
+
+    @abstractmethod
+    async def redact(self, text: str) -> str:
+        """The text with names, contact details and ID numbers replaced by tags like <PERSON>."""
+
+
 # --- sign-in --------------------------------------------------------------------------------
 
 

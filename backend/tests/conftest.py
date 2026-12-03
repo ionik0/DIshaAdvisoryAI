@@ -22,6 +22,9 @@ for _db in ("ALPHA", "SESSIONS", "MAINT"):
 # FakeCounters through app.dependency_overrides.
 os.environ["REDIS_URL"] = "redis://127.0.0.1:1/0"
 
+# Models: a made-up key, so no test can call Groq. Tests use FakeLLM through dependency overrides.
+os.environ["GROQ_API_KEY"] = "gsk_test_not_a_real_key"
+
 # Sign-in uses the made-up test Clerk instance, never real keys from the shell or .env.
 os.environ["CLERK_JWT_KEY"] = clerk_test_keys.PUBLIC_PEM
 os.environ["CLERK_ISSUER"] = clerk_test_keys.ISSUER

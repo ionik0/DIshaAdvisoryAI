@@ -31,6 +31,18 @@ Ask the user before acting on any of these.
 15. **Deep research and quick tasks:** what each one does.
 16. **Arguers and Deep mode** from the old stage design: keep in some form, or drop?
 
+## 2026-12-03: Agents: httpx for model APIs, Presidio now, strict JSON findings
+- **Decision:** Model APIs are called with httpx through our own small adapter (Groq first; most
+  paid providers use the same OpenAI-style API). Personal details are removed with Presidio and
+  spaCy `en_core_web_lg` before any model call, once per session. Each executive answers in a
+  strict JSON shape; numbers come only from the calculators, which agents request by name.
+  Prompts are drafts for Disha to review. Only the Free tier's model (`openai/gpt-oss-20b`) is
+  approved; paid models wait for the user's yes.
+- **Why:** The user's answers (docs/ANSWERS.md, rows 49-50). Rules 11, 17, 19 and 30.
+- **Consequence:** About 1 GB more RAM on the VM for the spaCy model (loaded on first use). A
+  smaller model (`en_core_web_md`, 32 MB) can replace it if memory is tight, at some cost in
+  finding names.
+
 ## 2026-12-03: Quotas: plan allowances in Alpha, fair use in Redis, tokens with billing
 - **Decision:** Plan allowances (what the founder paid for) are counted in Alpha, durable and
   checked in one MERGE. Free weeks run Monday to Sunday, India time. Fair use (10 sessions and

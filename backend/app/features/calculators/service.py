@@ -34,6 +34,9 @@ from app.features.calculators.models import (
 )
 
 __all__ = [
+    "CALCULATOR_NAMES",
+    "UnknownCalculatorError",
+    "run_by_name",
     "BreakEvenInput",
     "BurnInput",
     "CacInput",
@@ -373,3 +376,35 @@ def cac_payback(data: CacPaybackInput) -> CalcResult:
         f"CAC is paid back in {_plain(value)} months: CAC {inr(cac_exact)}, and each customer "
         f"adds {inr(monthly_margin)} a month after cost of goods.",
     )
+
+
+# --- by name, for the agents ------------------------------------------------------------------
+# A model asks for a calculation by name. Only these names exist (an allow-list, rule 30), and the
+# inputs go through the same input model as the HTTP endpoint, so the same limits apply.
+
+_BY_NAME = {
+    "gross_margin": (GrossMarginInput, gross_margin),
+    "contribution_per_unit": (UnitPriceInput, contribution_per_unit),
+    "burn_rate": (BurnInput, burn_rate),
+    "runway": (RunwayInput, runway),
+    "break_even_units": (BreakEvenInput, break_even_units),
+    "break_even_revenue": (BreakEvenInput, break_even_revenue),
+    "cac": (CacInput, cac),
+    "ltv": (LtvInput, ltv),
+    "ltv_to_cac": (LtvCacInput, ltv_to_cac),
+    "cac_payback": (CacPaybackInput, cac_payback),
+}
+CALCULATOR_NAMES: tuple[str, ...] = tuple(_BY_NAME)
+
+
+class UnknownCalculatorError(ValueError):
+    """No calculator has this name."""
+
+
+def run_by_name(name: str, inputs: dict[str, object]) -> CalcResult:
+    """Run one calculator by name. Raises UnknownCalculatorError, or pydantic's ValidationError
+    when the inputs break the calculator's limits."""
+    if name not in _BY_NAME:
+        raise UnknownCalculatorError(f"Unknown calculator: {name!r}")
+    input_model, calculate = _BY_NAME[name]
+    return calculate(input_model.model_validate(inputs))

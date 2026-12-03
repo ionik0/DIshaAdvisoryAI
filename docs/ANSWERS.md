@@ -6,6 +6,8 @@ the user answers a question or gives a decision in chat.
 
 | # | Date | Question | Answer | Applied in |
 |---|---|---|---|---|
+| 50 | 2026-12-03 | Personal-detail removal before model calls: pattern-based now and Presidio later, or Presidio now? | **Presidio now** (presidio-analyzer, presidio-anonymizer, spaCy and an English model) | `agents` feature, `adapters/presidio/` |
+| 49 | 2026-12-03 | HTTP client for model APIs? (httpx / groq SDK / openai SDK) | **httpx** (becomes an app dependency; our own small adapter, like kb/) | `agents` feature, `adapters/groq/` |
 | 48 | 2026-12-03 | Fair-use limits (10 sessions / 30 quick tasks per seat per day): later with Pro, or now with Redis? | **Now, with Redis** (Redis adapter and fake, local Redis in Docker with the `valkey/valkey` image) | `quotas` feature, `adapters/redis/` |
 | 47 | 2026-12-03 | Build the token wallet now or with billing? | **With billing**; quotas counts plan allowances only | `quotas` feature (tokens later) |
 | 46 | 2026-12-03 | What counts as a week for "3 board sessions a week"? (Mon-Sun IST / rolling 7 days) | **Monday to Sunday, IST** (resets Monday 00:00 India time) | `quotas` feature |

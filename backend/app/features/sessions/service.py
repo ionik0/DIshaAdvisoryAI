@@ -28,6 +28,7 @@ from app.features.sessions.models import (
 from app.features.users.service import CurrentUser
 
 __all__ = [
+    "MAX_QUESTION_CHARS",
     "ChatRef",
     "MessageOut",
     "Role",

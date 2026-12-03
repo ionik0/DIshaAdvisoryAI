@@ -18,13 +18,15 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.core.config import Settings, get_settings
 from app.core.container import (
     build_counters,
+    build_llm,
+    build_redactor,
     build_token_verifier,
     check_counters,
     open_databases,
 )
 from app.core.db import Databases, DatabaseUnavailableError
 from app.core.logging import configure_logging
-from app.core.ports import CountersUnavailableError
+from app.core.ports import CountersUnavailableError, LLMBusyError, LLMError
 from app.core.security import (
     ApiError,
     NotSignedInError,
@@ -34,6 +36,7 @@ from app.core.security import (
     service_unavailable,
     validation_error,
 )
+from app.features.agents.routes import router as dev_agents_router
 from app.features.businesses.routes import router as businesses_router
 from app.features.calculators.routes import router as calculators_router
 from app.features.consent.routes import router as consent_router
@@ -56,14 +59,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(api: FastAPI) -> AsyncIterator[None]:
-        """Open the database pools and check Redis at startup; close both at shutdown."""
+        """Open the database pools and the model client and check Redis at startup; close
+        them at shutdown."""
         api.state.databases = await open_databases(settings)
         await check_counters(api.state.counters)
+        api.state.llm = build_llm(settings)
         try:
             yield
         finally:
             await api.state.databases.close()
             await api.state.counters.close()
+            if api.state.llm is not None:
+                await api.state.llm.close()
 
     api = FastAPI(
         title=settings.app_name,
@@ -76,6 +83,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     api.state.databases = Databases({})  # none until startup opens them
     api.state.token_verifier = build_token_verifier(settings)
     api.state.counters = build_counters(settings)
+    api.state.llm = None  # opened at startup
+    api.state.redactor = build_redactor()
 
     # The last middleware added is the outermost, so SecurityMiddleware sees every request first.
     if settings.cors_origins:
@@ -94,6 +103,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     api.add_exception_handler(RequestValidationError, validation_error)
     api.add_exception_handler(DatabaseUnavailableError, service_unavailable)
     api.add_exception_handler(CountersUnavailableError, service_unavailable)
+    api.add_exception_handler(LLMBusyError, service_unavailable)
+    api.add_exception_handler(LLMError, service_unavailable)
     api.add_exception_handler(NotSignedInError, not_signed_in)
     api.add_exception_handler(ApiError, api_error)
 
@@ -107,6 +118,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     protected.include_router(businesses_router)
     protected.include_router(sessions_router)
     protected.include_router(quotas_router)
+    if not settings.is_production:
+        protected.include_router(dev_agents_router)  # development only: try one agent
     api.include_router(protected, prefix=API_PREFIX)
 
     @api.get(f"{API_PREFIX}/health")

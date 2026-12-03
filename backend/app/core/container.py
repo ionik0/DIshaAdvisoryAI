@@ -11,13 +11,37 @@ import logging
 from app.adapters.clerk.verifier import ClerkTokenVerifier
 from app.adapters.fake.counters import FakeCounters
 from app.adapters.fake.token_verifier import FakeTokenVerifier
+from app.adapters.groq.llm import GroqLLM
 from app.adapters.oracle.database import OracleDatabase
+from app.adapters.presidio.redactor import PresidioRedactor
 from app.adapters.redis.counters import RedisCounters
 from app.core.config import Settings
 from app.core.db import DB_NAMES, Databases, DatabaseUnavailableError, DbName, configured_targets
-from app.core.ports import Counters, CountersUnavailableError, Database, TokenVerifier
+from app.core.ports import (
+    LLM,
+    Counters,
+    CountersUnavailableError,
+    Database,
+    Redactor,
+    TokenVerifier,
+)
 
 log = logging.getLogger(__name__)
+
+
+def build_llm(settings: Settings) -> LLM | None:
+    """The Groq client, or None without GROQ_API_KEY (development only: production refuses to
+    start without it). Called at startup; closed at shutdown."""
+    key = settings.groq_api_key.get_secret_value()
+    if not key:
+        log.warning("GROQ_API_KEY is empty: endpoints that need a model answer 503")
+        return None
+    return GroqLLM(key, settings.groq_base_url, settings.groq_timeout_s, settings.groq_max_retries)
+
+
+def build_redactor() -> Redactor:
+    """Presidio. Its language model (about 1 GB of RAM) loads on first use, not here."""
+    return PresidioRedactor()
 
 
 DEV_TOKEN = "dev"  # noqa: S105 (a fixed local-testing token, refused outside development)

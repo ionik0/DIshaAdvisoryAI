@@ -29,6 +29,25 @@ as any security work (CLAUDE.md rules 21-33). File paths are relative to `backen
 | Dependency vulnerability scanning | Not yet (a new tool needs the user's OK). |
 | Infra hardening (CIS) | Not yet (no infra built). |
 
+## 2026-12-03: Agents (agents feature)
+
+New packages (approved, docs/ANSWERS.md rows 49-50; no known vulnerabilities on PyPI):
+`httpx` 0.29.0 (was test-only, now used by the app), `presidio-analyzer` and
+`presidio-anonymizer` 2.2.366, `spacy` 3.8.x and the `en_core_web_lg` 3.8.0 model (from spaCy's
+GitHub release, pinned by hash in `uv.lock`).
+
+| Control | What it does | Files | Standards | Tests |
+|---|---|---|---|---|
+| Personal details removed before any model call | Presidio removes names, contact details and Indian ID numbers (plus UPI IDs, IFSC, GSTIN) from the question, business profile and background, on our own server, once per session. | `adapters/presidio/redactor.py`, `features/agents/service.py` | Rule 11; DPDP; LLM02 (sensitive information disclosure) | `test_ids_and_contact_details_are_removed`, `test_names_are_removed`, `test_prepare_context_redacts_everything`, `test_try_an_agent_in_development` |
+| Model output is untrusted | The answer must be one JSON object matching `AgentFinding` exactly (fixed fields, sizes, allowed values); anything else is refused and only the agent's role is logged. | `features/agents/models.py`, `service.py` | LLM05 (improper output handling); rule 30 | `test_wrong_shape_answers_are_refused` |
+| Numbers only from code | Agents ask for calculations by name; only the 10 calculators exist (allow-list), with the same input limits as the API; bad requests become notes, never crashes, and the inputs are not echoed. | `features/calculators/service.py` (`run_by_name`), `features/agents/service.py` | Rule 19; LLM06 (excessive agency) | `test_numbers_come_from_the_calculators`, `test_bad_calculation_requests_become_notes_not_crashes` |
+| Agents limited to the plan | `run_agent` refuses the Strategist and any agent not on the founder's plan (after `plans.check_board`). | `features/agents/service.py`, `routes.py` | LLM06; rule 18 | `test_agents_outside_the_plan_are_refused`, `test_agent_not_on_the_plan_is_403` |
+| Prompt injection guard | Prompts say the founder's text and notes are information, not instructions. Structure is enforced in code, not trusted to the model. | `features/agents/prompts/common.md` | LLM01 | `test_every_executive_has_a_prompt` |
+| Token budget | Input at most 6,000 tokens (background trimmed to fit), output at most 1,500. | `features/agents/config.py`, `service.py` | Rule 17; API4 | `test_long_background_is_trimmed_to_the_budget` |
+| Safe outbound calls | HTTPS only (checked at startup), 60-second time limit, at most 2 retries on 429/5xx with waits capped at 30 s, malformed replies refused. Prompts and replies are never logged; only model and token counts. | `adapters/groq/llm.py`, `core/config.py` | Rule 29; ASVS V12 | `tests/adapters/test_groq.py` |
+| Fail closed | Production refuses to start without `GROQ_API_KEY`; development without it answers 503. Provider trouble is 503 without details. | `core/config.py`, `core/container.py`, `main.py` | CISA secure defaults | `test_no_model_api_set_up_is_503` |
+| Dev endpoint not in production | `POST /api/dev/agents/{role}` is mounted only in development, and still needs sign-in and consent. | `main.py`, `features/agents/routes.py` | ASVS V13 | `test_not_there_in_production` |
+
 ## 2026-12-03: Quotas (quotas feature)
 
 No new Python packages (`redis` 8.2.0 was approved earlier). New Docker image for local testing

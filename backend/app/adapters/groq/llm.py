@@ -1,0 +1,105 @@
+"""Groq adapter for the LLM port: chat completions over its OpenAI-style HTTPS API, with httpx.
+
+No SDK: one small client we control (CLAUDE.md rule 29): HTTPS only, a time limit on every call,
+a capped number of retries on 429 and 5xx (waiting for `retry-after`, at most 30 s), and the
+reply treated as untrusted input. Nothing of the prompt or the reply is logged.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from typing import Any
+
+import httpx
+
+from app.core.ports import LLM, LLMBusyError, LLMError, LLMReply
+
+log = logging.getLogger(__name__)
+
+MAX_WAIT_S = 30.0  # never sleep longer than this between retries
+
+
+class GroqLLM(LLM):
+    def __init__(
+        self,
+        api_key: str,
+        base_url: str,
+        timeout_s: float,
+        max_retries: int,
+        client: httpx.AsyncClient | None = None,
+    ) -> None:
+        self._max_retries = max_retries
+        self._client = client or httpx.AsyncClient(
+            base_url=base_url,
+            timeout=timeout_s,
+            headers={"Authorization": f"Bearer {api_key}"},
+        )
+
+    async def complete(
+        self, model: str, system: str, user: str, max_tokens: int, json_mode: bool
+    ) -> LLMReply:
+        body: dict[str, Any] = {
+            "model": model,
+            "messages": [
+                {"role": "system", "content": system},
+                {"role": "user", "content": user},
+            ],
+            "max_completion_tokens": max_tokens,
+            "temperature": 0.2,
+        }
+        if json_mode:
+            body["response_format"] = {"type": "json_object"}
+
+        attempt = 0
+        while True:  # ends by returning a reply or raising; at most max_retries + 1 tries
+            try:
+                response = await self._client.post("/chat/completions", json=body)
+            except httpx.HTTPError as exc:  # timeout, connection refused, ...
+                if attempt == self._max_retries:
+                    raise LLMBusyError("groq unreachable") from exc
+                await asyncio.sleep(min(2.0**attempt, MAX_WAIT_S))
+                attempt += 1
+                continue
+            if response.status_code == 429 or response.status_code >= 500:
+                log.warning("model busy", extra={"status": response.status_code, "model": model})
+                if attempt == self._max_retries:
+                    raise LLMBusyError(f"groq {response.status_code}")
+                await asyncio.sleep(_wait_s(response, attempt))
+                attempt += 1
+                continue
+            if response.status_code != 200:
+                raise LLMError(f"groq {response.status_code}")
+            return _read(response, model)
+
+    async def close(self) -> None:
+        await self._client.aclose()
+
+
+def _wait_s(response: httpx.Response, attempt: int) -> float:
+    try:
+        wait = float(response.headers.get("retry-after", 2.0**attempt))
+    except ValueError:
+        wait = 2.0**attempt
+    return min(max(wait, 0.0), MAX_WAIT_S)
+
+
+def _read(response: httpx.Response, model: str) -> LLMReply:
+    """Pull the text and token counts out of the reply, refusing anything malformed."""
+    try:
+        data = response.json()
+        text = data["choices"][0]["message"]["content"]
+        usage = data.get("usage") or {}
+        reply = LLMReply(
+            text=text if isinstance(text, str) else "",
+            model=model,
+            input_tokens=int(usage.get("prompt_tokens", 0)),
+            output_tokens=int(usage.get("completion_tokens", 0)),
+        )
+    except (ValueError, KeyError, IndexError, TypeError) as exc:
+        raise LLMError("unreadable reply") from exc
+    log.info(
+        "model call",
+        extra={"model": model, "in": reply.input_tokens, "out": reply.output_tokens},
+    )
+    return reply

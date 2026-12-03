@@ -69,6 +69,13 @@ class Settings(BaseSettings):
     fair_use_sessions_per_day: int = Field(default=10, ge=1, le=1000)
     fair_use_quick_tasks_per_day: int = Field(default=30, ge=1, le=10_000)
 
+    # Groq (free tier) for the Free plan's models. GROQ_API_KEY is required in production; in
+    # development without it, endpoints that need a model answer 503.
+    groq_api_key: SecretStr = SecretStr("")
+    groq_base_url: str = "https://api.groq.com/openai/v1"
+    groq_timeout_s: float = Field(default=60.0, gt=0, le=300)  # one model call
+    groq_max_retries: int = Field(default=2, ge=0, le=5)  # on 429 or 5xx
+
     # Most businesses one founder may have, so one account can't fill the Alpha DB (API4).
     max_businesses_per_user: int = Field(default=20, ge=1, le=1000)
     # Most sessions one business may have, so empty sessions can't pile up without end (API4).
@@ -81,6 +88,9 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def _refuse_unsafe_production(self) -> Settings:
         """Stop the app at startup if production settings are unsafe (fail closed)."""
+        # Model calls go out over HTTPS only (rule 29), in every environment.
+        if not self.groq_base_url.startswith("https://"):
+            raise ValueError("GROQ_BASE_URL must start with https://.")
         if not self.is_production:
             return self
         if self.dev_sign_in:
@@ -102,6 +112,8 @@ class Settings(BaseSettings):
         # In-memory counts would reset on restart and differ per process: refuse.
         if not self.redis_url.get_secret_value():
             raise ValueError("REDIS_URL is required in production.")
+        if not self.groq_api_key.get_secret_value():
+            raise ValueError("GROQ_API_KEY is required in production.")
         return self
 
 
