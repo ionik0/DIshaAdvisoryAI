@@ -6,6 +6,10 @@ the user answers a question or gives a decision in chat.
 
 | # | Date | Question | Answer | Applied in |
 |---|---|---|---|---|
+| 58 | 2026-12-03 | Search all past sessions by meaning (embeddings): later via the KB service, or now in the backend? | **Later, via the KB service** (its bge-m3); for now the last 4 answer summaries plus confirmed facts | `memory` feature |
+| 57 | 2026-12-03 | Which facts to track? (fixed list / free form) | **A fixed list**: monthly revenue, monthly expenses, cash in bank, price per unit, cost per unit, customers, paying customers, team size, target customer, city | `memory/config.py` |
+| 56 | 2026-12-03 | How to pick new facts out of the founder's question? (inside the verdict call / separate small call) | **Inside the verdict call** (no extra model call); code keeps only facts whose number is in the founder's words | `verdicts`, `memory` |
+| 55 | 2026-12-03 | (said in chat) Does Claude need to build the KB? | **No: a teammate is building the `kb/` service.** Claude doesn't change `kb/`; the backend only gets a small HTTP client (`adapters/kb_client/`) once the teammate confirms the KB's API | build order (KB client after memory) |
 | 54 | 2026-12-03 | When a model's per-minute token limit is reached: wait for the next minute, or fail fast? | **Fail fast**: 503 "the board is busy, try again in a minute", quota given back (no waiting on 429) | `adapters/groq/llm.py`, `boardroom` |
 | 53 | 2026-12-03 | How should the answer reach the browser? (stream with progress / one JSON reply) | **Stream with progress** (server-sent events) | `boardroom` routes |
 | 52 | 2026-12-03 | Verdict checks: code checks now and judge model later, or both now? | **Code checks now, judge later** (shape, and every money amount, percentage and large number traced to input or a calculator; one fix-up retry) | `verdicts` |

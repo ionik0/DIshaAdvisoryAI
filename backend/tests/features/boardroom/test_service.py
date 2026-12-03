@@ -72,8 +72,8 @@ class World:
         self.counters = FakeCounters()
         self.llm = FakeLLM()
         self.redactor = FakeRedactor({"Asha": "<PERSON>"})
-        self.alpha.answers.append(BUSINESS_ROW)
-        self.sessions_db.answers.append([])  # no earlier messages
+        self.alpha.answers.append(BUSINESS_ROW)  # then confirmed facts: none (empty queue)
+        self.sessions_db.answers.extend([[], []])  # no earlier messages, no verdict summaries
 
     def saves_two_messages(self):
         self.sessions_db.answers.extend(
@@ -168,6 +168,33 @@ async def test_context_has_the_business_history_and_calculation_notes(world):
     assert "Founder: Earlier: what price?" in agent_message
     assert "Board: Earlier answer" in agent_message
     assert "Calculation valuation: not run (unknown calculator)" in world.llm.calls[2].user
+
+
+async def test_spotted_facts_are_sent_for_confirmation(world):
+    facts = [{"kind": "price_per_unit_inr", "value": "₹40"},
+             {"kind": "monthly_revenue_inr", "value": "₹9,99,999"}]  # second one is made up
+    world.llm.answers.extend([_plan([]), _verdict(new_facts=facts, summary="Test ₹40 first.")])
+    world.saves_two_messages()
+    events = await world.run()
+    name, data = events[-1]
+    assert name == "facts"
+    assert [(f["kind"], f["value"]) for f in data["pending"]] == [("price_per_unit_inr", "40")]
+    verdict_row = next(c for c in world.sessions_db.calls if "INTO verdicts" in c.sql)
+    assert verdict_row.params["summary"] == "Test ₹40 first."
+
+
+async def test_confirmed_facts_and_summaries_are_in_the_context(world):
+    world.alpha.answers.append([{"fact_id": "f" * 32, "kind": "city", "value": "Pune",
+                                 "status": "confirmed", "created_at": WHEN}])
+    world.sessions_db.answers[0] = [_message_row(1, "founder", "Old question"),
+                                    _message_row(2, "board", "A very long old answer")]
+    world.sessions_db.answers[1] = [{"message_id": "0" * 31 + "2", "summary": "Short summary"}]
+    world.llm.answers.extend([_plan([]), _verdict()])
+    world.saves_two_messages()
+    await world.run()
+    plan_message = world.llm.calls[0].user
+    assert "City: Pune" in plan_message
+    assert "Board: Short summary" in plan_message and "very long" not in plan_message
 
 
 async def test_the_strategist_can_only_pick_from_the_plan(world):

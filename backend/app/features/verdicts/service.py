@@ -9,21 +9,26 @@ from __future__ import annotations
 import json
 import uuid
 from collections.abc import Iterable, Sequence
+from decimal import Decimal
 
 from pydantic import ValidationError
 
 from app.core.db import Databases
 from app.features.agents.service import AgentResult
+from app.features.sessions.service import ChatRef
 from app.features.verdicts import repository
-from app.features.verdicts.models import MAX_ANSWER_CHARS, Verdict, VerdictKind
-from app.features.verdicts.numbers import unverified
+from app.features.verdicts.models import MAX_ANSWER_CHARS, NewFact, Verdict, VerdictKind
+from app.features.verdicts.numbers import all_numbers, unverified
 
 __all__ = [
     "MAX_ANSWER_CHARS",
+    "NewFact",
     "Verdict",
     "VerdictKind",
     "VerdictOutputError",
+    "numbers_in",
     "parse",
+    "recent_summaries",
     "save",
     "unverified_numbers",
 ]
@@ -49,9 +54,22 @@ def unverified_numbers(verdict: Verdict, sources: Iterable[str]) -> list[str]:
     """Money, percentages and large numbers in the verdict that no source contains."""
     text = "\n".join(
         [verdict.answer, *verdict.conditions, *verdict.next_steps, *verdict.risks,
-         *verdict.assumptions, *verdict.pivots, verdict.follow_up or ""]
+         *verdict.assumptions, *verdict.pivots, verdict.follow_up or "", verdict.summary]
     )
     return unverified(text, list(sources))
+
+
+def numbers_in(text: str) -> set[Decimal]:
+    """Every number in a text, as exact values (for memory's "is it in the founder's words")."""
+    return all_numbers(text)
+
+
+async def recent_summaries(databases: Databases, chat: ChatRef, limit: int) -> dict[str, str]:
+    """The latest verdict summaries of a chat, by the board message they belong to."""
+    rows = await repository.recent_summaries(
+        databases.get(chat.messages_db), chat.chat_id, chat.business_id, limit
+    )
+    return {row["message_id"]: row["summary"] for row in rows if row["summary"]}
 
 
 async def save(
@@ -75,6 +93,7 @@ async def save(
             "message_id": message_id,
             "verdict": verdict.verdict.value,
             "body_json": verdict.model_dump_json(),
+            "summary": verdict.summary,
         },
     )
     if agent_results:

@@ -31,6 +31,18 @@ Ask the user before acting on any of these.
 15. **Deep research and quick tasks:** what each one does.
 16. **Arguers and Deep mode** from the old stage design: keep in some form, or drop?
 
+## 2026-12-03: Memory: facts spotted in the verdict call, confirmed by the founder
+- **Decision:** The Strategist's verdict call also returns a short summary and the facts it saw
+  in the question (no extra model call). Facts come from a fixed list; code keeps one only if its
+  value is in the founder's own words, and saves it as pending. Only confirmed facts reach the
+  board. One `business_facts` table with a status (pending, confirmed, rejected, replaced)
+  replaces the planned `pending_facts`. Search across past sessions waits for the KB service's
+  embeddings; the KB itself is built by a teammate (`kb/`), and the backend only gets a client.
+- **Why:** The user's answers (docs/ANSWERS.md, rows 55-58); rule 20 (no casual model calls) and
+  "new facts are used only after the founder confirms them".
+- **Consequence:** The rolling window is the last 4 verdict summaries. Decision tracking is not
+  built yet.
+
 ## 2026-12-03: Boardroom: streamed sessions, code-checked verdicts, fail fast on limits
 - **Decision:** `POST /api/sessions/{chat_id}/ask` streams server-sent events. The Strategist
   (`openai/gpt-oss-120b`) plans and writes the verdict; agents run at the same time; round 2

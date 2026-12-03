@@ -41,6 +41,7 @@ from app.features.boardroom.routes import router as boardroom_router
 from app.features.businesses.routes import router as businesses_router
 from app.features.calculators.routes import router as calculators_router
 from app.features.consent.routes import router as consent_router
+from app.features.memory.routes import router as memory_router
 from app.features.plans.routes import router as plans_router
 from app.features.quotas.routes import router as quotas_router
 from app.features.sessions.routes import router as sessions_router
@@ -120,6 +121,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     protected.include_router(sessions_router)
     protected.include_router(quotas_router)
     protected.include_router(boardroom_router)
+    protected.include_router(memory_router)
     if not settings.is_production:
         protected.include_router(dev_agents_router)  # development only: try one agent
     api.include_router(protected, prefix=API_PREFIX)

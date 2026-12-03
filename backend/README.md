@@ -6,7 +6,7 @@ read the "Code structure" section of the root `CLAUDE.md` first.
 Status: features are built one at a time. Built so far: `calculators`, the security baseline in
 `app/core/` (see docs/SECURITY_UPDATES.md), the DB foundation, `users` (Clerk sign-in; every
 endpoint except `/api/health` needs it), `consent`, `businesses`, `sessions`, `plans`, `quotas`,
-`agents` and `boardroom` + `verdicts`.
+`agents`, `boardroom` + `verdicts` and `memory`.
 Stages were removed on 2026-12-03 and replaced by plans (docs/DECISIONS.md).
 
 ## Build order
@@ -14,9 +14,9 @@ Stages were removed on 2026-12-03 and replaced by plans (docs/DECISIONS.md).
 One feature at a time; each is tested and approved before the next (CLAUDE.md, "Feature loop").
 
 Built: calculators -> DB foundation -> users -> consent -> businesses -> sessions -> plans (replaced
-the earlier `stages` feature) -> quotas -> agents -> boardroom + verdicts.
+the earlier `stages` feature) -> quotas -> agents -> boardroom + verdicts -> memory.
 
-Next: 11. memory -> 12. uploads -> 13. voice ->
+Next: KB client (once the teammate building `kb/` confirms its API) -> 12. uploads -> 13. voice ->
 14. consultant (calls per plan) -> 15. privacy. Later: billing (Topmate purchases, tokens), team seats.
 
 ## Commands (run from `backend/`)
@@ -154,6 +154,23 @@ Each feature folder holds `models.py`, `service.py` (the only entry point for ot
 `repository.py`, and `routes.py` / `tasks.py` when needed.
 
 ## Built features
+
+### memory
+Business facts the board remembers, and short summaries of earlier answers.
+- Facts (fixed list in `app/features/memory/config.py`): monthly revenue, monthly expenses, cash
+  in bank, price per unit, cost per unit, customers, paying customers, team size, target
+  customer, city.
+- After each verdict, facts the Strategist spotted in the question (same model call) are saved
+  as **pending**, only if the kind is on the list, the value is within limits, and the number or
+  text is in the founder's own words. The stream then sends a `facts` event. At most 30 pending.
+- `GET /api/businesses/{id}/facts`: confirmed and pending facts.
+  `POST .../facts/{fact_id}/confirm` or `/reject`. `POST .../facts/set/{kind}` with
+  `{"value"}`: set or correct a fact yourself (confirmed at once; bad value is 422).
+  Confirming replaces the older value (marked `replaced`; nothing is removed).
+- Only confirmed facts go into the board's business profile.
+- Rolling window: each verdict has a `summary` (up to 600 characters); the board's history uses
+  it for earlier answers in the session.
+- Not yet: search across all past sessions (with the KB service's embeddings), decision tracking.
 
 ### boardroom + verdicts
 Ask the board one question and get one checked verdict, streamed.

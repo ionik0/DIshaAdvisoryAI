@@ -60,7 +60,9 @@ def test_ask_streams_progress_and_the_verdict(client, fakes):
         return {"message_id": str(seq) * 32, "seq": seq, "role": role, "content": "x",
                 "created_at": WHEN}
 
-    fakes.sessions_db.answers.extend([[], 1, message(1, "founder"), 1, message(2, "board")])
+    fakes.sessions_db.answers.extend(
+        [[], [], 1, message(1, "founder"), 1, message(2, "board")]  # messages, summaries, saves
+    )
     fakes.llm.answers.extend([
         json.dumps({"executives": [], "clarifying_question": None}),
         json.dumps({"verdict": "viable", "answer": "Yes, test it first.", "conditions": [],

@@ -29,6 +29,19 @@ as any security work (CLAUDE.md rules 21-33). File paths are relative to `backen
 | Dependency vulnerability scanning | Not yet (a new tool needs the user's OK). |
 | Infra hardening (CIS) | Not yet (no infra built). |
 
+## 2026-12-03: Memory (business facts, rolling window)
+
+No new packages.
+
+| Control | What it does | Files | Standards | Tests |
+|---|---|---|---|---|
+| The model can't invent facts | A spotted fact is kept only if its kind is on the fixed list and its number (or text) is in the founder's own question; otherwise it is dropped. | `features/memory/service.py` | Rule 19; LLM05, LLM09 | `test_made_up_or_unknown_facts_are_dropped`, `test_spotted_facts_are_sent_for_confirmation` |
+| Confirmed before use | Spotted facts are pending; only confirmed facts reach the board. | `features/memory/service.py`, `features/boardroom/service.py` | CLAUDE.md "What this is"; LLM06 | `test_only_confirmed_facts_reach_the_board` |
+| Strict values | Each kind has limits (money: at most 13 whole digits and 2 decimals; counts: whole numbers; text: 80 characters, no control characters). A bad value set by the founder is 422. | `features/memory/config.py`, `service.py`, `models.py` | ASVS V2; API6 | `test_clean`, `test_set_fact_with_a_bad_value_is_422` |
+| Ownership and no deletes | Every query is keyed by `business_id`, after checking the business is the founder's (404 otherwise); facts are never removed, only marked rejected or replaced. | `features/memory/repository.py`, `service.py`, migration `2026_12_03_cb106cffa186_create_business_facts.py` | API1; rule 9; Rule 0 | `test_someone_elses_business_is_404`, `test_confirm_replaces_the_older_value` |
+| Bounded growth | At most 30 pending facts per business and 10 spotted per verdict. | `features/memory/config.py`, `features/verdicts/models.py` | API4 | `test_pending_facts_are_capped` |
+| Summaries follow the number rule | The verdict summary is part of the number check. | `features/verdicts/service.py` | Rule 19 | `test_unverified_numbers_checks_every_part` |
+
 ## 2026-12-03: Boardroom and verdicts
 
 No new packages.

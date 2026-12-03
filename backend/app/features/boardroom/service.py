@@ -44,6 +44,7 @@ from app.features.boardroom.config import (
 )
 from app.features.boardroom.models import StrategistPlan
 from app.features.businesses import service as businesses
+from app.features.memory import service as memory
 from app.features.plans import service as plans
 from app.features.plans.service import AgentRole, Plan
 from app.features.quotas import service as quotas
@@ -112,8 +113,9 @@ def _profile(business: businesses.BusinessOut) -> str:
     return "\n".join(lines)
 
 
-def _history(messages: list[MessageOut]) -> str:
-    """The last questions and answers of this session, cut short."""
+def _history(messages: list[MessageOut], summaries: dict[str, str]) -> str:
+    """The last questions and answers of this session: each answer as its short verdict summary
+    when there is one (the rolling window, docs/BOARD.md), otherwise cut short."""
     if not messages:
         return ""
     lines = ["Earlier in this session:"]
@@ -121,7 +123,8 @@ def _history(messages: list[MessageOut]) -> str:
         if message.role is Role.FOUNDER:
             lines.append(f"Founder: {message.content[:HISTORY_QUESTION_CHARS]}")
         else:
-            lines.append(f"Board: {message.content[:HISTORY_ANSWER_CHARS]}")
+            answer = summaries.get(message.message_id) or message.content[:HISTORY_ANSWER_CHARS]
+            lines.append(f"Board: {answer}")
     return "\n".join(lines)
 
 
@@ -266,8 +269,13 @@ async def run(
     try:
         yield sse("status", {"step": "reading"})
         business = await businesses.get(board.databases, user, chat.business_id)
-        recent = await sessions.recent_messages(board.databases, chat, HISTORY_MESSAGES)
-        profile, history = _profile(business), _history(recent)
+        recent, summaries, facts = await asyncio.gather(
+            sessions.recent_messages(board.databases, chat, HISTORY_MESSAGES),
+            verdicts.recent_summaries(board.databases, chat, HISTORY_MESSAGES // 2),
+            memory.context_lines(board.databases, chat.business_id),
+        )
+        profile = "\n".join(part for part in (_profile(business), facts) if part)
+        history = _history(recent, summaries)
         context = await agents.prepare_context(board.redactor, question, profile, history)
         plan = plans.current_plan(user.user_id)
 
@@ -326,6 +334,12 @@ async def run(
                 ],
             },
         )
+        # Facts the Strategist spotted wait for the founder to confirm them (memory).
+        spotted = await memory.add_spotted(
+            board.databases, chat.business_id, chat.chat_id, verdict.new_facts, question
+        )
+        if spotted:
+            yield sse("facts", {"pending": [fact.model_dump(mode="json") for fact in spotted]})
         log.info(
             "board session done",
             extra={

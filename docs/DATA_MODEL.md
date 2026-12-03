@@ -18,7 +18,9 @@ businesses     (business_id PK, user_id FK, name, industry, business_size, team_
                 built; team_size includes founders; profile_json later
 chats          (chat_id PK, business_id FK, user_id FK, messages_db, title, created_at, last_active_at,
                 deleted_at)   built; messages_db is today always "sessions"
-pending_facts  (fact_id PK, business_id FK, field, value, source, confirmed)
+business_facts (fact_id PK, business_id FK, kind, value, status, source_chat_id, created_at,
+                decided_at)   built; status pending|confirmed|rejected|replaced (replaces the
+                planned pending_facts)
 decisions      (decision_id PK, business_id FK, chat_id, text, follow_up_on, outcome)
 ```
 
@@ -40,7 +42,8 @@ count, expiry, used, refunded), calls, and team seats. Daily fair-use counts liv
 messages        (message_id PK, chat_id, business_id, seq, role, content, created_at)   built;
                 role founder|board; unique (chat_id, seq)
 verdicts        (verdict_id PK, chat_id, business_id, message_id, verdict, body_json, created_at)
-                built; the answer text is the board message; summary_150t comes with memory
+                built; the answer text is the board message; summary (up to 600 characters,
+                the rolling window) added with memory
 agent_outputs   (output_id PK, verdict_id FK, business_id, agent, model, output_json,
                 input_tokens, output_tokens, created_at)   built
 chat_summaries  (chat_id PK, business_id, summary, embedding VECTOR, updated_at)

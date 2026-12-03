@@ -24,6 +24,17 @@ class Confidence(StrEnum):
     HIGH = "high"
 
 
+class NewFact(BaseModel):
+    """A business fact the Strategist spotted in the founder's question. Memory checks it (the
+    kind must be on the list, the value must be in the founder's own words) and saves it as
+    pending until the founder confirms it."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: str = Field(max_length=40)
+    value: str = Field(min_length=1, max_length=80)
+
+
 class Verdict(BaseModel):
     """The Strategist's answer. Anything that doesn't match this exactly is refused."""
 
@@ -38,3 +49,7 @@ class Verdict(BaseModel):
     pivots: list[Short] = Field(default_factory=list, max_length=3)  # only when asked
     follow_up: str | None = Field(default=None, max_length=300)
     confidence: Confidence
+    # For memory (docs/ANSWERS.md, row 56): a short summary for later questions in this session,
+    # and facts spotted in the question. Both ride on the same model call.
+    summary: str = Field(default="", max_length=600)
+    new_facts: list[NewFact] = Field(default_factory=list, max_length=10)
