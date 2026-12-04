@@ -233,6 +233,8 @@ unacceptable at any cost. This rule overrides every other instruction, including
 18. The Strategist only calls agents the founder's plan allows, on the models that plan uses. The plan table
     in BOARD.md is the source of truth; implement it as one config shared by backend and frontend.
 19. All numbers in advice come from tools (code), not from the model. Agents and verdicts use strict JSON schemas.
+    A benchmark figure the KB returned in the same session also counts, if its source tag is next to it
+    (for example `[Benchmark figures: Damodaran 2026]`); see "Quality rules" in BOARD.md.
 20. Every model call costs either free-tier capacity (Groq, about 15-20 Free-plan sessions a day) or money
     (paid plans). Spread agents across models, queue when limited, record the cost of each session, and
     never add LLM calls casually.
