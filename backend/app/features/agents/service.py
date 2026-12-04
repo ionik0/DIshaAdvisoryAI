@@ -1,0 +1,196 @@
+"""Agents: the only entry point other features may call.
+
+The boardroom (feature 10) prepares one BoardContext per session with prepare_context() (it
+removes personal details once, rule 11), then runs the agents its Strategist picked with
+run_agent(), several at the same time. Each agent answers in a strict JSON shape; the numbers it
+needs come from the calculators, never from the model (rule 19). Agents never answer the founder.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import math
+import re
+import time
+from functools import lru_cache
+
+from fastapi import Request
+from pydantic import ValidationError
+
+from app.core.ports import LLM, LLMBusyError, Redactor
+from app.features.agents.config import (
+    MAX_BACKGROUND_CHARS,
+    MAX_BUSINESS_CHARS,
+    MAX_INPUT_TOKENS,
+    MAX_OUTPUT_TOKENS,
+    PROMPT_FILES,
+    PROMPTS_DIR,
+    SPECIALIST_MODELS,
+)
+from app.features.agents.models import (
+    AgentFinding,
+    AgentResult,
+    BoardContext,
+    Calculation,
+    CalculationRequest,
+)
+from app.features.calculators import service as calculators
+from app.features.plans.service import AgentRole, Plan
+from app.features.sessions.service import MAX_QUESTION_CHARS
+
+__all__ = [
+    "AgentOutputError",
+    "AgentResult",
+    "BoardContext",
+    "board_message",
+    "estimate_tokens",
+    "get_llm",
+    "get_redactor",
+    "prepare_context",
+    "run_agent",
+    "with_background",
+]
+
+log = logging.getLogger(__name__)
+
+_HTML_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
+
+
+def get_llm(request: Request) -> LLM:
+    """FastAPI dependency: the model client opened at startup. 503 when none is set up (no
+    GROQ_API_KEY in development). Tests replace it with a FakeLLM."""
+    llm = request.app.state.llm
+    if llm is None:
+        raise LLMBusyError("no model API set up here")
+    return llm
+
+
+def get_redactor(request: Request) -> Redactor:
+    """FastAPI dependency: the personal-details redactor. Tests replace it with a fake."""
+    return request.app.state.redactor
+
+
+class AgentOutputError(Exception):
+    """The model's answer was not the required JSON. The text itself is never logged."""
+
+    def __init__(self, role: AgentRole) -> None:
+        super().__init__(f"{role.value} answered in the wrong format")
+        self.role = role
+
+
+def estimate_tokens(text: str) -> int:
+    """A safe overestimate: about 4 characters per token, rounded up."""
+    return math.ceil(len(text) / 4)
+
+
+@lru_cache
+def system_prompt(role: AgentRole) -> str:
+    """The shared rules plus the agent's own role, read once (rule 35)."""
+    if role not in PROMPT_FILES:
+        raise ValueError(f"{role.value} is not an executive agent.")
+
+    def read(name: str) -> str:
+        text = (PROMPTS_DIR / name).read_text(encoding="utf-8")
+        return _HTML_COMMENT.sub("", text).strip()  # drop the DRAFT note
+
+    common = read("common.md").replace("{calculators}", ", ".join(calculators.CALCULATOR_NAMES))
+    return f"{common}\n\n{read(PROMPT_FILES[role])}"
+
+
+async def prepare_context(
+    redactor: Redactor, question: str, business: str, background: str
+) -> BoardContext:
+    """Check the sizes and remove personal details from everything, once per session."""
+    if not question.strip() or len(question) > MAX_QUESTION_CHARS:
+        raise ValueError(f"The question must be 1 to {MAX_QUESTION_CHARS} characters.")
+    if len(business) > MAX_BUSINESS_CHARS:
+        raise ValueError(f"The business profile must be at most {MAX_BUSINESS_CHARS} characters.")
+    background = background[:MAX_BACKGROUND_CHARS]
+    question, business, background = await asyncio.gather(
+        redactor.redact(question), redactor.redact(business), redactor.redact(background)
+    )
+    return BoardContext(question=question, business=business, background=background)
+
+
+def with_background(context: BoardContext, extra: str) -> BoardContext:
+    """The same context with more background in front (for example other agents' findings).
+    The extra text comes from model answers built on already-redacted input."""
+    background = f"{extra}\n\n{context.background}".strip()
+    return BoardContext(question=context.question, business=context.business, background=background)
+
+
+def board_message(system: str, context: BoardContext) -> str:
+    """The question, the business and as much background as fits the input budget (rule 17)."""
+    head = (
+        f"Founder's question:\n{context.question}\n\n"
+        f"Business:\n{context.business or '(no details given)'}\n\n"
+        "Background notes:\n"
+    )
+    spare_tokens = MAX_INPUT_TOKENS - estimate_tokens(system) - estimate_tokens(head)
+    if spare_tokens < 0:
+        raise ValueError("The question and business profile don't fit the token budget.")
+    background = context.background[: spare_tokens * 4] or "(none)"
+    return head + background
+
+
+def _model_for(plan: Plan) -> str:
+    model = SPECIALIST_MODELS.get(plan.models)
+    if model is None:
+        raise RuntimeError(f"No approved model for the {plan.name} plan yet.")
+    return model
+
+
+async def run_agent(llm: LLM, role: AgentRole, plan: Plan, context: BoardContext) -> AgentResult:
+    """One executive's analysis. The boardroom has already checked the pick with
+    plans.check_board(); this checks again (defence in depth)."""
+    if role is AgentRole.STRATEGIST or role not in plan.agents:
+        raise ValueError(f"{role.value} is not an executive on the {plan.name} plan.")
+    model = _model_for(plan)
+    system = system_prompt(role)
+    user = board_message(system, context)
+
+    started = time.perf_counter()
+    reply = await llm.complete(model, system, user, MAX_OUTPUT_TOKENS, json_mode=True)
+    finding = _parse(role, reply.text)
+    calculations = [_calculate(request) for request in finding.calculations]
+    log.info(
+        "agent done",
+        extra={
+            "role": role.value,
+            "model": model,
+            "in": reply.input_tokens,
+            "out": reply.output_tokens,
+            "ms": round((time.perf_counter() - started) * 1000),
+        },
+    )
+    return AgentResult(
+        role=role,
+        model=model,
+        finding=finding,
+        calculations=calculations,
+        input_tokens=reply.input_tokens,
+        output_tokens=reply.output_tokens,
+    )
+
+
+def _parse(role: AgentRole, text: str) -> AgentFinding:
+    """The model's text must be exactly one AgentFinding JSON object (rule 30)."""
+    try:
+        return AgentFinding.model_validate(json.loads(text))
+    except (ValueError, ValidationError) as exc:
+        log.warning("agent answer refused", extra={"role": role.value})
+        raise AgentOutputError(role) from exc
+
+
+def _calculate(request: CalculationRequest) -> Calculation:
+    """Run one requested calculation; a bad request becomes an error note, not a crash."""
+    try:
+        result = calculators.run_by_name(request.calculator, request.inputs)
+    except calculators.UnknownCalculatorError:
+        return Calculation(request=request, result=None, error="unknown calculator")
+    except ValidationError:
+        # Never echo the inputs back: they came from the model.
+        return Calculation(request=request, result=None, error="inputs outside the limits")
+    return Calculation(request=request, result=result, error=None)

@@ -38,18 +38,9 @@ class Settings(BaseSettings):
     db_alpha_dsn: str = ""
     db_alpha_user: str = ""
     db_alpha_password: SecretStr = SecretStr("")
-    db_stage1_dsn: str = ""
-    db_stage1_user: str = ""
-    db_stage1_password: SecretStr = SecretStr("")
-    db_stage2_dsn: str = ""
-    db_stage2_user: str = ""
-    db_stage2_password: SecretStr = SecretStr("")
-    db_stage3_dsn: str = ""
-    db_stage3_user: str = ""
-    db_stage3_password: SecretStr = SecretStr("")
-    db_stage4_dsn: str = ""
-    db_stage4_user: str = ""
-    db_stage4_password: SecretStr = SecretStr("")
+    db_sessions_dsn: str = ""
+    db_sessions_user: str = ""
+    db_sessions_password: SecretStr = SecretStr("")
     db_maint_dsn: str = ""
     db_maint_user: str = ""
     db_maint_password: SecretStr = SecretStr("")
@@ -66,9 +57,29 @@ class Settings(BaseSettings):
     clerk_jwt_key: SecretStr = SecretStr("")
     clerk_issuer: str = ""
     clerk_authorized_parties: list[str] = []
+    # Local testing only: with APP_ENV=development, the bearer token "dev" signs in as a fixed
+    # test founder (user_dev), so Swagger works without Clerk. Production refuses to start with it.
+    dev_sign_in: bool = False
+
+    # Redis (Valkey) for short-lived counters such as fair-use limits, for example
+    # REDIS_URL=redis://localhost:6379/0. Required in production; in development an empty value
+    # keeps the counts in memory, in this process only.
+    redis_url: SecretStr = SecretStr("")
+    # Fair use per founder per day (pricing PDF v4, "Suggested"): stops scripts and resold accounts.
+    fair_use_sessions_per_day: int = Field(default=10, ge=1, le=1000)
+    fair_use_quick_tasks_per_day: int = Field(default=30, ge=1, le=10_000)
+
+    # Groq (free tier) for the Free plan's models. GROQ_API_KEY is required in production; in
+    # development without it, endpoints that need a model answer 503.
+    groq_api_key: SecretStr = SecretStr("")
+    groq_base_url: str = "https://api.groq.com/openai/v1"
+    groq_timeout_s: float = Field(default=60.0, gt=0, le=300)  # one model call
+    groq_max_retries: int = Field(default=2, ge=0, le=5)  # on 429 or 5xx
 
     # Most businesses one founder may have, so one account can't fill the Alpha DB (API4).
     max_businesses_per_user: int = Field(default=20, ge=1, le=1000)
+    # Most sessions one business may have, so empty sessions can't pile up without end (API4).
+    max_sessions_per_business: int = Field(default=1000, ge=1, le=100_000)
 
     @property
     def is_production(self) -> bool:
@@ -77,8 +88,13 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def _refuse_unsafe_production(self) -> Settings:
         """Stop the app at startup if production settings are unsafe (fail closed)."""
+        # Model calls go out over HTTPS only (rule 29), in every environment.
+        if not self.groq_base_url.startswith("https://"):
+            raise ValueError("GROQ_BASE_URL must start with https://.")
         if not self.is_production:
             return self
+        if self.dev_sign_in:
+            raise ValueError("DEV_SIGN_IN is for local development only; turn it off.")
         for origin in self.cors_origins:
             if not origin.startswith("https://"):
                 raise ValueError(
@@ -93,6 +109,11 @@ class Settings(BaseSettings):
         parties = self.clerk_authorized_parties
         if not parties or not all(party.startswith("https://") for party in parties):
             raise ValueError("CLERK_AUTHORIZED_PARTIES must list https:// frontend origins.")
+        # In-memory counts would reset on restart and differ per process: refuse.
+        if not self.redis_url.get_secret_value():
+            raise ValueError("REDIS_URL is required in production.")
+        if not self.groq_api_key.get_secret_value():
+            raise ValueError("GROQ_API_KEY is required in production.")
         return self
 
 

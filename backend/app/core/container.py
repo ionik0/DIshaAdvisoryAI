@@ -9,22 +9,78 @@ import asyncio
 import logging
 
 from app.adapters.clerk.verifier import ClerkTokenVerifier
+from app.adapters.fake.counters import FakeCounters
+from app.adapters.fake.token_verifier import FakeTokenVerifier
+from app.adapters.groq.llm import GroqLLM
 from app.adapters.oracle.database import OracleDatabase
+from app.adapters.presidio.redactor import PresidioRedactor
+from app.adapters.redis.counters import RedisCounters
 from app.core.config import Settings
 from app.core.db import DB_NAMES, Databases, DatabaseUnavailableError, DbName, configured_targets
-from app.core.ports import Database, TokenVerifier
+from app.core.ports import (
+    LLM,
+    Counters,
+    CountersUnavailableError,
+    Database,
+    Redactor,
+    TokenVerifier,
+)
 
 log = logging.getLogger(__name__)
+
+
+def build_llm(settings: Settings) -> LLM | None:
+    """The Groq client, or None without GROQ_API_KEY (development only: production refuses to
+    start without it). Called at startup; closed at shutdown."""
+    key = settings.groq_api_key.get_secret_value()
+    if not key:
+        log.warning("GROQ_API_KEY is empty: endpoints that need a model answer 503")
+        return None
+    return GroqLLM(key, settings.groq_base_url, settings.groq_timeout_s, settings.groq_max_retries)
+
+
+def build_redactor() -> Redactor:
+    """Presidio. Its language model (about 1 GB of RAM) loads on first use, not here."""
+    return PresidioRedactor()
+
+
+DEV_TOKEN = "dev"  # noqa: S105 (a fixed local-testing token, refused outside development)
+DEV_USER_ID = "user_dev"
 
 
 def build_token_verifier(settings: Settings) -> TokenVerifier | None:
     """The sign-in checker, or None when Clerk is not set up (allowed only in development,
     where every protected endpoint then answers 401). A bad key stops the app at startup."""
+    if settings.dev_sign_in and not settings.is_production:  # settings refuse it in production
+        log.warning(
+            "DEV SIGN-IN IS ON: the token 'dev' signs in as user_dev. Local testing only."
+        )
+        return FakeTokenVerifier({DEV_TOKEN: DEV_USER_ID})
     key = settings.clerk_jwt_key.get_secret_value()
     if not key:
         log.info("sign-in not set up here: protected endpoints answer 401")
         return None
     return ClerkTokenVerifier(key, settings.clerk_issuer, settings.clerk_authorized_parties)
+
+
+def build_counters(settings: Settings) -> Counters:
+    """Redis counters, or in-memory ones in development when REDIS_URL is empty (production
+    refuses to start without it). Nothing connects until the first use."""
+    url = settings.redis_url.get_secret_value()
+    if url:
+        return RedisCounters(url)
+    log.warning("REDIS_URL is empty: fair-use counts are kept in this process only")
+    return FakeCounters()
+
+
+async def check_counters(counters: Counters) -> None:
+    """Log whether Redis answers. The app starts either way; requests needing it get 503."""
+    try:
+        await counters.ping()
+    except CountersUnavailableError:
+        log.warning("redis not reachable")
+    else:
+        log.info("redis ready")
 
 
 async def open_databases(settings: Settings) -> Databases:

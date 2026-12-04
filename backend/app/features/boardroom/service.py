@@ -1,0 +1,364 @@
+"""The boardroom: one founder question in, one verdict out (docs/BOARD.md, "Request flow").
+
+run() is an async generator of server-sent events, so the founder sees progress:
+  status (reading) -> status (planning) -> agent_started / agent_done ... -> status (writing)
+  -> verdict, or clarify, or error.
+Steps:
+1. Business profile and this session's recent messages; personal details removed once (rule 11).
+2. The Strategist plans: it picks executives; code keeps only those on the founder's plan
+   (rules 18 and 30). It may ask one clarifying question instead.
+3. Round 1: the picked agents work at the same time (rule 37). Round 2 (they see each other's
+   findings) only on plans that have it (docs/ANSWERS.md, row 51).
+4. The Strategist writes the verdict. Code checks its shape and that every money amount,
+   percentage and large number came from the founder or a calculator, with one fix-up retry
+   (row 52).
+5. Question, answer, verdict and agent outputs are saved. If no answer is saved, the board
+   session goes back to the founder's quota.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import re
+import time
+from collections.abc import AsyncIterator
+from dataclasses import dataclass
+from functools import lru_cache
+
+from pydantic import ValidationError
+
+from app.core.db import Databases, DatabaseUnavailableError
+from app.core.ports import LLM, Counters, CountersUnavailableError, LLMBusyError, LLMError, Redactor
+from app.features.agents import service as agents
+from app.features.agents.service import AgentResult, BoardContext
+from app.features.boardroom.config import (
+    HISTORY_ANSWER_CHARS,
+    HISTORY_MESSAGES,
+    HISTORY_QUESTION_CHARS,
+    PLAN_MAX_TOKENS,
+    PROMPTS_DIR,
+    STRATEGIST_MODELS,
+    VERDICT_MAX_TOKENS,
+)
+from app.features.boardroom.models import StrategistPlan
+from app.features.businesses import service as businesses
+from app.features.memory import service as memory
+from app.features.plans import service as plans
+from app.features.plans.service import AgentRole, Plan
+from app.features.quotas import service as quotas
+from app.features.quotas.service import Reservation
+from app.features.sessions import service as sessions
+from app.features.sessions.service import ChatRef, MessageOut, Role
+from app.features.users.service import CurrentUser
+from app.features.verdicts import service as verdicts
+from app.features.verdicts.service import Verdict, VerdictOutputError
+
+__all__ = ["Board", "run", "sse"]
+
+log = logging.getLogger(__name__)
+
+_HTML_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
+
+
+class BoardFailedError(Exception):
+    """The board couldn't produce a usable answer (bad model output twice, no agent answered)."""
+
+
+@dataclass(frozen=True)
+class Board:
+    """Everything one session needs, gathered by the route."""
+
+    databases: Databases
+    counters: Counters
+    llm: LLM
+    redactor: Redactor
+
+
+def sse(event: str, data: dict[str, object]) -> str:
+    """One server-sent event."""
+    return f"event: {event}\ndata: {json.dumps(data, default=str)}\n\n"
+
+
+@lru_cache
+def _prompt(name: str) -> str:
+    text = (PROMPTS_DIR / name).read_text(encoding="utf-8")
+    return _HTML_COMMENT.sub("", text).strip()  # drop the DRAFT note
+
+
+def _strategist_model(plan: Plan) -> str:
+    model = STRATEGIST_MODELS.get(plan.models)
+    if model is None:
+        raise BoardFailedError(f"No approved Strategist model for the {plan.name} plan yet.")
+    return model
+
+
+# --- context ----------------------------------------------------------------------------------
+
+
+def _profile(business: businesses.BusinessOut) -> str:
+    """The business facts the board may use, one per line."""
+    lines = [
+        f"Name: {business.name}",
+        f"Industry: {business.industry.value}",
+        f"Size: {business.size.value}, team of {business.team_size} including founders",
+    ]
+    if business.capital_inr is not None:
+        lines.append(f"Capital: ₹{business.capital_inr}")
+    if business.users is not None:
+        lines.append(f"Users: {business.users}")
+    if business.paying_users is not None:
+        lines.append(f"Paying users: {business.paying_users}")
+    return "\n".join(lines)
+
+
+def _history(messages: list[MessageOut], summaries: dict[str, str]) -> str:
+    """The last questions and answers of this session: each answer as its short verdict summary
+    when there is one (the rolling window, docs/BOARD.md), otherwise cut short."""
+    if not messages:
+        return ""
+    lines = ["Earlier in this session:"]
+    for message in messages:
+        if message.role is Role.FOUNDER:
+            lines.append(f"Founder: {message.content[:HISTORY_QUESTION_CHARS]}")
+        else:
+            answer = summaries.get(message.message_id) or message.content[:HISTORY_ANSWER_CHARS]
+            lines.append(f"Board: {answer}")
+    return "\n".join(lines)
+
+
+def _findings(results: list[AgentResult]) -> str:
+    """The agents' findings and exact calculation results, for the Strategist."""
+    blocks = []
+    for result in results:
+        finding = result.finding
+        lines = [
+            f"{result.role.value.upper()} (confidence {finding.confidence.value}):",
+            finding.summary,
+        ]
+        lines += [f"- {point}" for point in finding.points]
+        lines += [f"Risk: {risk}" for risk in finding.risks]
+        lines += [f"Needs from founder: {item}" for item in finding.questions_for_founder]
+        for calc in result.calculations:
+            if calc.result is not None:
+                lines.append(f"Calculation {calc.result.name}: {calc.result.message}")
+            else:
+                lines.append(f"Calculation {calc.request.calculator}: not run ({calc.error})")
+        blocks.append("\n".join(lines))
+    if not blocks:
+        return "Executives' findings: none (answer from the question and business details)."
+    return "Executives' findings:\n\n" + "\n\n".join(blocks)
+
+
+def _number_sources(
+    question: str, profile: str, history: str, results: list[AgentResult]
+) -> list[str]:
+    """Where the verdict's numbers may come from: the founder and the calculators, never the
+    agents' own text (rule 19)."""
+    sources = [question, profile, history]
+    for result in results:
+        for calc in result.calculations:
+            if calc.result is not None:
+                inputs = " ".join(str(value) for value in calc.request.inputs.values())
+                sources.append(f"{calc.result.message} {calc.result.value} {inputs}")
+    return sources
+
+
+# --- the Strategist ---------------------------------------------------------------------------
+
+
+async def _plan(llm: LLM, plan: Plan, context: BoardContext) -> tuple[list[AgentRole], str | None]:
+    """Which executives to run, kept to the plan's allow-list, or a clarifying question."""
+    allowed = {role.value: role for role in plan.agents if role is not AgentRole.STRATEGIST}
+    system = _prompt("strategist_plan.md").replace("{agents}", ", ".join(allowed))
+    user = agents.board_message(system, context)
+    reply = await llm.complete(_strategist_model(plan), system, user, PLAN_MAX_TOKENS, True)
+    try:
+        answer = StrategistPlan.model_validate(json.loads(reply.text))
+    except (ValueError, ValidationError) as exc:
+        raise BoardFailedError("plan in the wrong format") from exc
+
+    # Keep only executives on the plan, each once; drop anything else the model wrote.
+    picked: list[AgentRole] = []
+    for name in answer.executives:
+        role = allowed.get(name)
+        if role is not None and role not in picked:
+            picked.append(role)
+    if len(picked) != len(answer.executives):
+        log.warning("strategist picks dropped", extra={"asked": len(answer.executives)})
+    plans.check_board(plan.id, picked)
+    return picked, answer.clarifying_question
+
+
+async def _verdict(
+    llm: LLM, plan: Plan, context: BoardContext, results: list[AgentResult], sources: list[str]
+) -> Verdict:
+    """The verdict, checked; one fix-up retry if its shape or its numbers are wrong."""
+    system = _prompt("strategist_verdict.md")
+    user = agents.board_message(system, agents.with_background(context, _findings(results)))
+    model = _strategist_model(plan)
+    note = ""
+    for attempt in range(2):
+        reply = await llm.complete(model, system, user + note, VERDICT_MAX_TOKENS, True)
+        try:
+            verdict = verdicts.parse(reply.text)
+        except VerdictOutputError:
+            note = "\n\nYour last reply was not the required JSON object. Reply with it only."
+            continue
+        bad_numbers = verdicts.unverified_numbers(verdict, sources)
+        if not bad_numbers:
+            return verdict
+        log.warning("verdict numbers not from tools", extra={"count": len(bad_numbers),
+                                                             "try": attempt})
+        note = (
+            "\n\nYour last reply used numbers that are not in the founder's message, the business "
+            f"details or the calculation results: {', '.join(bad_numbers[:10])}. Rewrite it "
+            "without them."
+        )
+    raise BoardFailedError("verdict failed the checks twice")
+
+
+# --- agents -----------------------------------------------------------------------------------
+
+
+async def _run_agents(
+    llm: LLM, plan: Plan, jobs: list[tuple[AgentRole, BoardContext]], results: list[AgentResult]
+) -> AsyncIterator[str]:
+    """Run the agents at the same time (rule 37). Each finished result is added to `results`
+    and reported as an event. An agent that answers in the wrong format is left out; a busy or
+    broken model API stops all of them."""
+    for role, _ in jobs:
+        yield sse("agent_started", {"agent": role.value})
+    tasks = {
+        asyncio.create_task(agents.run_agent(llm, role, plan, context)): role
+        for role, context in jobs
+    }
+    try:
+        pending = set(tasks)
+        while pending:
+            done, pending = await asyncio.wait(pending, return_when=asyncio.FIRST_COMPLETED)
+            for task in done:
+                try:
+                    result = task.result()
+                except agents.AgentOutputError:
+                    yield sse("agent_done", {"agent": tasks[task].value, "ok": False})
+                    continue
+                results.append(result)
+                yield sse("agent_done", {"agent": result.role.value, "ok": True})
+    finally:
+        for task in tasks:  # stops any still running, after an error or a lost connection
+            task.cancel()
+
+
+def _in_order(results: list[AgentResult], order: list[AgentRole]) -> list[AgentResult]:
+    by_role = {result.role: result for result in results}
+    return [by_role[role] for role in order if role in by_role]
+
+
+# --- the session ------------------------------------------------------------------------------
+
+
+async def run(
+    board: Board, user: CurrentUser, chat: ChatRef, question: str, reservation: Reservation
+) -> AsyncIterator[str]:
+    """One board session as server-sent events. The route reserved one board session from the
+    quota; it goes back unless a verdict is saved (a clarifying question doesn't use it up)."""
+    started = time.perf_counter()
+    keep_quota = False
+    try:
+        yield sse("status", {"step": "reading"})
+        business = await businesses.get(board.databases, user, chat.business_id)
+        recent, summaries, facts = await asyncio.gather(
+            sessions.recent_messages(board.databases, chat, HISTORY_MESSAGES),
+            verdicts.recent_summaries(board.databases, chat, HISTORY_MESSAGES // 2),
+            memory.context_lines(board.databases, chat.business_id),
+        )
+        profile = "\n".join(part for part in (_profile(business), facts) if part)
+        history = _history(recent, summaries)
+        context = await agents.prepare_context(board.redactor, question, profile, history)
+        plan = plans.current_plan(user.user_id)
+
+        yield sse("status", {"step": "planning"})
+        picked, clarify = await _plan(board.llm, plan, context)
+        if not picked and clarify:
+            await sessions.add_message(board.databases, chat, Role.FOUNDER, question)
+            message = await sessions.add_message(board.databases, chat, Role.BOARD, clarify)
+            yield sse("clarify", {"question": clarify, "message_id": message.message_id})
+            return  # no verdict: the board session goes back to the quota (finally)
+
+        results: list[AgentResult] = []
+        async for event in _run_agents(board.llm, plan, [(r, context) for r in picked], results):
+            yield event
+        if picked and not results:
+            raise BoardFailedError("no agent answered")
+        results = _in_order(results, picked)
+
+        if plan.discussion_round and len(results) > 1:
+            yield sse("status", {"step": "discussing"})
+            jobs = [
+                (r.role, agents.with_background(
+                    context, _findings([o for o in results if o.role is not r.role])))
+                for r in results
+            ]
+            second: list[AgentResult] = []
+            async for event in _run_agents(board.llm, plan, jobs, second):
+                yield event
+            latest = {result.role: result for result in results}
+            latest.update({result.role: result for result in second})
+            results = _in_order(list(latest.values()), picked)
+
+        yield sse("status", {"step": "writing"})
+        sources = _number_sources(question, profile, history, results)
+        verdict = await _verdict(board.llm, plan, context, results, sources)
+
+        await sessions.add_message(board.databases, chat, Role.FOUNDER, question)
+        message = await sessions.add_message(board.databases, chat, Role.BOARD, verdict.answer)
+        verdict_id = await verdicts.save(
+            board.databases, chat.messages_db, chat.chat_id, chat.business_id,
+            message.message_id, verdict, results,
+        )
+        keep_quota = True
+        yield sse(
+            "verdict",
+            {
+                "verdict": verdict.model_dump(mode="json"),
+                "message_id": message.message_id,
+                "verdict_id": verdict_id,
+                "agents": [result.role.value for result in results],
+                "calculations": [
+                    calc.result.model_dump(mode="json")
+                    for result in results
+                    for calc in result.calculations
+                    if calc.result is not None
+                ],
+            },
+        )
+        # Facts the Strategist spotted wait for the founder to confirm them (memory).
+        spotted = await memory.add_spotted(
+            board.databases, chat.business_id, chat.chat_id, verdict.new_facts, question
+        )
+        if spotted:
+            yield sse("facts", {"pending": [fact.model_dump(mode="json") for fact in spotted]})
+        log.info(
+            "board session done",
+            extra={
+                "plan": plan.id.value,
+                "agents": len(results),
+                "verdict": verdict.verdict.value,
+                "agent_tokens": sum(r.input_tokens + r.output_tokens for r in results),
+                "ms": round((time.perf_counter() - started) * 1000),
+            },
+        )
+    except LLMBusyError:
+        yield sse("error", {"code": "board_busy",
+                            "detail": "The board is busy. Please try again in a minute."})
+    except (BoardFailedError, LLMError, VerdictOutputError):
+        log.warning("board session failed")
+        yield sse("error", {"code": "board_failed",
+                            "detail": "The board could not finish this answer. Please try again."})
+    except (DatabaseUnavailableError, CountersUnavailableError):
+        yield sse("error", {"code": "unavailable", "detail": "Service temporarily unavailable."})
+    finally:
+        if not keep_quota:
+            await quotas.refund(board.databases, board.counters, reservation)

@@ -18,21 +18,21 @@ _COUNT: LiteralString = (
 
 _INSERT: LiteralString = (
     "INSERT INTO businesses (business_id, user_id, name, industry, business_size, team_size, "
-    "stage, stage_db, capital_inr, users_count, paying_users, created_at, updated_at) "
+    "capital_inr, users_count, paying_users, created_at, updated_at) "
     "VALUES (:business_id, :user_id, :name, :industry, :business_size, :team_size, "
-    ":stage, :stage_db, :capital_inr, :users_count, :paying_users, :created_at, :created_at)"
+    ":capital_inr, :users_count, :paying_users, :created_at, :created_at)"
 )
 
 _LIST: LiteralString = (
-    "SELECT business_id, name, industry, business_size, team_size, stage, capital_inr, "
-    "users_count, paying_users, created_at FROM businesses "
+    "SELECT business_id, name, industry, business_size, team_size, capital_inr, users_count, "
+    "paying_users, created_at FROM businesses "
     "WHERE user_id = :user_id AND deleted_at IS NULL "
     "ORDER BY created_at DESC FETCH FIRST :limit ROWS ONLY"
 )
 
 _GET: LiteralString = (
-    "SELECT business_id, name, industry, business_size, team_size, stage, capital_inr, "
-    "users_count, paying_users, created_at FROM businesses "
+    "SELECT business_id, name, industry, business_size, team_size, capital_inr, users_count, "
+    "paying_users, created_at FROM businesses "
     "WHERE business_id = :business_id AND user_id = :user_id AND deleted_at IS NULL"
 )
 
@@ -55,7 +55,7 @@ async def get_for_owner(alpha: Database, user_id: str, business_id: str) -> Row 
 
 
 def new_row(
-    business_id: str, user_id: str, stage_db: str, created_at: datetime, data: BusinessInput
+    business_id: str, user_id: str, created_at: datetime, data: BusinessInput
 ) -> dict[str, object]:
     """The values for one INSERT, with the API's field names mapped to column names."""
     return {
@@ -65,8 +65,6 @@ def new_row(
         "industry": data.industry.value,
         "business_size": data.size.value,
         "team_size": data.team_size,
-        "stage": int(data.stage),
-        "stage_db": stage_db,
         "capital_inr": data.capital_inr,
         "users_count": data.users,
         "paying_users": data.paying_users,

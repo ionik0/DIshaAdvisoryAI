@@ -37,7 +37,7 @@ async def test_opens_and_checks_each_configured_database(fakes, caplog):
     assert databases.get("alpha") is fakes["alpha"]
     assert fakes["alpha"].calls == [Call("fetch_one", "SELECT 1 AS ok FROM dual", {})]
     with pytest.raises(DatabaseUnavailableError):
-        databases.get("stage1")
+        databases.get("sessions")
     messages = [r.getMessage() for r in caplog.records]
     assert "database ready" in messages
     assert "databases not set up here" in messages
@@ -57,6 +57,25 @@ async def test_a_database_that_is_down_does_not_stop_startup(fakes, monkeypatch,
     assert databases.get("alpha") is not None
     [warning] = [r for r in caplog.records if r.getMessage() == "database not reachable"]
     assert warning.db == "alpha" and warning.reason == "DPY-6005"
+
+
+def test_counters_use_redis_when_a_url_is_set():
+    counters = container.build_counters(Settings(_env_file=None, redis_url="redis://localhost:1/0"))
+    assert isinstance(counters, container.RedisCounters)
+
+
+def test_counters_in_memory_without_a_url_in_development():
+    settings = Settings(_env_file=None, app_env="development", redis_url="")
+    assert isinstance(container.build_counters(settings), container.FakeCounters)
+
+
+@pytest.mark.anyio
+async def test_check_counters_logs_ready_or_not(caplog):
+    caplog.set_level(logging.INFO, logger="app.core.container")
+    await container.check_counters(container.FakeCounters())
+    await container.check_counters(container.FakeCounters(available=False))
+    messages = [r.getMessage() for r in caplog.records]
+    assert "redis ready" in messages and "redis not reachable" in messages
 
 
 @pytest.mark.anyio

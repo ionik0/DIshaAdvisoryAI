@@ -20,7 +20,7 @@ Params = Mapping[str, Any]
 
 
 class Database(ABC):
-    """One logical database (alpha, stage1-stage4 or maint).
+    """One logical database (alpha, sessions or maint).
 
     Works like JDBC's PreparedStatement: the SQL uses :name placeholders and the values travel
     separately, so input can never change the SQL (CLAUDE.md rule 21). The SQL must be a fixed
@@ -53,6 +53,88 @@ class Database(ABC):
     @abstractmethod
     async def close(self) -> None:
         """Close every connection. Called once, at shutdown."""
+
+
+# --- counters (Redis) -----------------------------------------------------------------------
+
+
+class CountersUnavailableError(Exception):
+    """The counter store can't be reached. The API answers 503."""
+
+
+class Counters(ABC):
+    """Short-lived whole-number counters with an expiry, such as "sessions today" (fair use).
+
+    Keys are built in code from fixed parts and IDs, never from free text a user typed.
+    """
+
+    @abstractmethod
+    async def add_one(self, key: str, expire_after_s: int) -> int:
+        """Add 1 and return the new value. The key expires `expire_after_s` after first use."""
+
+    @abstractmethod
+    async def take_one_back(self, key: str) -> None:
+        """Undo one add_one (for a refund). Never goes below 0."""
+
+    @abstractmethod
+    async def get(self, key: str) -> int:
+        """The current value; 0 if the key doesn't exist."""
+
+    @abstractmethod
+    async def ping(self) -> None:
+        """Raise CountersUnavailableError if the store doesn't answer."""
+
+    @abstractmethod
+    async def close(self) -> None:
+        """Close the connection. Called once, at shutdown."""
+
+
+# --- language models ------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class LLMReply:
+    """A model's answer. The text is untrusted input (CLAUDE.md rule 30): check it before use."""
+
+    text: str
+    model: str
+    input_tokens: int
+    output_tokens: int
+
+
+class LLMBusyError(Exception):
+    """The model provider kept refusing (rate limit or outage) after the allowed retries.
+    The API answers 503; the boardroom can queue the session instead."""
+
+
+class LLMError(Exception):
+    """The provider answered with an error or a reply we can't read."""
+
+
+class LLM(ABC):
+    """A chat model API (Groq today; paid providers later, chosen per plan)."""
+
+    @abstractmethod
+    async def complete(
+        self, model: str, system: str, user: str, max_tokens: int, json_mode: bool
+    ) -> LLMReply:
+        """One model call: system instructions, one user message, at most `max_tokens` out.
+        With json_mode the model is asked for a single JSON object."""
+
+    @abstractmethod
+    async def close(self) -> None:
+        """Close the HTTP client. Called once, at shutdown."""
+
+
+# --- personal details -----------------------------------------------------------------------
+
+
+class Redactor(ABC):
+    """Removes personal details from text before it goes to a model or to tracing (rule 11)."""
+
+    @abstractmethod
+    async def redact(self, text: str) -> str:
+        """The text with names, contact details and ID numbers replaced by tags like <PERSON>."""
 
 
 # --- sign-in --------------------------------------------------------------------------------

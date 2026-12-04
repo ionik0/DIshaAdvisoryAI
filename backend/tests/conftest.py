@@ -14,9 +14,16 @@ import pytest
 
 from tests import clerk_test_keys
 
-for _db in ("ALPHA", "STAGE1", "STAGE2", "STAGE3", "STAGE4", "MAINT"):
+for _db in ("ALPHA", "SESSIONS", "MAINT"):
     for _part in ("DSN", "USER", "PASSWORD"):
         os.environ[f"DB_{_db}_{_part}"] = ""
+
+# Redis: a closed local port, so no test can reach a real Redis. Tests that need counters use
+# FakeCounters through app.dependency_overrides.
+os.environ["REDIS_URL"] = "redis://127.0.0.1:1/0"
+
+# Models: a made-up key, so no test can call Groq. Tests use FakeLLM through dependency overrides.
+os.environ["GROQ_API_KEY"] = "gsk_test_not_a_real_key"
 
 # Sign-in uses the made-up test Clerk instance, never real keys from the shell or .env.
 os.environ["CLERK_JWT_KEY"] = clerk_test_keys.PUBLIC_PEM

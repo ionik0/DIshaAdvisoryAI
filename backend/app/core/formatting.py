@@ -1,6 +1,6 @@
 """Number formatting shared by features: Indian digit grouping and rupee amounts.
 
-Used by stages (fit warnings) and calculators (result messages). Example: 2500000 -> ₹25,00,000.
+Used by calculators (result messages). Example: 2500000 -> ₹25,00,000.
 """
 
 from __future__ import annotations

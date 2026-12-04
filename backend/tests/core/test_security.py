@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from app import main
+from app.adapters.fake.counters import FakeCounters
 from app.adapters.fake.database import FakeDatabase
 from app.core.config import Settings
 from app.core.db import Databases, get_databases
@@ -32,7 +33,7 @@ def prod() -> TestClient:
 
 
 def test_security_headers_on_every_response(prod):
-    responses = (prod.get("/api/health"), prod.get("/api/no-such-page"), prod.get("/api/stages"))
+    responses = (prod.get("/api/health"), prod.get("/api/no-such-page"), prod.get("/api/plans"))
     for response in responses:  # 200, 404 and 401
         headers = response.headers
         assert headers["x-content-type-options"] == "nosniff"
@@ -60,7 +61,7 @@ def test_each_request_gets_its_own_id(prod):
 def test_body_too_large_is_413():
     client = _client(app_env="production", max_body_bytes=100)
     response = client.post(
-        "/api/stages/1/fit-check", content=b"x" * 200, headers={"content-type": "application/json"}
+        "/api/calculators/cac", content=b"x" * 200, headers={"content-type": "application/json"}
     )
     assert response.status_code == 413
     assert response.json()["detail"] == "Request body is too large."
@@ -83,7 +84,7 @@ def test_startup_and_shutdown_pass_through():
 def test_body_without_length_is_411(prod):
     # A streamed body is sent without Content-Length, so its size can't be checked up front.
     json_type = {"content-type": "application/json"}
-    response = prod.post("/api/stages/1/fit-check", content=iter([b"{}"]), headers=json_type)
+    response = prod.post("/api/calculators/cac", content=iter([b"{}"]), headers=json_type)
     assert response.status_code == 411
 
 
@@ -213,6 +214,37 @@ def test_production_refuses_to_start_without_sign_in(bad):
         Settings(_env_file=None, app_env="production", **bad)
 
 
+def test_production_refuses_to_start_without_redis():
+    with pytest.raises(ValidationError, match="REDIS_URL"):
+        Settings(_env_file=None, app_env="production", redis_url="")
+
+
+def test_shutdown_closes_redis():
+    app = create_app(Settings(_env_file=None, app_env="production"))
+    counters = FakeCounters()
+    app.state.counters = counters
+    with TestClient(app):
+        pass
+    assert counters.closed
+
+
+def test_dev_sign_in_is_refused_in_production():
+    with pytest.raises(ValidationError, match="DEV_SIGN_IN"):
+        Settings(_env_file=None, app_env="production", dev_sign_in=True)
+
+
+def test_dev_sign_in_is_off_by_default():
+    assert Settings(_env_file=None, app_env="development").dev_sign_in is False
+
+
+def test_dev_sign_in_works_only_with_the_dev_token():
+    app = create_app(Settings(_env_file=None, app_env="development", dev_sign_in=True))
+    client = TestClient(app)
+    assert client.get("/api/plans", headers={"Authorization": "Bearer dev"}).status_code == 200
+    assert client.get("/api/plans", headers={"Authorization": "Bearer other"}).status_code == 401
+    assert client.get("/api/plans").status_code == 401
+
+
 def test_development_may_run_without_sign_in():
     settings = Settings(_env_file=None, app_env="development", clerk_jwt_key="")
     assert not settings.is_production
@@ -241,10 +273,10 @@ def test_cors_allows_only_listed_origins():
     good = {"origin": "https://app.example.com", "access-control-request-method": "GET"}
     bad = {"origin": "https://evil.example", "access-control-request-method": "GET"}
 
-    allowed = client.options("/api/stages", headers=good)
+    allowed = client.options("/api/plans", headers=good)
     assert allowed.headers["access-control-allow-origin"] == "https://app.example.com"
 
-    blocked = client.options("/api/stages", headers=bad)
+    blocked = client.options("/api/plans", headers=bad)
     assert "access-control-allow-origin" not in blocked.headers
 
 

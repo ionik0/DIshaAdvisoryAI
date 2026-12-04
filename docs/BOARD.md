@@ -1,25 +1,47 @@
 # The boardroom: agents, context and request flow
 
-## Stages and agents
+## Plans and agents
 
-The business's stage (chosen per business at creation) decides which agents the Strategist may call.
+Stages were removed on 2026-12-03 (docs/ANSWERS.md, row 40). The founder's **plan** decides which agents
+the Strategist may call, which models they run on, and what the founder gets. Source: `Disha_AI_Pricing_Draft_v4.pdf`.
 This table is the source of truth; implement it as **one config** that the orchestrator and the frontend
-(stage cards, boardroom view) both read. It lives in `backend/app/features/stages/config.py` and is
-served at `GET /api/stages`; change the code and this table together.
+(plan cards, boardroom view) both read, in the backend `plans` feature, served by API. Change the code and
+this table together. Items marked (S) are "Suggested" in the PDF and can still change.
 
-| Stage | Capital | Team | Users / paying | Agents available | Max agents per query | Debate |
-|---|---|---|---|---|---|---|
-| 1. Ideation | ₹0–10L | 1–5 | 0–100 users | Strategist, CMO (market research mode), Funding Finder | 3 | None; Strategist reviews |
-| 2. MVP / Validation | ₹0–25L | 2–10 | 100–5,000 users | Strategist, CMO, CFO, Funding Finder | 4 | None; Strategist reviews |
-| 3. Early Traction | > 0 | 10–50 | 5,000–1L paying | Strategist, CEO, CFO, COO, CMO, CCO | 6 | One cross-check round |
-| 4. Scaling | > 0 | 50–500+ | 1L–10M+ paying | Same 6; **Deep** mode pairs each executive with an Arguer | 6 normal, 11 Deep | Normal: cross-check; Deep: Arguer pairs + rebuttal |
+| Plan | Price | Agents | Models | Board sessions | Deep research | Quick tasks | Calls | Seats | Billing |
+|---|---|---|---|---|---|---|---|---|---|
+| Free | ₹0 | Strategist, CMO, Funding Finder | Free AI (Groq) | 3 a week | none | none | first call ₹9 with promo (₹99 without) | 1 | none |
+| Starter | ₹299 once | + CCO | Better models (GPT-6 Sol for the Strategist, Sonnet 5.5 for CMO and FF, GPT-6.1 Terra for the CCO) | 7 (S) | 1 (S) | 5 (S) | 1 | 1 | one-time only |
+| Pro pack | ₹999 once (S) | All 7 | Premium | 12 premium (S) | 3 (S) | 15 (S) | 2 (S) | 3 (S) | one-time |
+| Pro monthly | ₹2,999 a month (S) | All 7 | Premium, then unlimited standard | 50 premium a month (S) | 10 a month (S) | unlimited, fair use (S) | 2 a month (S) | 3 (S) | autopay |
+| Pro yearly | ₹29,999 a year (S) | All 7 | Premium, then unlimited standard | 50 premium a month (S) | 12 a month (S) | unlimited, fair use (S) | 2 a month + quarterly 60-min review (S) | 5 (S) | autopay |
 
-The stage is selected by the founder when creating the business. If the numbers entered don't fit the stage,
-the app shows a soft warning and lets them continue.
+"All 7" = Strategist, CMO, CFO, Funding Finder, CEO, COO, CCO.
 
-Flow per query: **Strategist plan (picks only the executives this question needs, from the stage's set) →
-those agents in parallel → [cross-check / Arguer rebuttal] → Strategist verdict** → the founder gets one
-consolidated answer. Specialists never answer the founder directly.
+- **One-time packs** give everything at once and never refill. Unused premium sessions expire after
+  6 months (S). Monthly and yearly refill on the billing date; up to 10 (monthly) or 15 (yearly) unused
+  premium sessions carry over (S).
+- **Tokens:** 1 token = 1 board session of its type, bought once, no autopay ever. ₹19 = the Free 3-agent
+  board; ₹49 = the Starter board (S); ₹79 = one premium Pro session (S). Plan sessions are used first, then
+  a matching token, always after asking. A higher token can run a lower session, never the reverse.
+  A failed session gives its token back. Valid 6 months (S).
+- **Fair use** (S): at most 10 sessions and 30 quick tasks per seat per day.
+- **Extra call** ₹99 (₹9 with a promo code). Consulting (₹10k to ₹1L) is invoiced directly, outside the app.
+
+**One session = one question answered by the board** (S): the founder asks one main question (up to
+2,000 characters, text or voice, documents if the plan allows) → the Strategist plans and picks only the
+agents needed, from the plan's set → **round 1:** those agents analyse in parallel → **round 2:** they
+discuss (paid plans only; on Free the Strategist settles disagreements in its verdict call,
+docs/ANSWERS.md row 51) → the Strategist gives one answer with a verdict, plus one short follow-up.
+Specialists never answer the founder directly. Built in `backend/app/features/boardroom/`.
+
+Groq free tier (official limits): 30 requests a minute, 1,000 a day, **8,000 tokens a minute and
+200,000 tokens a day per model**, shared by all founders. A Free session uses about 4 calls (plan,
+1-2 agents, verdict), so Free capacity is roughly 12-20 sessions a day in total. A 429 fails fast
+with "the board is busy" and the quota is given back (row 54).
+
+Not in the plan model (from the old stage design, now open): Arguers and Deep mode, the "market research
+mode" of the CMO for early businesses, and stage-fit warnings.
 
 ## Verdicts
 
@@ -29,37 +51,42 @@ consolidated answer. Specialists never answer the founder directly.
 
 ## Agent roles
 
-- **Strategist**: always the same central coordinator (only its mascot changes per stage). Plans, picks
-  executives, reviews findings, writes the verdict.
-- **CMO**: customers, pricing, marketing and market research. The Stage 1 "market researcher" is the same agent
-  with a market-research prompt.
-- **CFO**: margins, runway, break-even, unit economics, using calculation tools. In stages 3–4 can query the
-  scheme database too.
+- **Strategist**: always the same central coordinator. Plans, picks executives, runs the discussion round,
+  writes the verdict.
+- **CMO**: customers, pricing, marketing and market research.
+- **CFO**: margins, runway, break-even, unit economics, using calculation tools; can query the scheme
+  database.
 - **Funding Finder**: funding, eligibility, government schemes, investors, hackathons.
-- **CEO, COO, CCO** (stages 3–4): strategy; operations and hiring; sales and partnerships.
-- **Arguer** (Stage 4 Deep only): challenges one executive's findings, then a rebuttal round.
+- **CCO**: sales and partnerships (Starter and Pro).
+- **CEO, COO** (Pro): strategy; operations and hiring.
 
-## Execution modes
+## Session types
 
-- **Non-Premium**: one model call per executive does research and then validation in sequence.
-- **Premium**: two calls per executive, one researches and one independently validates. More accurate, slower,
-  more tokens, charged separately.
+- **Board session**: one question answered by the board (above). Premium or standard depends on the plan
+  and on how many premium sessions are left.
+- **Deep research** and **quick tasks**: separate allowances per plan (table above). What each does is
+  still to be designed.
 
-Pricing model: stage-based tiers plus Deep credits. Any pricing numbers in the app are demo data until Disha
-confirms real ones.
+Any prices in the app come from the `plans` config, which follows the PDF. Items marked (S) stay
+changeable until Disha confirms them.
 
 ## Models
 
-Every box above is one model call made by the orchestrator on VM-A. Groq free tier (about 30 requests/min,
-1,000 requests/day and 200K tokens/day per model):
+Every box above is one model call made by the orchestrator on VM-A. Models come from the plan config,
+never hardcoded. Founders on Pro may swap the model per agent between options of similar price
+(docs/ANSWERS.md, row 35).
 
-- Strategist: `openai/gpt-oss-120b`
-- Specialists and guardrails: `openai/gpt-oss-20b`
-- Both accept `reasoning_effort` (low / medium / high).
+- **Free plan** (Groq free tier, about 30 requests/min, 1,000 requests/day and 200K tokens/day per model):
+  Strategist `openai/gpt-oss-120b`; specialists and guardrails `openai/gpt-oss-20b`. Both accept
+  `reasoning_effort` (low / medium / high).
+- **Premium** (S): GPT-6 Sol, Claude Sonnet 5.5, Gemini 4 Hydrogen.
+- **Standard** (S): GPT-6.1 Terra, DeepSeek V4-Pro on a non-China host, Nemotron 3 Ultra, or Groq free when
+  it has spare capacity.
+- Paid model APIs cost money: each needs the user's explicit yes before it is added (CLAUDE.md rule 3).
 - `llama-3.3-70b-versatile` and `llama-3.1-8b-instant` were shut down on 16 Aug 2026. Never use them.
 
 Model names come from config, never hardcoded. Spread agents across models so each stays inside its per-model
-limits. Every agent's working state is written to the business's stage DB.
+limits. Every agent's working state is written to the sessions DB.
 
 > To verify before building the orchestrator: Groq's current per-model **tokens-per-minute** limits. One
 > session makes 4–7+ calls of up to 8K tokens each, so a session only fits if calls are spread across models
@@ -93,10 +120,10 @@ Redis implementation (constant time):
 key = f"chat:{chat_id}:window"
 r.lpush(key, json.dumps({"seq": seq, "q": question, "summary": summary_150t}))
 r.ltrim(key, 0, 3)      # keep only the latest 4
-r.expire(key, 86400)    # if Redis loses it, rebuild from the stage DB
+r.expire(key, 86400)    # if Redis loses it, rebuild from the sessions DB
 ```
 
-The newest full response comes from the stage DB (`ORDER BY seq DESC FETCH FIRST 1 ROW ONLY`). If Redis is
+The newest full response comes from the sessions DB (`ORDER BY seq DESC FETCH FIRST 1 ROW ONLY`). If Redis is
 empty, rebuild the window from the last four `verdicts` rows.
 
 ## Request flow
@@ -108,19 +135,19 @@ empty, rebuild the window from the last four `verdicts` rows.
 4. **Auth and quota.** FastAPI verifies the Clerk session token, then daily/monthly quota in Alpha.
 5. **Voice.** Audio goes to Groq Whisper; the transcript returns to the client for confirmation.
 6. **Guardrails.** Presidio redacts IDs; a small Groq model classifies the request.
-7. **Context.** Resolve the chat's stage DB via Alpha; load business profile (Alpha), rolling window and chat
-   summaries (stage DB), and vector-search knowledge and document chunks (KB).
+7. **Context.** Resolve the chat's sessions DB via Alpha; load business profile (Alpha), rolling window and chat
+   summaries (sessions DB), and vector-search knowledge and document chunks (KB).
 8. **Board.** Strategist plans; allowed executives run (spread across models); tools compute all numbers;
    Tavily supplies sources.
 9. **Verdict and check.** Strategist returns the verdict; code checks and a judge model verify it.
 10. **Stream.** Progress and answer stream to the browser over SSE; the browser speaks the summary with the
     Web Speech API.
-11. **After.** A Celery job (Redis on A, worker on B) saves the chat to its stage DB, summarises it, extracts
+11. **After.** A Celery job (Redis on A, worker on B) saves the chat to its sessions DB, summarises it, extracts
     facts, embeds the summary, and logs usage to Maintenance.
 
 ## Memory
 
-1. **Business profile**: structured facts (industry, stage, revenue, team size, target market, pricing, goals).
+1. **Business profile**: structured facts (industry, revenue, team size, target market, pricing, goals).
    Built at onboarding, updated by a cheap extraction step after each chat, editable by the founder.
    New facts stay in `pending_facts` until the founder confirms them.
 2. **Session memory**: a summary of each past session, embedded so past discussions can be retrieved.
@@ -132,5 +159,16 @@ empty, rebuild the window from the last four `verdicts` rows.
   confidence, data needed); reject and retry on schema failure.
 - Ask clarifying questions when the input is too vague to judge.
 - All numbers come from tools, never from model text.
-- Every verdict passes code checks and a judge model before it is shown.
+- Every verdict passes code checks before it is shown: its exact shape, and every money amount,
+  percentage and large number traced to the founder or a calculator (one fix-up retry). The judge
+  model is added with paid plans (docs/ANSWERS.md, row 52).
+- KB benchmark figures: a number that matches a `benchmarks[].value` returned by the KB's
+  `/retrieve` call **in the same session** also passes the number check. Rules:
+  - the source tag the KB gave it must be next to it in the verdict, in the form
+    `[<Type>: <Source name>]`, for example "about 38.5% gross margin [Benchmark figures: Damodaran 2026]";
+  - a figure marked `indicative: true` is written as "about" or "indicative";
+  - a number from an earlier session, or one with no matching KB figure, still fails as before.
+- Source tags: every passage or figure the board uses from the KB keeps the tag the KB returned,
+  such as `[Case Studies: Genexis Biotech]` or `[Disha Method: The Disha Path]`, so the founder can
+  see where it came from.
 - UI footer on every session: "Decision support, not professional advice. Check important decisions with an expert."

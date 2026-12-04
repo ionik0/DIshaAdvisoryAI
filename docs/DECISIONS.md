@@ -15,11 +15,93 @@ Ask the user before acting on any of these.
 6. **Maintenance DB** structure is not decided.
 7. **Pay As You Go:** the system design suggests it later; the RAG repo rule says never. Current rule: not
    until Disha approves a paid step.
-8. **Groq tokens-per-minute** per model vs 4–7+ calls of up to 8K tokens per session. Verify before building
-   the orchestrator.
+8. ~~Groq tokens-per-minute~~ Answered 2026-12-03: 8,000 tokens a minute and 200,000 a day per model
+   on the free tier (see "Boardroom" below).
 9. **Model memory on VM-B:** the KB service loads bge-m3 and bge-reranker-v2-m3 next to Oracle DB Free (4 PDBs)
    and Celery workers on a 2 OCPU / 12 GB ARM VM. Measure latency and RAM before committing.
 10. Who writes the real KB content, and in which languages.
+11. **Plan details still "Suggested" in the pricing PDF v4:** Pro prices, session counts, deep research and
+    quick-task counts, seats, carry-over, expiry of packs and tokens, ₹49 / ₹79 tokens, bundles, fair-use
+    limits, the session definition, GST in or out of the price.
+12. **Payments:** how a Topmate purchase reaches the backend (webhook, manual entry, export), and which
+    provider handles monthly and yearly autopay if Topmate can't.
+13. **Paid models:** which paid model APIs (premium, standard) are approved, and from when. Each needs the
+    user's yes (CLAUDE.md rule 3).
+14. **Team seats:** how 3 or 5 people share one Pro account and its businesses (today one owner per business).
+15. **Deep research and quick tasks:** what each one does.
+16. **Arguers and Deep mode** from the old stage design: keep in some form, or drop?
+
+## 2026-12-03: Memory: facts spotted in the verdict call, confirmed by the founder
+- **Decision:** The Strategist's verdict call also returns a short summary and the facts it saw
+  in the question (no extra model call). Facts come from a fixed list; code keeps one only if its
+  value is in the founder's own words, and saves it as pending. Only confirmed facts reach the
+  board. One `business_facts` table with a status (pending, confirmed, rejected, replaced)
+  replaces the planned `pending_facts`. Search across past sessions waits for the KB service's
+  embeddings; the KB itself is built by a teammate (`kb/`), and the backend only gets a client.
+- **Why:** The user's answers (docs/ANSWERS.md, rows 55-58); rule 20 (no casual model calls) and
+  "new facts are used only after the founder confirms them".
+- **Consequence:** The rolling window is the last 4 verdict summaries. Decision tracking is not
+  built yet.
+
+## 2026-12-03: Boardroom: streamed sessions, code-checked verdicts, fail fast on limits
+- **Decision:** `POST /api/sessions/{chat_id}/ask` streams server-sent events. The Strategist
+  (`openai/gpt-oss-120b`) plans and writes the verdict; agents run at the same time; round 2
+  only on paid plans; verdicts pass code checks (shape and traced numbers, one fix-up retry);
+  the judge model waits for paid plans; a Groq 429 fails fast and the quota is given back.
+  A clarifying question doesn't use up a board session.
+- **Why:** The user's answers (docs/ANSWERS.md, rows 51-54), and Groq's free-tier limits
+  (8,000 tokens a minute, 200,000 a day per model; open question 8, now answered).
+- **Consequence:** Free capacity is about 12-20 sessions a day in total. Memory and the KB are
+  not in the context yet (features 11 and later).
+
+## 2026-12-03: Agents: httpx for model APIs, Presidio now, strict JSON findings
+- **Decision:** Model APIs are called with httpx through our own small adapter (Groq first; most
+  paid providers use the same OpenAI-style API). Personal details are removed with Presidio and
+  spaCy `en_core_web_lg` before any model call, once per session. Each executive answers in a
+  strict JSON shape; numbers come only from the calculators, which agents request by name.
+  Prompts are drafts for Disha to review. Only the Free tier's model (`openai/gpt-oss-20b`) is
+  approved; paid models wait for the user's yes.
+- **Why:** The user's answers (docs/ANSWERS.md, rows 49-50). Rules 11, 17, 19 and 30.
+- **Consequence:** About 1 GB more RAM on the VM for the spaCy model (loaded on first use). A
+  smaller model (`en_core_web_md`, 32 MB) can replace it if memory is tight, at some cost in
+  finding names.
+
+## 2026-12-03: Quotas: plan allowances in Alpha, fair use in Redis, tokens with billing
+- **Decision:** Plan allowances (what the founder paid for) are counted in Alpha, durable and
+  checked in one MERGE. Free weeks run Monday to Sunday, India time. Fair use (10 sessions and
+  30 quick tasks a day, Suggested) is counted in Redis (Valkey locally), short-lived. Tokens are
+  built with billing. Production refuses to start without `REDIS_URL`; development without it
+  counts in memory. A request that fails on our side gives its units back.
+- **Why:** The user's answers (docs/ANSWERS.md, rows 46-48). Money-related counts must survive a
+  Redis restart; daily fair-use counts don't need to.
+- **Consequence:** `reserve()` and `refund()` are what the boardroom calls. Paid plans' periods
+  need billing data (purchase date, billing date).
+
+## 2026-12-03: Plans replace stages; one sessions DB
+- **Decision:** The startup stage is removed. The founder's plan (Free, Starter, Pro pack, Pro monthly,
+  Pro yearly, from `Disha_AI_Pricing_Draft_v4.pdf`) decides the agents, models and allowances; tokens buy
+  extra sessions. A `plans` feature replaces `stages` (and the on-hold `pricing`). Session messages go to
+  one `sessions` DB instead of `stage1`-`stage4`; more sessions DBs can be added later, spread by
+  business. The `businesses` and `chats` migrations are rewritten without stage columns, because no
+  database has run them. Values the PDF marks "Suggested" go into the plans config as editable defaults.
+- **Why:** The user's decision (docs/ANSWERS.md, rows 40-43). The Free plan keeps the zero-budget rule;
+  paid plans pay for paid models.
+- **Consequence:** CLAUDE.md, BOARD.md, DATA_MODEL.md, ARCHITECTURE.md and SCREENS.md now describe plans.
+  The `plans` feature replaced `stages` in the code the same day (stage-fit warnings, Deep mode
+  and Arguers were removed with it; see open question 16). These earlier
+  entries are replaced: "Stage is chosen per business", "Per-stage data lives in the feature that uses it",
+  "Pricing on hold", and the stage parts of "Businesses" and "Sessions" below.
+
+## 2026-12-01: Sessions: no Redis yet, 2,000-character questions
+- **Decision:** Sessions find a chat's stage DB with one indexed Alpha query; Redis (and the
+  1-hour cache in DATA_MODEL.md) comes with `quotas`. Founder questions are at most 2,000
+  characters; stored board answers at most 6,000 (the 6 KB verdict). A business may have up
+  to 1,000 sessions (`MAX_SESSIONS_PER_BUSINESS`, Claude's default; change if needed).
+  Messages are numbered inside the INSERT, with a unique `(chat_id, seq)` constraint. There
+  is no public "post a message" endpoint: the boardroom (feature 9) writes messages.
+- **Why:** The user chose both (docs/ANSWERS.md, 15 and 16). Rule 39: measure before
+  adding a cache. 2,000 characters is about 500 tokens of the 8,000-token budget.
+- **Consequence:** Stage-DB migrations run once per stage DB with `-x db=stageN`.
 
 ## 2026-12-01: Businesses: fixed industry list, 20 per founder, create and read only
 - **Decision:** Industry is a fixed list using the KB's sector names (agritech, consumer-brands,

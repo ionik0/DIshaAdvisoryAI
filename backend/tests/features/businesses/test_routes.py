@@ -15,8 +15,7 @@ from tests.clerk_test_keys import auth_header
 
 WHEN = datetime(2026, 12, 1, 9, 30, tzinfo=UTC)
 CONSENTED = {"version": CONSENT_VERSION, "anonymised_use": False, "created_at": WHEN}
-GOOD = {"name": "Kulhad Co.", "industry": "food-beverage", "size": "micro", "team_size": 3,
-        "stage": 2}
+GOOD = {"name": "Kulhad Co.", "industry": "food-beverage", "size": "micro", "team_size": 3}
 BID = "a" * 32
 
 
@@ -50,8 +49,8 @@ def test_create(client, alpha):
     response = client.post("/api/businesses", json={**GOOD, "capital_inr": 50_000_000})
     assert response.status_code == 201
     body = response.json()
-    assert body["business"]["stage_name"] == "MVP / Validation"
-    assert body["warnings"][0]["field"] == "capital_inr"
+    assert body["name"] == "Kulhad Co." and body["capital_inr"] == 50_000_000
+    assert "stage" not in body
     assert alpha.calls[-1].params["user_id"] == "user_test123"
 
 
@@ -100,13 +99,12 @@ def test_path_tricks_do_not_match_the_route(client, alpha):
         {"size": "huge"},
         {"team_size": 0},
         {"team_size": 1_000_001},
-        {"stage": 5},
-        {"stage": 0},
+        {"stage": 2},  # stages were removed: an old client sending one gets a 422
         {"capital_inr": -1},
         {"capital_inr": 10**16},
         {"users": -5},
         {"user_id": "user_victim"},
-        {"stage_db": "stage4"},
+        {"messages_db": "alpha"},
     ],
 )
 def test_bad_input_is_422(client, alpha, change):
@@ -119,7 +117,7 @@ def test_bad_input_is_422(client, alpha, change):
 def test_name_is_trimmed(client, alpha):
     alpha.answers.extend([CONSENTED, {"n": Decimal(0)}])
     response = client.post("/api/businesses", json={**GOOD, "name": "  Kulhad Co.  "})
-    assert response.json()["business"]["name"] == "Kulhad Co."
+    assert response.json()["name"] == "Kulhad Co."
 
 
 def test_consent_required(client, alpha):

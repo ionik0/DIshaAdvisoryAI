@@ -138,11 +138,14 @@ class ApiError(Exception):
     act on (for example "consent_required"). Neither ever holds input or internal details.
     """
 
-    def __init__(self, status: int, code: str, detail: str) -> None:
+    def __init__(
+        self, status: int, code: str, detail: str, headers: dict[str, str] | None = None
+    ) -> None:
         super().__init__(code)
         self.status = status
         self.code = code
         self.detail = detail
+        self.headers = headers or {}  # for example Retry-After on a 429
 
 
 async def api_error(request: Request, exc: ApiError) -> JSONResponse:
@@ -150,7 +153,7 @@ async def api_error(request: Request, exc: ApiError) -> JSONResponse:
     request_id = request.state.request_id
     log.info("request refused", extra={"request_id": request_id, "code": exc.code})
     body = {"detail": exc.detail, "code": exc.code, "request_id": request_id}
-    return JSONResponse(body, status_code=exc.status)
+    return JSONResponse(body, status_code=exc.status, headers=exc.headers)
 
 
 class NotSignedInError(Exception):

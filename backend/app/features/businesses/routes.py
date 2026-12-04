@@ -10,12 +10,7 @@ from fastapi import APIRouter, Depends, Path
 from app.core.config import Settings, app_settings
 from app.core.db import Databases, get_databases
 from app.features.businesses import service
-from app.features.businesses.models import (
-    BusinessInput,
-    BusinessOut,
-    CreatedBusiness,
-    FormOptions,
-)
+from app.features.businesses.models import BusinessInput, BusinessOut, FormOptions
 from app.features.consent.service import require_consent
 from app.features.users.service import CurrentUser
 
@@ -39,9 +34,8 @@ async def create_business(
     user: Founder,
     databases: Dbs,
     settings: Annotated[Settings, Depends(app_settings)],
-) -> CreatedBusiness:
-    """Create a business. The stage is set here, once. Numbers that don't fit the stage come
-    back as warnings; the business is still created."""
+) -> BusinessOut:
+    """Create a business."""
     return await service.create(databases, user, data, settings.max_businesses_per_user)
 
 

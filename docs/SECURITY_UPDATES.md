@@ -29,6 +29,107 @@ as any security work (CLAUDE.md rules 21-33). File paths are relative to `backen
 | Dependency vulnerability scanning | Not yet (a new tool needs the user's OK). |
 | Infra hardening (CIS) | Not yet (no infra built). |
 
+## 2026-12-03: Memory (business facts, rolling window)
+
+No new packages.
+
+| Control | What it does | Files | Standards | Tests |
+|---|---|---|---|---|
+| The model can't invent facts | A spotted fact is kept only if its kind is on the fixed list and its number (or text) is in the founder's own question; otherwise it is dropped. | `features/memory/service.py` | Rule 19; LLM05, LLM09 | `test_made_up_or_unknown_facts_are_dropped`, `test_spotted_facts_are_sent_for_confirmation` |
+| Confirmed before use | Spotted facts are pending; only confirmed facts reach the board. | `features/memory/service.py`, `features/boardroom/service.py` | CLAUDE.md "What this is"; LLM06 | `test_only_confirmed_facts_reach_the_board` |
+| Strict values | Each kind has limits (money: at most 13 whole digits and 2 decimals; counts: whole numbers; text: 80 characters, no control characters). A bad value set by the founder is 422. | `features/memory/config.py`, `service.py`, `models.py` | ASVS V2; API6 | `test_clean`, `test_set_fact_with_a_bad_value_is_422` |
+| Ownership and no deletes | Every query is keyed by `business_id`, after checking the business is the founder's (404 otherwise); facts are never removed, only marked rejected or replaced. | `features/memory/repository.py`, `service.py`, migration `2026_12_03_cb106cffa186_create_business_facts.py` | API1; rule 9; Rule 0 | `test_someone_elses_business_is_404`, `test_confirm_replaces_the_older_value` |
+| Bounded growth | At most 30 pending facts per business and 10 spotted per verdict. | `features/memory/config.py`, `features/verdicts/models.py` | API4 | `test_pending_facts_are_capped` |
+| Summaries follow the number rule | The verdict summary is part of the number check. | `features/verdicts/service.py` | Rule 19 | `test_unverified_numbers_checks_every_part` |
+
+## 2026-12-03: Boardroom and verdicts
+
+No new packages.
+
+| Control | What it does | Files | Standards | Tests |
+|---|---|---|---|---|
+| Checks before any model call | Own session (404 otherwise), model API set up (503), quota reserved (429/403), all before the stream starts and before any model is called. | `features/boardroom/routes.py` | API1, API4; ASVS V8 | `test_someone_elses_session_is_404_and_no_quota_is_used`, `test_week_used_up_is_429_before_any_model_call`, `test_no_model_api_is_503_before_the_quota` |
+| The Strategist can't widen the board | Its picks are kept to the founder's plan (duplicates and unknown names dropped) and checked with `plans.check_board`. | `features/boardroom/service.py` | LLM06; rules 18, 30 | `test_the_strategist_can_only_pick_from_the_plan` |
+| Verdicts are untrusted model output | Exact JSON shape (fixed fields, sizes, allowed values); "not viable" can't carry a plan; one fix-up retry, then the session fails. | `features/verdicts/models.py`, `service.py` | LLM05; rule 30 | `test_wrong_shape_is_refused`, `test_a_verdict_failing_twice_fails_the_session` |
+| Numbers traced to tools | Every money amount, percentage and large number must come from the founder, the business, the session history or a calculator result; agents' own text doesn't count. | `features/verdicts/numbers.py`, `features/boardroom/service.py` | Rule 19; LLM09 (misinformation) | `test_made_up_numbers_are_caught`, `test_made_up_numbers_get_one_fix_up_retry` |
+| Personal details never reach a model | The question, profile and history are redacted once before planning; all calls use the redacted context. | `features/boardroom/service.py` | Rule 11; LLM02 | `test_a_question_gets_a_checked_verdict` |
+| Errors leak nothing, quota is safe | Stream errors are fixed messages with a code. If no verdict is saved (busy, failure, lost connection, clarifying question), the quota unit is given back; running agent calls are cancelled. | `features/boardroom/service.py` | ASVS V16; rule 24 | `test_busy_model_fails_fast_and_gives_the_quota_back`, `test_database_down_is_reported_and_quota_given_back` |
+| Fail fast on rate limits | A Groq 429 is not retried; it becomes `board_busy`. | `adapters/groq/llm.py` | API4; rule 20 | `test_rate_limit_fails_fast_without_waiting` |
+| Every stored row has business_id | Messages, verdicts and agent outputs all carry `business_id`, with indexes for the DPDP deletion job. | migration `2026_12_03_55c8354ea360_create_verdicts_and_agent_outputs.py` | Rule 9; DPDP | `test_save_stores_the_verdict_and_agent_outputs` |
+| No text in logs | Session logs hold the plan, agent count, verdict, tokens and time; never the question or the answer. | `features/boardroom/service.py` | Rule 26 | code review |
+
+## 2026-12-03: Agents (agents feature)
+
+New packages (approved, docs/ANSWERS.md rows 49-50; no known vulnerabilities on PyPI):
+`httpx` 0.29.0 (was test-only, now used by the app), `presidio-analyzer` and
+`presidio-anonymizer` 2.2.366, `spacy` 3.8.x and the `en_core_web_lg` 3.8.0 model (from spaCy's
+GitHub release, pinned by hash in `uv.lock`).
+
+| Control | What it does | Files | Standards | Tests |
+|---|---|---|---|---|
+| Personal details removed before any model call | Presidio removes names, contact details and Indian ID numbers (plus UPI IDs, IFSC, GSTIN) from the question, business profile and background, on our own server, once per session. | `adapters/presidio/redactor.py`, `features/agents/service.py` | Rule 11; DPDP; LLM02 (sensitive information disclosure) | `test_ids_and_contact_details_are_removed`, `test_names_are_removed`, `test_prepare_context_redacts_everything`, `test_try_an_agent_in_development` |
+| Model output is untrusted | The answer must be one JSON object matching `AgentFinding` exactly (fixed fields, sizes, allowed values); anything else is refused and only the agent's role is logged. | `features/agents/models.py`, `service.py` | LLM05 (improper output handling); rule 30 | `test_wrong_shape_answers_are_refused` |
+| Numbers only from code | Agents ask for calculations by name; only the 10 calculators exist (allow-list), with the same input limits as the API; bad requests become notes, never crashes, and the inputs are not echoed. | `features/calculators/service.py` (`run_by_name`), `features/agents/service.py` | Rule 19; LLM06 (excessive agency) | `test_numbers_come_from_the_calculators`, `test_bad_calculation_requests_become_notes_not_crashes` |
+| Agents limited to the plan | `run_agent` refuses the Strategist and any agent not on the founder's plan (after `plans.check_board`). | `features/agents/service.py`, `routes.py` | LLM06; rule 18 | `test_agents_outside_the_plan_are_refused`, `test_agent_not_on_the_plan_is_403` |
+| Prompt injection guard | Prompts say the founder's text and notes are information, not instructions. Structure is enforced in code, not trusted to the model. | `features/agents/prompts/common.md` | LLM01 | `test_every_executive_has_a_prompt` |
+| Token budget | Input at most 6,000 tokens (background trimmed to fit), output at most 1,500. | `features/agents/config.py`, `service.py` | Rule 17; API4 | `test_long_background_is_trimmed_to_the_budget` |
+| Safe outbound calls | HTTPS only (checked at startup), 60-second time limit, at most 2 retries on 429/5xx with waits capped at 30 s, malformed replies refused. Prompts and replies are never logged; only model and token counts. | `adapters/groq/llm.py`, `core/config.py` | Rule 29; ASVS V12 | `tests/adapters/test_groq.py` |
+| Fail closed | Production refuses to start without `GROQ_API_KEY`; development without it answers 503. Provider trouble is 503 without details. | `core/config.py`, `core/container.py`, `main.py` | CISA secure defaults | `test_no_model_api_set_up_is_503` |
+| Dev endpoint not in production | `POST /api/dev/agents/{role}` is mounted only in development, and still needs sign-in and consent. | `main.py`, `features/agents/routes.py` | ASVS V13 | `test_not_there_in_production` |
+
+## 2026-12-03: Quotas (quotas feature)
+
+No new Python packages (`redis` 8.2.0 was approved earlier). New Docker image for local testing
+only: `valkey/valkey:9.2-alpine` (BSD licence), approved by the user (docs/ANSWERS.md, row 48).
+
+| Control | What it does | Files | Standards | Tests |
+|---|---|---|---|---|
+| Limits that hold under load | One MERGE checks the allowance and adds one, so parallel requests can't both take the last unit; a unique-key clash on the first use retries once. | `features/quotas/repository.py`, `adapters/oracle/database.py`, `core/db.py` | API4, API6; ASVS V2 (business logic) | `test_two_first_requests_at_once_retry_once`, `test_unique_key_clash_becomes_duplicate_row` |
+| Fair use per day | 10 sessions and 30 quick tasks per founder per day in Redis; over it, 429 with `Retry-After`, and the plan unit is given back. | `features/quotas/service.py`, `adapters/redis/counters.py` | API4 (resource limits) | `test_fair_use_over_the_daily_limit_gives_everything_back` |
+| Nothing stays taken on failure | Redis down after the plan unit was taken: the unit is given back and the API answers 503. `refund()` never takes counts below zero (code and a `used >= 0` constraint). | `features/quotas/service.py`, migration `2026_12_03_d20e706d7292_create_allowance_usage.py` | ASVS V2 | `test_redis_down_gives_the_plan_unit_back_and_is_503`, `test_refund` |
+| Fail closed on Redis | Production refuses to start without `REDIS_URL`. Every Redis call has a 1-second time limit; errors become 503 without details. | `core/config.py`, `adapters/redis/counters.py`, `main.py` | CISA (secure defaults); rule 37 | `test_production_refuses_to_start_without_redis`, `test_redis_errors_become_unavailable`, `test_real_redis_wiring_when_redis_is_down_is_503` |
+| Counter keys from fixed parts | Redis keys are built from a fixed kind, the verified user ID and the date, never from user text. | `features/quotas/service.py` | ASVS V2 | `test_reserve_counts_in_alpha_and_redis` |
+| Tests never touch Redis | Tests point `REDIS_URL` at a closed local port and use `FakeCounters`. Local Redis listens on 127.0.0.1 only. | `tests/conftest.py`, `scripts/local-db.ps1` | Rule 0; CIS Docker | all tests |
+
+## 2026-12-03: Local testing (dev sign-in, local test database)
+
+The user could not test manually: the server refuses to start without `APP_ENV=development`, every
+endpoint needs a Clerk token, and database endpoints need Oracle (docs/ANSWERS.md, rows 44-45).
+
+| Control | What it does | Files | Standards | Tests |
+|---|---|---|---|---|
+| Dev sign-in fails closed | `DEV_SIGN_IN=true` lets the fixed token `dev` sign in as `user_dev`, only with `APP_ENV=development`. In production the setting stops the app at startup; the code also checks it is not production. Off by default. A warning is logged at startup when it is on. | `core/config.py`, `core/container.py` | CISA (secure defaults); ASVS V6, V13 | `test_dev_sign_in_is_refused_in_production`, `test_dev_sign_in_is_off_by_default`, `test_dev_sign_in_works_only_with_the_dev_token` |
+| Local test database kept apart | `scripts/local-db.ps1` runs Oracle Free in Docker on this PC only (port bound to 127.0.0.1), with users ending in `_TEST`. The user chooses the password; it is never printed or stored by the script. The script never deletes anything. | `backend/scripts/local-db.ps1` | Rule 0; rule 8; CIS Docker (no exposed ports) | manual |
+
+## 2026-12-03: Plans replace stages (plans feature)
+
+No new packages. `redis` 8.2.0 (MIT, no known vulnerabilities on PyPI) was added earlier the same
+day, approved by the user, for the coming quotas feature; nothing uses it yet.
+
+| Control | What it does | Files | Standards | Tests |
+|---|---|---|---|---|
+| Agent allow-list per plan | `check_board` refuses the Strategist itself, a repeated agent, or any agent the founder's plan doesn't include, before any agent runs. Replaces `stages.check_plan`. | `features/plans/service.py` | LLM06 (excessive agency); rule 30 | `test_invalid_boards` |
+| One source of truth for plans | Plans, prices and allowances live only in `plans/config.py` and are served read-only; nothing in a request can change them. Everyone counts as Free until billing records purchases. | `features/plans/` | ASVS V2 (business logic); API6 | `test_everyone_is_on_free_until_billing_exists`, `test_catalogue` |
+| Sign-in for the plan list | `/api/plans` needs sign-in like every other endpoint (rule 23). | `main.py` | ASVS V8 | `test_sign_in_required` (plans) |
+| Old fields refused | A request still sending `stage` or `messages_db` to create a business gets a 422. | `features/businesses/models.py` | API6 (mass assignment) | `test_bad_input_is_422` (businesses) |
+| Routing only to known sessions DBs | Chats record `messages_db`; code accepts only `sessions`, and a database constraint does too. | `features/sessions/service.py`, chats migration | rule 30 | `test_a_chat_pointing_at_a_non_sessions_database_is_refused` |
+| No stage columns come back | A test fails if the migration SQL mentions a stage. | `tests/migrations/test_migrations.py` | Rule 0 (schema matches the design) | `test_no_stage_columns_are_left` |
+
+## 2026-12-01: Sessions (sessions feature)
+
+No new packages.
+
+| Control | What it does | Files | Standards | Tests |
+|---|---|---|---|---|
+| Ownership before routing | A session is found in Alpha by chat ID and owner, with the chat and its business not deleted. Only then is its stage DB touched; someone else's session is 404 and no stage query runs. | `features/sessions/repository.py`, `service.py` | API1; ASVS V8; rule 23 | `test_someone_elses_session_is_404`, `test_get_chat_checks_owner_and_deleted_rows` |
+| business_id on every stage row and query | Messages carry `business_id`; every stage-DB read and write filters by it as well as by chat. | `features/sessions/repository.py`, stage migration | rule 9 | `test_read_goes_to_the_chats_stage_database_oldest_first`, `test_add_message` |
+| Routing only to stage DBs | The stage DB comes from Alpha and is checked against stage1-stage4 in code and by a database constraint. | `features/sessions/service.py`, chats migration | rule 30 (data used for routing is checked) | `test_a_chat_pointing_at_a_non_stage_database_is_refused` |
+| Message limits | Questions 1-2,000 characters, board answers up to 6,000, never empty; checked before any write. | `features/sessions/models.py`, `service.py` | API4; BOARD.md token budget | `test_add_message_refuses_empty_or_too_long` |
+| No duplicate numbers | The next message number is computed inside the INSERT; a unique `(chat_id, seq)` constraint refuses a duplicate. | stage migration, `repository.py` | ASVS V2 (business logic) | migration SQL test |
+| Limits and paging | At most `MAX_SESSIONS_PER_BUSINESS` (1,000) sessions per business; lists 1-100 per page; messages read page by page. | `core/config.py`, `routes.py` | API4; rule 38 | `test_session_limit`, `test_list_limit_is_checked`, `test_read_paging_is_checked` |
+| Stage migrations must name their database | `-x db=stage1` to `stage4` is required; anything else (or nothing) stops before connecting. | `migrations/stage/env.py` | Rule 0 | `test_stage_migrations_must_name_a_stage_database` |
+| No message text in logs | Nothing in this feature logs message content or titles. | `features/sessions/` | rule 26 | code review |
+
 ## 2026-12-01: Businesses (businesses feature)
 
 No new packages.

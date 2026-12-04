@@ -16,19 +16,12 @@ from app.core.ports import Row
 from app.core.security import ApiError
 from app.features.businesses import repository
 from app.features.businesses.config import FORM_OPTIONS
-from app.features.businesses.models import (
-    BusinessInput,
-    BusinessOut,
-    CreatedBusiness,
-    FormOptions,
-)
-from app.features.stages import service as stages
+from app.features.businesses.models import BusinessInput, BusinessOut, FormOptions
 from app.features.users.service import CurrentUser
 
 __all__ = [
     "BusinessInput",
     "BusinessOut",
-    "CreatedBusiness",
     "FormOptions",
     "create",
     "form_options",
@@ -46,44 +39,28 @@ def form_options() -> FormOptions:
 
 async def create(
     databases: Databases, user: CurrentUser, data: BusinessInput, max_per_user: int
-) -> CreatedBusiness:
-    """Create a business with its stage. Numbers that don't fit the stage give warnings,
-    never a refusal. (The users row exists: require_consent only passes after consent, and
-    consent creates it.)"""
+) -> BusinessOut:
+    """Create a business. (The users row exists: require_consent only passes after consent,
+    and consent creates it.)"""
     alpha = databases.get("alpha")
     if await repository.count_active(alpha, user.user_id) >= max_per_user:
         raise ApiError(409, "business_limit", "You have reached the most businesses allowed.")
 
     business_id = uuid.uuid4().hex
     created_at = datetime.now(UTC)
-    stage_db = stages.stage_db(data.stage)
-    row = repository.new_row(business_id, user.user_id, stage_db, created_at, data)
-    await repository.add(alpha, row)
-    log.info("business created", extra={"stage": int(data.stage)})
-
-    fit = stages.check_fit(
-        data.stage,
-        stages.FitInput(
-            capital_inr=data.capital_inr,
-            team_size=data.team_size,
-            users=data.users,
-            paying_users=data.paying_users,
-        ),
-    )
-    business = BusinessOut(
+    await repository.add(alpha, repository.new_row(business_id, user.user_id, created_at, data))
+    log.info("business created")
+    return BusinessOut(
         business_id=business_id,
         name=data.name,
         industry=data.industry,
         size=data.size,
         team_size=data.team_size,
-        stage=data.stage,
-        stage_name=stages.get_stage(data.stage).name,
         capital_inr=data.capital_inr,
         users=data.users,
         paying_users=data.paying_users,
         created_at=created_at,
     )
-    return CreatedBusiness(business=business, warnings=fit.warnings)
 
 
 async def list_mine(databases: Databases, user: CurrentUser, limit: int) -> list[BusinessOut]:
@@ -101,15 +78,12 @@ async def get(databases: Databases, user: CurrentUser, business_id: str) -> Busi
 
 
 def _to_out(row: Row) -> BusinessOut:
-    stage = int(row["stage"])
     return BusinessOut(
         business_id=row["business_id"],
         name=row["name"],
         industry=row["industry"],
         size=row["business_size"],
         team_size=int(row["team_size"]),
-        stage=stage,
-        stage_name=stages.get_stage(stage).name,
         capital_inr=_whole(row["capital_inr"]),
         users=_whole(row["users_count"]),
         paying_users=_whole(row["paying_users"]),
