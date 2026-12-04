@@ -31,6 +31,14 @@ Ask the user before acting on any of these.
 15. **Deep research and quick tasks:** what each one does.
 16. **Arguers and Deep mode** from the old stage design: keep in some form, or drop?
 
+## 2026-12-04: Old `kb/` removed; the KB is rebuilt from scratch on `dev02`
+- **Decision:** The imported RAG pipeline (`kb/`, 98 files, SAMPLE content only) is deleted on `dev02`. A new
+  KB service is built from scratch in `kb/` on `dev02`, on top of the latest `dev01`, and reaches `main` later.
+- **Why:** The old code was a stopgap: not structured to the current rules (security 21-40, slices) and
+  out of date with the plans and backend. Keeping it next to the new one would cause confusion.
+- **Consequence:** The old code stays in git history (before this commit). The backend talks to the new KB
+  only through the agreed `/retrieve` and `/embed` API (docs/ANSWERS.md, row 59).
+
 ## 2026-12-03: Memory: facts spotted in the verdict call, confirmed by the founder
 - **Decision:** The Strategist's verdict call also returns a short summary and the facts it saw
   in the question (no extra model call). Facts come from a fixed list; code keeps one only if its

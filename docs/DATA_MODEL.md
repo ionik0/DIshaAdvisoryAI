@@ -59,7 +59,7 @@ chat_summaries  (chat_id PK, business_id, summary, embedding VECTOR, updated_at)
 - **Where vectors are:**
   - `kb`: knowledge chunks, schemes, and private client-document chunks, in one `kb_chunks` table
     (text CLOB, JSON metadata, `VECTOR(1024, FLOAT32)`, Oracle Text index). Owned by the `kb/` service; schema in
-    [kb/sql/oracle/001_kb_chunks.sql](../kb/sql/oracle/001_kb_chunks.sql). No vector index until about 50,000
+    the new KB's migrations (`kb/migrations/`, being rebuilt on `dev02`). No vector index until about 50,000
     chunks (exact search is fine below that); then an IVF (neighbor partitions) index.
   - Sessions DB: `chat_summaries.embedding`, for retrieving past sessions of the same business.
 - **Embedding model:** `bge-m3`, 1,024 dimensions, run locally on the VM (no API cost), stored as
