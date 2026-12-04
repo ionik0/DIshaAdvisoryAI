@@ -6,6 +6,7 @@ the user answers a question or gives a decision in chat.
 
 | # | Date | Question | Answer | Applied in |
 |---|---|---|---|---|
+| 59 | 2026-12-04 | Can benchmark figures from the KB pass the verdict's number check? How are KB sources shown? | **Yes, if the KB returned the figure in the same session and its source tag is next to it.** Tags are `[<Type>: <Source name>]`, e.g. `[Benchmark figures: Damodaran 2026]`, `[Case Studies: Genexis Biotech]`. Indicative figures say "about". | CLAUDE.md rule 19; BOARD.md "Quality rules" (code check in `verdicts` when the KB client is built) |
 | 58 | 2026-12-03 | Search all past sessions by meaning (embeddings): later via the KB service, or now in the backend? | **Later, via the KB service** (its bge-m3); for now the last 4 answer summaries plus confirmed facts | `memory` feature |
 | 57 | 2026-12-03 | Which facts to track? (fixed list / free form) | **A fixed list**: monthly revenue, monthly expenses, cash in bank, price per unit, cost per unit, customers, paying customers, team size, target customer, city | `memory/config.py` |
 | 56 | 2026-12-03 | How to pick new facts out of the founder's question? (inside the verdict call / separate small call) | **Inside the verdict call** (no extra model call); code keeps only facts whose number is in the founder's words | `verdicts`, `memory` |
