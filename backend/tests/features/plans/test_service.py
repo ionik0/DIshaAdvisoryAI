@@ -1,39 +1,94 @@
 """The plan table and the Strategist's allow-list (CLAUDE.md rules 18 and 30)."""
 
+from decimal import Decimal
+
 import pytest
 
 from app.features.plans import service
 from app.features.plans.config import FULL_BOARD, PLANS, TOKENS
-from app.features.plans.models import Billing, PlanId, Refill, TokenType, WhenUsedUp
+from app.features.plans.models import Billing, ModelTier, PlanId, Refill, TokenType, WhenUsedUp
 from app.features.plans.service import AgentRole as A
 from app.features.plans.service import PlanRuleError, UnknownPlanError
 
-# --- the table: agreed values from the pricing PDF v4 -----------------------------------------
+# --- the table: values from Disha_plan2.pdf ---------------------------------------------------
 
 
 def test_every_plan_once_in_order():
     assert [p.id for p in PLANS] == list(PlanId)
+    assert [p.id for p in PLANS] == [
+        PlanId.FREE, PlanId.STARTER, PlanId.GROWTH, PlanId.PRO_MONTHLY, PlanId.PRO_YEARLY
+    ]
 
 
 def test_free_plan_is_the_three_agent_board_on_free_models():
     free = service.get_plan("free")
     assert free.agents == (A.STRATEGIST, A.CMO, A.FUNDING_FINDER)
-    assert (free.price_inr, free.billing, free.models) == (0, Billing.NONE, "free")
+    assert (free.price_inr, free.billing, free.models) == (0, Billing.NONE, ModelTier.FREE)
     assert (free.board_sessions, free.refill) == (3, Refill.WEEKLY)
+    assert (free.quick_tasks, free.quick_tasks_refill) == (3, Refill.DAILY)
+    assert (free.deep_research, free.ad_images, free.calls) == (0, 0, 0)
 
 
 def test_starter_is_one_time_at_299_and_adds_the_cco():
     starter = service.get_plan("starter")
-    assert (starter.price_inr, starter.billing) == (299, Billing.ONE_TIME)
+    assert (starter.price_inr, starter.billing, starter.label) == (
+        299, Billing.ONE_TIME, "Ideation stage"
+    )
     assert starter.refill is Refill.NEVER
     assert starter.agents == (A.STRATEGIST, A.CMO, A.FUNDING_FINDER, A.CCO)
-    assert starter.calls == 1
+    assert starter.models is ModelTier.BETTER
+    assert (starter.board_sessions, starter.deep_research, starter.quick_tasks) == (7, 1, 5)
+    assert (starter.calls, starter.ad_images) == (1, 10)
+    # Valid 3 months, not the PDF's 6 (ANSWERS row 71).
+    assert (starter.expires_after_months, starter.expires_after_extra_days) == (3, 0)
+
+
+def test_growth_is_one_time_at_599_adds_the_cfo_on_starter_models():
+    growth = service.get_plan("growth")
+    assert (growth.price_inr, growth.billing, growth.label) == (599, Billing.ONE_TIME, "MVP stage")
+    assert growth.agents == (A.STRATEGIST, A.CMO, A.FUNDING_FINDER, A.CCO, A.CFO)
+    assert growth.models is ModelTier.BETTER  # same as Starter (ANSWERS row 63)
+    assert (growth.board_sessions, growth.deep_research, growth.quick_tasks) == (10, 2, 10)
+    assert (growth.calls, growth.ad_images, growth.seats) == (1, 15, 1)
+    assert growth.refill is Refill.NEVER
+    # Valid 3 months + 15 days (ANSWERS row 71).
+    assert (growth.expires_after_months, growth.expires_after_extra_days) == (3, 15)
 
 
 def test_pro_plans_get_all_seven_agents():
-    for plan_id in ("pro_pack", "pro_monthly", "pro_yearly"):
+    for plan_id in ("pro_monthly", "pro_yearly"):
         assert set(service.allowed_agents(plan_id)) == set(A)
     assert len(FULL_BOARD) == 7
+
+
+def test_pro_monthly_and_yearly():
+    monthly, yearly = service.get_plan("pro_monthly"), service.get_plan("pro_yearly")
+    assert (monthly.price_inr, yearly.price_inr) == (2999, 29999)
+    assert (monthly.deep_research, yearly.deep_research) == (10, 12)
+    assert (monthly.seats, yearly.seats) == (3, 5)
+    assert (monthly.carry_over_sessions, yearly.carry_over_sessions) == (10, 15)
+    for plan in (monthly, yearly):
+        assert (plan.board_sessions, plan.quick_tasks, plan.ad_images) == (50, None, 30)
+    # Yearly gives 1 month free (13 months of use); monthly gives none (ANSWERS row 71).
+    assert (monthly.free_months, yearly.free_months) == (0, 1)
+    # Only yearly has the priority queue.
+    assert not any("Priority queue" in extra for extra in monthly.extras)
+    assert any("Priority queue" in extra for extra in yearly.extras)
+
+
+def test_each_plan_adds_agents_never_removes():
+    for smaller, bigger in zip(PLANS, PLANS[1:], strict=False):
+        assert set(smaller.agents) <= set(bigger.agents)
+
+
+def test_every_plan_lists_its_services():
+    assert all(plan.services for plan in PLANS)
+
+
+def test_full_consulting_fee_is_not_in_the_catalogue():
+    # The ₹10k to ₹1L consulting fee is left out on purpose (ANSWERS row 62).
+    text = service.catalogue().model_dump_json()
+    assert "10,000" not in text and "1,00,000" not in text and "consulting" not in text.lower()
 
 
 def test_autopay_only_for_monthly_and_yearly():
@@ -58,11 +113,21 @@ def test_every_plan_has_the_strategist():
 
 
 def test_tokens():
-    assert [(t.id, t.price_inr) for t in TOKENS] == [
-        (TokenType.FREE_BOARD, 19),
-        (TokenType.STARTER_BOARD, 49),
-        (TokenType.PRO_BOARD, 79),
+    assert [(t.id, t.price_inr, t.runs) for t in TOKENS] == [
+        (TokenType.FREE_BOARD, 19, PlanId.FREE),
+        (TokenType.STARTER_BOARD, 49, PlanId.STARTER),
+        (TokenType.GROWTH_BOARD, 59, PlanId.GROWTH),
+        (TokenType.PRO_BOARD, 79, PlanId.PRO_MONTHLY),
     ]
+
+
+def test_five_tokens_for_the_price_of_four_and_a_half_keeps_paise():
+    # Decimal, never float (rule 25); paise kept (ANSWERS row 64).
+    assert service.catalogue().token_bundle_size == 5
+    assert [t.bundle_price_inr for t in TOKENS] == [
+        Decimal("85.50"), Decimal("220.50"), Decimal("265.50"), Decimal("355.50")
+    ]
+    assert all(isinstance(t.bundle_price_inr, Decimal) for t in TOKENS)
 
 
 def test_catalogue_is_marked_draft_until_disha_confirms():
@@ -90,7 +155,8 @@ def test_unknown_plan(bad):
         ("free", []),
         ("free", [A.CMO, A.FUNDING_FINDER]),
         ("starter", [A.CCO]),
-        ("pro_pack", [A.CEO, A.CFO, A.COO, A.CMO, A.CCO, A.FUNDING_FINDER]),
+        ("growth", [A.CFO, A.CCO, A.CMO, A.FUNDING_FINDER]),
+        ("pro_monthly", [A.CEO, A.CFO, A.COO, A.CMO, A.CCO, A.FUNDING_FINDER]),
     ],
 )
 def test_valid_boards(plan_id, executives):
@@ -103,6 +169,8 @@ def test_valid_boards(plan_id, executives):
         ("free", [A.CFO], "Not on the Free plan: cfo"),
         ("free", [A.CEO, A.CCO], "Not on the Free plan: cco, ceo"),
         ("starter", [A.COO], "Not on the Starter plan: coo"),
+        ("starter", [A.CFO], "Not on the Starter plan: cfo"),
+        ("growth", [A.CEO, A.COO], "Not on the Growth plan: ceo, coo"),
         ("pro_monthly", [A.STRATEGIST], "always present"),
         ("pro_monthly", [A.CFO, A.CFO], "only once"),
     ],

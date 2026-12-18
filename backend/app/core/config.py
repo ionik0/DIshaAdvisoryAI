@@ -6,6 +6,7 @@ no cross-origin access, HSTS on). Local development sets APP_ENV=development.
 
 from __future__ import annotations
 
+from decimal import Decimal
 from functools import lru_cache
 from typing import Literal
 
@@ -75,6 +76,13 @@ class Settings(BaseSettings):
     groq_base_url: str = "https://api.groq.com/openai/v1"
     groq_timeout_s: float = Field(default=60.0, gt=0, le=300)  # one model call
     groq_max_retries: int = Field(default=2, ge=0, le=5)  # on 429 or 5xx
+
+    # Most money (US dollars, India-time day) that sessions on paid models may spend per day,
+    # across all founders (usage feature). 0 keeps paid models switched off. Free models are
+    # never limited by it.
+    daily_spend_limit_usd: Decimal = Field(
+        default=Decimal(0), ge=0, le=1000, max_digits=7, decimal_places=2
+    )
 
     # Most businesses one founder may have, so one account can't fill the Alpha DB (API4).
     max_businesses_per_user: int = Field(default=20, ge=1, le=1000)

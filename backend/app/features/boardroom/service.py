@@ -14,6 +14,8 @@ Steps:
    (row 52).
 5. Question, answer, verdict and agent outputs are saved. If no answer is saved, the board
    session goes back to the founder's quota.
+6. Every model call goes through a usage Meter; the session's tokens and cost are saved at the
+   end, also after a failure (rule 20).
 """
 
 from __future__ import annotations
@@ -51,11 +53,12 @@ from app.features.quotas import service as quotas
 from app.features.quotas.service import Reservation
 from app.features.sessions import service as sessions
 from app.features.sessions.service import ChatRef, MessageOut, Role
+from app.features.usage import service as usage
 from app.features.users.service import CurrentUser
 from app.features.verdicts import service as verdicts
 from app.features.verdicts.service import Verdict, VerdictOutputError
 
-__all__ = ["Board", "run", "sse"]
+__all__ = ["Board", "BoardFailedError", "models_for", "run", "sse"]
 
 log = logging.getLogger(__name__)
 
@@ -92,6 +95,16 @@ def _strategist_model(plan: Plan) -> str:
     if model is None:
         raise BoardFailedError(f"No approved Strategist model for the {plan.name} plan yet.")
     return model
+
+
+def models_for(plan: Plan) -> list[str]:
+    """Every model a session on this plan may call, for the spending check before it starts.
+    BoardFailedError when the plan has no approved model yet."""
+    try:
+        specialist = agents.model_for(plan)
+    except RuntimeError as exc:
+        raise BoardFailedError(f"No approved model for the {plan.name} plan yet.") from exc
+    return [_strategist_model(plan), specialist]
 
 
 # --- context ----------------------------------------------------------------------------------
@@ -266,6 +279,7 @@ async def run(
     quota; it goes back unless a verdict is saved (a clarifying question doesn't use it up)."""
     started = time.perf_counter()
     keep_quota = False
+    llm = usage.Meter(board.llm)  # counts every model call of this session (rule 20)
     try:
         yield sse("status", {"step": "reading"})
         business = await businesses.get(board.databases, user, chat.business_id)
@@ -280,7 +294,7 @@ async def run(
         plan = plans.current_plan(user.user_id)
 
         yield sse("status", {"step": "planning"})
-        picked, clarify = await _plan(board.llm, plan, context)
+        picked, clarify = await _plan(llm, plan, context)
         if not picked and clarify:
             await sessions.add_message(board.databases, chat, Role.FOUNDER, question)
             message = await sessions.add_message(board.databases, chat, Role.BOARD, clarify)
@@ -288,7 +302,7 @@ async def run(
             return  # no verdict: the board session goes back to the quota (finally)
 
         results: list[AgentResult] = []
-        async for event in _run_agents(board.llm, plan, [(r, context) for r in picked], results):
+        async for event in _run_agents(llm, plan, [(r, context) for r in picked], results):
             yield event
         if picked and not results:
             raise BoardFailedError("no agent answered")
@@ -302,7 +316,7 @@ async def run(
                 for r in results
             ]
             second: list[AgentResult] = []
-            async for event in _run_agents(board.llm, plan, jobs, second):
+            async for event in _run_agents(llm, plan, jobs, second):
                 yield event
             latest = {result.role: result for result in results}
             latest.update({result.role: result for result in second})
@@ -310,7 +324,7 @@ async def run(
 
         yield sse("status", {"step": "writing"})
         sources = _number_sources(question, profile, history, results)
-        verdict = await _verdict(board.llm, plan, context, results, sources)
+        verdict = await _verdict(llm, plan, context, results, sources)
 
         await sessions.add_message(board.databases, chat, Role.FOUNDER, question)
         message = await sessions.add_message(board.databases, chat, Role.BOARD, verdict.answer)
@@ -362,3 +376,6 @@ async def run(
     finally:
         if not keep_quota:
             await quotas.refund(board.databases, board.counters, reservation)
+        # Saved even when the session failed: the model calls were made (and paid for).
+        await usage.record(board.databases, llm, user.user_id, chat.business_id, chat.chat_id,
+                           reservation.kind.value)

@@ -3,30 +3,39 @@
 ## Plans and agents
 
 Stages were removed on 2026-12-03 (docs/ANSWERS.md, row 40). The founder's **plan** decides which agents
-the Strategist may call, which models they run on, and what the founder gets. Source: `Disha_AI_Pricing_Draft_v4.pdf`.
+the Strategist may call, which models they run on, and what the founder gets. Source: `Disha_plan2.pdf`
+("Case A", 2026-12-16; it replaced `Disha_AI_Pricing_Draft_v4.pdf`, and the Pro pack became Growth;
+docs/ANSWERS.md rows 61-64).
 This table is the source of truth; implement it as **one config** that the orchestrator and the frontend
 (plan cards, boardroom view) both read, in the backend `plans` feature, served by API. Change the code and
-this table together. Items marked (S) are "Suggested" in the PDF and can still change.
+this table together. Every value can still change until Disha confirms it (`DRAFT = True`).
 
-| Plan | Price | Agents | Models | Board sessions | Deep research | Quick tasks | Calls | Seats | Billing |
-|---|---|---|---|---|---|---|---|---|---|
-| Free | ₹0 | Strategist, CMO, Funding Finder | Free AI (Groq) | 3 a week | none | none | first call ₹9 with promo (₹99 without) | 1 | none |
-| Starter | ₹299 once | + CCO | Better models (GPT-6 Sol for the Strategist, Sonnet 5.5 for CMO and FF, GPT-6.1 Terra for the CCO) | 7 (S) | 1 (S) | 5 (S) | 1 | 1 | one-time only |
-| Pro pack | ₹999 once (S) | All 7 | Premium | 12 premium (S) | 3 (S) | 15 (S) | 2 (S) | 3 (S) | one-time |
-| Pro monthly | ₹2,999 a month (S) | All 7 | Premium, then unlimited standard | 50 premium a month (S) | 10 a month (S) | unlimited, fair use (S) | 2 a month (S) | 3 (S) | autopay |
-| Pro yearly | ₹29,999 a year (S) | All 7 | Premium, then unlimited standard | 50 premium a month (S) | 12 a month (S) | unlimited, fair use (S) | 2 a month + quarterly 60-min review (S) | 5 (S) | autopay |
+| Plan | Label | Price | Agents | Models | Board sessions | Deep research | Quick tasks | Calls | Ad images | Seats | Billing |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| Free | | ₹0 | Strategist, CMO, Funding Finder | Free AI (Groq) | 3 a week | none | 3 a day | ₹99 each (₹9 with a promo code) | none | 1 | none |
+| Starter | Ideation stage | ₹299 once, valid 3 months | + CCO | Better models (GPT-6 Sol for the Strategist, Sonnet 5.5 for CMO and FF, GPT-6.1 Terra for the CCO) | 7 | 1 | 5 | 1 | 10 | 1 | one-time |
+| Growth | MVP stage | ₹599 once, valid 3 months + 15 days | + CFO (5 agents) | Same better models as Starter (the CFO's model is still to be chosen) | 10 | 2 | 10 | 1 | 15 | 1 | one-time |
+| Pro monthly | Early traction stage | ₹2,999 a month | All 7 | Premium with model swap, then unlimited standard | 50 premium a month | 10 a month | unlimited, fair use | 2 a month | 30 a month | 3 | autopay |
+| Pro yearly | All-in-one scaling | ₹29,999 a year, 1 month free (13 months of use) | All 7 | Premium with model swap, then unlimited standard; priority queue | 50 premium a month | 12 a month | unlimited, fair use | 2 a month + quarterly 60-min review, priority booking | 30 a month | 5 | autopay |
 
-"All 7" = Strategist, CMO, CFO, Funding Finder, CEO, COO, CCO.
+"All 7" = Strategist, CMO, CFO, Funding Finder, CEO, COO, CCO. Each plan has everything in the plan
+before it. The services each plan adds (market research, product planning, financial model and so on)
+are listed in `plans/config.py` as display text; most are not built yet.
 
-- **One-time packs** give everything at once and never refill. Unused premium sessions expire after
-  6 months (S). Monthly and yearly refill on the billing date; up to 10 (monthly) or 15 (yearly) unused
-  premium sessions carry over (S).
-- **Tokens:** 1 token = 1 board session of its type, bought once, no autopay ever. ₹19 = the Free 3-agent
-  board; ₹49 = the Starter board (S); ₹79 = one premium Pro session (S). Plan sessions are used first, then
-  a matching token, always after asking. A higher token can run a lower session, never the reverse.
-  A failed session gives its token back. Valid 6 months (S).
-- **Fair use** (S): at most 10 sessions and 30 quick tasks per seat per day.
-- **Extra call** ₹99 (₹9 with a promo code). Consulting (₹10k to ₹1L) is invoiced directly, outside the app.
+- **One-time packs** (Starter, Growth) give everything at once and never refill. Starter is valid for
+  3 months, Growth for 3 months + 15 days (changed from the PDF's 6 months, docs/ANSWERS.md row 71).
+  Pro yearly gives 1 month free: 13 months of use for the yearly price. Monthly and yearly refill on the billing date; up to 10 (monthly) or 15 (yearly) unused
+  premium sessions carry over.
+- **Tokens:** 1 token = 1 board session of its type, bought once, no autopay ever. ₹19 = the Free board;
+  ₹49 = the Starter board; ₹59 = the Growth board; ₹79 = the Pro board. Buy 5 of one type for the
+  price of 4.5 (₹85.50, ₹220.50, ₹265.50, ₹355.50; paise kept, Decimal). Plan sessions are used first,
+  then a matching token, always after asking. A higher token can run a lower session, never the reverse.
+  A failed session gives its token back. Valid 6 months.
+- **Fair use**: at most 10 sessions and 30 quick tasks per seat per day.
+- **Extra call** ₹99 (₹9 with a promo code). The full consulting fee is not shown in the app.
+- **Included in every paid plan** (PDF page 3): business memory, document upload, voice in English and
+  Hinglish, deadline alerts, runway alerts, PDF and Excel downloads, decision log, read-only share link,
+  one-click share. Open: what Free keeps from this list (business memory works on Free today).
 
 **One session = one question answered by the board** (S): the founder asks one main question (up to
 2,000 characters, text or voice, documents if the plan allows) → the Strategist plans and picks only the
@@ -57,7 +66,8 @@ mode" of the CMO for early businesses, and stage-fit warnings.
 - **CFO**: margins, runway, break-even, unit economics, using calculation tools; can query the scheme
   database.
 - **Funding Finder**: funding, eligibility, government schemes, investors, hackathons.
-- **CCO**: sales and partnerships (Starter and Pro).
+- **CCO**: sales and partnerships (Starter, Growth and Pro).
+- **CFO** joins on Growth and Pro.
 - **CEO, COO** (Pro): strategy; operations and hiring.
 
 ## Session types
@@ -67,8 +77,8 @@ mode" of the CMO for early businesses, and stage-fit warnings.
 - **Deep research** and **quick tasks**: separate allowances per plan (table above). What each does is
   still to be designed.
 
-Any prices in the app come from the `plans` config, which follows the PDF. Items marked (S) stay
-changeable until Disha confirms them.
+Any prices in the app come from the `plans` config, which follows the PDF. Every value stays
+changeable until Disha confirms it.
 
 ## Models
 

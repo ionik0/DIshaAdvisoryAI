@@ -1,8 +1,9 @@
 """POST /api/sessions/{chat_id}/ask: ask the board. Needs sign-in and consent.
 
 Everything that can be refused is checked before the stream starts, so it gets a normal status
-code: the session must be the founder's (404), a model API must be set up (503), and the quota
-must allow one more board session (429/403). After that the answer streams as server-sent events
+code: the session must be the founder's (404), a model API must be set up and today's spending
+on paid models must be below the daily limit (503), and the quota must allow one more board
+session (429/403). After that the answer streams as server-sent events
 (docs/ANSWERS.md, row 53); problems then arrive as an `error` event.
 """
 
@@ -17,13 +18,16 @@ from app.core.config import Settings, app_settings
 from app.core.counters import get_counters
 from app.core.db import Databases, get_databases
 from app.core.ports import LLM, Counters, Redactor
+from app.core.security import ApiError
 from app.features.agents.service import get_llm, get_redactor
 from app.features.boardroom import service
 from app.features.boardroom.models import AskInput
 from app.features.consent.service import require_consent
+from app.features.plans import service as plans
 from app.features.quotas import service as quotas
 from app.features.quotas.service import Kind
 from app.features.sessions import service as sessions
+from app.features.usage import service as usage
 from app.features.users.service import CurrentUser
 
 router = APIRouter(tags=["boardroom"])
@@ -47,6 +51,13 @@ async def ask(
     """Ask the board one question. Streams `status`, `agent_started`, `agent_done`, then
     `verdict` (or `clarify`, or `error`) as server-sent events."""
     chat = await sessions.get_chat(databases, user, chat_id)
+    # Paid models only while today's spending is below the limit (usage feature, rule 20).
+    try:
+        models = service.models_for(plans.current_plan(user.user_id))
+    except service.BoardFailedError as exc:
+        raise ApiError(503, "board_unavailable",
+                       "The board is not available right now. Please try again later.") from exc
+    await usage.check_budget(databases, models, settings.daily_spend_limit_usd)
     reservation = await quotas.reserve(
         databases,
         counters,

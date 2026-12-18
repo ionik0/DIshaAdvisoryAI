@@ -6,16 +6,16 @@
 (founders: Sara and Anshuman; site: https://disha-advisory-vert.vercel.app). This repo is its
 **AI advisory platform**: a multi-agent "boardroom" that gives founders structured business advice.
 
-How it works (plan model, from `Disha_AI_Pricing_Draft_v4.pdf`; stages were removed on 2026-12-03):
-- A founder signs in and creates one or more **businesses**. The founder's **plan** (Free, Starter, Pro
-  pack, Pro monthly, Pro yearly) decides which agents sit on their boardroom, which models they run on, and
-  how many board sessions, deep-research runs, quick tasks and calls they get. Tokens buy extra sessions.
-  The plan table is in [docs/BOARD.md](docs/BOARD.md); its numbers are mostly still "Suggested".
+How it works (plan model, from `Disha_plan2.pdf`; stages were removed on 2026-12-03):
+- A founder signs in and creates one or more **businesses**. The founder's **plan** (Free, Starter,
+  Growth, Pro monthly, Pro yearly) decides which agents sit on their boardroom, which models they run on,
+  and how many board sessions, deep-research runs, quick tasks, calls and ad images they get. Tokens buy
+  extra sessions. The plan table is in [docs/BOARD.md](docs/BOARD.md); its numbers are still a draft.
 - In a **session** (one question answered by the board) the founder asks by text or voice (English or
   Hinglish, up to 2,000 characters), optionally with documents.
 - The **Strategist** plans the session and picks only the executives the question needs, from the set the
-  plan allows (Free: CMO, Funding Finder; Starter adds the CCO; Pro: all of CMO, CFO, Funding Finder, CEO,
-  COO, CCO). Round 1: they analyse in parallel. Round 2: they discuss. Specialists never answer the founder
+  plan allows (Free: CMO, Funding Finder; Starter adds the CCO; Growth adds the CFO; Pro: all of CMO, CFO,
+  Funding Finder, CEO, COO, CCO). Round 1: they analyse in parallel. Round 2: they discuss. Specialists never answer the founder
   directly.
 - The founder gets **one consolidated answer** from the Strategist with a verdict:
   **Viable**, **Viable with conditions**, or **Not viable**. Not viable is a hard stop; pivot suggestions
@@ -327,6 +327,10 @@ Add the real dev/test/lint/migrate commands here as each part is scaffolded.
   `scripts/local-db.ps1`, `DEV_SIGN_IN=true` so Swagger accepts the token `dev`).
   Production (later, behind Caddy): `uvicorn app.main:app --host 127.0.0.1 --port 8000 --no-server-header
   --no-access-log` (the app logs each request itself, without IPs or query strings).
+- **frontend/** (minimal test frontend, see `frontend/README.md`): `pnpm install`, `pnpm dev`
+  (http://localhost:3000, forwards `/api/*` to the backend on port 8000), `pnpm typecheck`,
+  `pnpm build`. If corepack's pnpm fails with "Cannot find matching keyid", use
+  `E:\temp\npm-global\pnpm.cmd` (corepack 0.34.7; 0.35+ needs Node 22).
 - **kb/**: see `kb/CLAUDE.md`.
 
 ## Conventions

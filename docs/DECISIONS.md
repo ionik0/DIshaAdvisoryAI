@@ -20,9 +20,10 @@ Ask the user before acting on any of these.
 9. **Model memory on VM-B:** the KB service loads bge-m3 and bge-reranker-v2-m3 next to Oracle DB Free (4 PDBs)
    and Celery workers on a 2 OCPU / 12 GB ARM VM. Measure latency and RAM before committing.
 10. Who writes the real KB content, and in which languages.
-11. **Plan details still "Suggested" in the pricing PDF v4:** Pro prices, session counts, deep research and
-    quick-task counts, seats, carry-over, expiry of packs and tokens, ₹49 / ₹79 tokens, bundles, fair-use
-    limits, the session definition, GST in or out of the price.
+11. **Plan details not yet confirmed by Disha** (`Disha_plan2.pdf` is a design, "Case A"): every price
+    and count, fair-use limits, the session definition, and what Free keeps from "Included in every
+    paid plan" (memory, uploads, voice and so on). The PDF says prices include all payment fees.
+    The CFO's model on Growth is still to be chosen.
 12. **Payments:** how a Topmate purchase reaches the backend (webhook, manual entry, export), and which
     provider handles monthly and yearly autopay if Topmate can't.
 13. **Paid models:** which paid model APIs (premium, standard) are approved, and from when. Each needs the
@@ -76,6 +77,16 @@ Ask the user before acting on any of these.
   Redis restart; daily fair-use counts don't need to.
 - **Consequence:** `reserve()` and `refund()` are what the boardroom calls. Paid plans' periods
   need billing data (purchase date, billing date).
+
+## 2026-12-17: New plan table from Disha_plan2.pdf
+- **Decision:** The plans follow `Disha_plan2.pdf` ("Case A"): Free, Starter ₹299, **Growth ₹599**
+  (replaces the Pro pack; adds the CFO; same models as Starter), Pro monthly ₹2,999, Pro yearly ₹29,999.
+  Free gets 3 quick tasks a day. Ad images are a new allowance. A ₹59 Growth token is added, and
+  5 tokens of one type cost the price of 4.5, kept in paise as Decimal. The priority queue is only on
+  Pro yearly. The full consulting fee is not shown in the app; the ₹99 call (₹9 with a promo code) stays.
+- **Why:** The user's decision (docs/ANSWERS.md, rows 61-64).
+- **Consequence:** `quotas` counts each kind in its own period (Free: sessions per week, quick tasks
+  per day), read in one query. Still open: what Free keeps from "Included in every paid plan".
 
 ## 2026-12-03: Plans replace stages; one sessions DB
 - **Decision:** The startup stage is removed. The founder's plan (Free, Starter, Pro pack, Pro monthly,

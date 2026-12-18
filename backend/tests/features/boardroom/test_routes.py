@@ -121,6 +121,49 @@ def test_no_model_api_is_503_before_the_quota(fakes):
     assert not any(c.sql.startswith("MERGE") for c in fakes.alpha.calls)
 
 
+def test_free_plan_needs_no_spending_check(client, fakes):
+    fakes.alpha.answers.extend([CONSENTED, CHAT_ROW, 0])
+    client.post(URL, json={"question": "Q?"})
+    assert not any("daily_spend" in c.sql for c in fakes.alpha.calls)
+
+
+def test_paid_models_over_the_daily_limit_are_503_before_the_quota(fakes, monkeypatch):
+    # A made-up paid price for the Free models, only in this test.
+    from app.features.usage import service as usage
+    from app.features.usage.models import ModelPrice
+
+    paid = ModelPrice(input_per_million_usd=Decimal(1), output_per_million_usd=Decimal(5))
+    monkeypatch.setitem(usage.PRICES, "openai/gpt-oss-20b", paid)
+    app = create_app(Settings(_env_file=None, app_env="production", daily_spend_limit_usd=5))
+    app.dependency_overrides[get_databases] = lambda: Databases({"alpha": fakes.alpha})
+    app.dependency_overrides[get_counters] = lambda: fakes.counters
+    app.dependency_overrides[get_llm] = lambda: fakes.llm
+    fakes.alpha.answers.extend([CONSENTED, CHAT_ROW, {"cost_usd": Decimal("5.20")}])
+
+    response = TestClient(app, headers=auth_header()).post(URL, json={"question": "Q?"})
+
+    assert (response.status_code, response.json()["code"]) == (503, "board_unavailable")
+    assert "retry-after" in response.headers
+    assert not any(c.sql.startswith("MERGE INTO allowance_usage") for c in fakes.alpha.calls)
+    assert fakes.llm.calls == []
+
+
+def test_plan_without_an_approved_model_is_503_before_the_quota(client, fakes, monkeypatch):
+    from app.features.plans import service as plans
+
+    monkeypatch.setattr(plans, "current_plan", lambda user_id: plans.get_plan("pro_monthly"))
+    fakes.alpha.answers.extend([CONSENTED, CHAT_ROW])
+    response = client.post(URL, json={"question": "Q?"})
+    assert (response.status_code, response.json()["code"]) == (503, "board_unavailable")
+    assert not any(c.sql.startswith("MERGE") for c in fakes.alpha.calls)
+
+
+@pytest.mark.parametrize("limit", [-1, 1000.01, "0.001", "lots"])
+def test_bad_daily_limit_setting_stops_startup(limit):
+    with pytest.raises(ValueError):
+        Settings(_env_file=None, daily_spend_limit_usd=limit)
+
+
 def test_consent_and_sign_in_required(client, fakes):
     fakes.alpha.answers.append(None)
     assert client.post(URL, json={"question": "Q?"}).status_code == 403

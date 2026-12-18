@@ -29,6 +29,20 @@ as any security work (CLAUDE.md rules 21-33). File paths are relative to `backen
 | Dependency vulnerability scanning | Not yet (a new tool needs the user's OK). |
 | Infra hardening (CIS) | Not yet (no infra built). |
 
+## 2026-12-17: Minimal frontend (frontend/)
+
+New packages (user approved, ANSWERS row 67): next 16.5.3, react and react-dom 19.3.1, typescript
+6.0.3, @types/react, @types/react-dom, @types/node 20, locked with hashes in `frontend/pnpm-lock.yaml`.
+
+| Control | What it does | Files | Standards |
+|---|---|---|---|
+| No HTML from the API | Everything from the backend, model answers included, is rendered as React text, which is escaped. No `dangerouslySetInnerHTML` anywhere. | `frontend/src/features/**` | LLM05; rule 30 |
+| One origin | The browser calls `/api/*` on the Next.js server, which forwards to the backend. The backend keeps CORS closed. | `frontend/next.config.ts` | ASVS V3, V13 |
+| Development sign-in only | Calls send the token `dev`, which the backend accepts only with `DEV_SIGN_IN=true` and refuses in production. Clerk replaces it in the real frontend. | `frontend/src/shared/lib/api.ts` | ASVS V6 |
+| Errors leak nothing | Only the backend's `detail` and `request_id` are shown; 422 answers become one general sentence. | `frontend/src/shared/lib/api.ts` | ASVS V16 |
+| No framework banner | `poweredByHeader: false`. | `frontend/next.config.ts` | ASVS V13 |
+| Input limits match the backend | Question 2,000 characters, names and titles 80. The backend checks again. | `frontend/src/features/**` | ASVS V2 |
+
 ## 2026-12-03: Memory (business facts, rolling window)
 
 No new packages.

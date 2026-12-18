@@ -19,6 +19,38 @@ the earlier `stages` feature) -> quotas -> agents -> boardroom + verdicts -> mem
 Next: KB client (once the teammate building `kb/` confirms its API) -> 12. uploads -> 13. voice ->
 14. consultant (calls per plan) -> 15. privacy. Later: billing (Topmate purchases, tokens), team seats.
 
+## Not done yet (as of 2026-12-17)
+
+Features not built:
+- **KB client**: the boardroom has no knowledge-base answers or citations yet (waits for the
+  teammate's `kb/` API). Searching past sessions by meaning also waits for the KB.
+- **uploads**, **voice** (Groq Whisper), **consultant** (booking the calls each plan includes),
+  **privacy** (DPDP deletion of a business or account).
+- **billing**: no purchases, so everyone is on Free (`plans.current_plan()`); tokens can't be bought.
+  How a Topmate payment reaches the backend is still open. **Team seats** are not built.
+- **Deep research** and **quick tasks**: the allowances are counted, but there are no endpoints that
+  use them yet. **Ad images** and the plan **services** (financial model, Excel download, alerts,
+  decision log, share links, weekly check-in and so on) are catalogue text only.
+
+Parts of built features that wait for something:
+- **Paid plans**: their allowance periods (purchase date, billing date) need billing; quotas refuse
+  to count them until then. Carry-over of unused sessions, the plan expiry (Starter 3 months,
+  Growth 3 months + 15 days) and the yearly free month are not enforced.
+- **Paid models**: only the Groq free models are wired up. Starter, Growth and Pro models need your
+  yes for each paid API (CLAUDE.md rule 3). Model swap and the priority queue are not built.
+- **Session cost**: the cost of each board session is not recorded yet (CLAUDE.md rule 20).
+- **Verdict judge**: verdicts are checked by code (shape and numbers); a second model check is later.
+- **Free plan extras**: what Free keeps from "Included in every paid plan" is undecided.
+- **Celery workers**: none yet; every board session runs inside the request.
+
+Not started (outside the feature folders):
+- Oracle Virtual Private Database policies (the second layer behind `business_id` filters),
+  Langfuse tracing and Sentry, `.env.example`, CI, dependency scanning (`pip-audit`), and all of
+  `infra/` (servers, Caddy, Terraform, backups).
+- Live checks: the code has not run against a real Clerk account, a real Oracle Autonomous
+  Database or the live Groq API under load. The local test database is set up by
+  `scripts/local-db.ps1`.
+
 ## Commands (run from `backend/`)
 
 ```
@@ -237,13 +269,14 @@ What a founder has used and has left. Tokens come with billing (docs/ANSWERS.md,
 - Paid plans' periods (purchase date, billing date) come with billing; until then everyone is Free.
 
 ### plans
-The plan table from docs/BOARD.md (pricing draft v4), in `app/features/plans/config.py`, the only
-copy. Values marked "Suggested" in the PDF are editable defaults there; `DRAFT = True` until Disha
-confirms them.
-- `GET /api/plans`: every plan (agents, model tier, price, billing, board sessions, refill, what
-  happens when sessions run out, deep research, quick tasks, calls, seats, carry-over, expiry,
-  extras), the three token types (₹19 / ₹49 / ₹79) and the extra-call price. `draft: true`.
-- `GET /api/plans/{plan_id}`: one plan (`free`, `starter`, `pro_pack`, `pro_monthly`,
+The plan table from docs/BOARD.md (`Disha_plan2.pdf`), in `app/features/plans/config.py`, the only
+copy. Every value is an editable default there; `DRAFT = True` until Disha confirms them.
+- `GET /api/plans`: every plan (label, agents, model tier, price, billing, board sessions, refill,
+  what happens when sessions run out, deep research, quick tasks and their refill, calls, ad images,
+  seats, carry-over, expiry, extras, services), the four token types (₹19 / ₹49 / ₹59 / ₹79, each
+  with its 5-for-4.5 bundle price as a Decimal string such as `"85.50"`) and the extra-call price.
+  `draft: true`.
+- `GET /api/plans/{plan_id}`: one plan (`free`, `starter`, `growth`, `pro_monthly`,
   `pro_yearly`); unknown gives 404.
 - `service.check_board(plan_id, executives)`: the boardroom checks the Strategist's picks with this
   before running any agent (rule 30): never the Strategist itself, each agent once, only the
