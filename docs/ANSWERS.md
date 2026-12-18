@@ -6,6 +6,7 @@ the user answers a question or gives a decision in chat.
 
 | # | Date | Question | Answer | Applied in |
 |---|---|---|---|---|
+| 74 | 2026-12-04 | (numbered 59 on the teammate's branch; renumbered at the merge on 2026-12-18) Can benchmark figures from the KB pass the verdict's number check? How are KB sources shown? | **Yes, if the KB returned the figure in the same session and its source tag is next to it.** Tags are `[<Type>: <Source name>]`, e.g. `[Benchmark figures: Damodaran 2026]`, `[Case Studies: Genexis Biotech]`. Indicative figures say "about". | CLAUDE.md rule 19; BOARD.md "Quality rules" (code check in `verdicts` when the KB client is built) |
 | 73 | 2026-12-18 | (said in chat, mid-build) Commit now? | **Commit and push, then continue** the usage feature and Clerk | git `dev01` |
 | 72 | 2026-12-18 | Build `usage` (session tokens and cost, daily spend limit) next? Add `@clerk/nextjs` to the frontend? | **Yes to usage; yes, add Clerk** | `backend/app/features/usage/`, `frontend/` |
 | 71 | 2026-12-18 | (said in chat, from Farhan) Validity of the one-time plans and the yearly offer | **Starter ₹299 valid 3 months (not 6); Growth ₹599 valid 3 months + 15 days; Pro yearly gets 1 month free.** Claude read "1 month free usage" as 13 months of use for the yearly price (not a free trial); to be confirmed | `plans/config.py`, BOARD.md |

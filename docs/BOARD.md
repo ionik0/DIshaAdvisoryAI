@@ -172,4 +172,13 @@ empty, rebuild the window from the last four `verdicts` rows.
 - Every verdict passes code checks before it is shown: its exact shape, and every money amount,
   percentage and large number traced to the founder or a calculator (one fix-up retry). The judge
   model is added with paid plans (docs/ANSWERS.md, row 52).
+- KB benchmark figures: a number that matches a `benchmarks[].value` returned by the KB's
+  `/retrieve` call **in the same session** also passes the number check. Rules:
+  - the source tag the KB gave it must be next to it in the verdict, in the form
+    `[<Type>: <Source name>]`, for example "about 38.5% gross margin [Benchmark figures: Damodaran 2026]";
+  - a figure marked `indicative: true` is written as "about" or "indicative";
+  - a number from an earlier session, or one with no matching KB figure, still fails as before.
+- Source tags: every passage or figure the board uses from the KB keeps the tag the KB returned,
+  such as `[Case Studies: Genexis Biotech]` or `[Disha Method: The Disha Path]`, so the founder can
+  see where it came from.
 - UI footer on every session: "Decision support, not professional advice. Check important decisions with an expert."
