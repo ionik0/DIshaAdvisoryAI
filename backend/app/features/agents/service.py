@@ -48,6 +48,7 @@ __all__ = [
     "estimate_tokens",
     "get_llm",
     "get_redactor",
+    "model_for",
     "prepare_context",
     "run_agent",
     "with_background",
@@ -135,7 +136,8 @@ def board_message(system: str, context: BoardContext) -> str:
     return head + background
 
 
-def _model_for(plan: Plan) -> str:
+def model_for(plan: Plan) -> str:
+    """The specialists' model on this plan. RuntimeError when none is approved yet."""
     model = SPECIALIST_MODELS.get(plan.models)
     if model is None:
         raise RuntimeError(f"No approved model for the {plan.name} plan yet.")
@@ -147,7 +149,7 @@ async def run_agent(llm: LLM, role: AgentRole, plan: Plan, context: BoardContext
     plans.check_board(); this checks again (defence in depth)."""
     if role is AgentRole.STRATEGIST or role not in plan.agents:
         raise ValueError(f"{role.value} is not an executive on the {plan.name} plan.")
-    model = _model_for(plan)
+    model = model_for(plan)
     system = system_prompt(role)
     user = board_message(system, context)
 

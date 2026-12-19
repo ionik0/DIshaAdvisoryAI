@@ -292,9 +292,10 @@ async def test_database_down_is_reported_and_quota_given_back(world):
 
 
 async def test_round_two_on_plans_that_have_it(world, monkeypatch):
-    # A Pro plan, pointed at the free models only for this test (paid models aren't approved).
-    pro = plans.get_plan("pro_pack").model_copy(update={"models": ModelTier.FREE})
-    monkeypatch.setattr(service.plans, "current_plan", lambda user_id: pro)
+    # Growth (has the CFO), pointed at the free models only for this test (paid models aren't
+    # approved).
+    growth = plans.get_plan("growth").model_copy(update={"models": ModelTier.FREE})
+    monkeypatch.setattr(service.plans, "current_plan", lambda user_id: growth)
     world.llm.answers.extend([
         _plan(["cmo", "cfo"]),
         _finding(summary="CMO round one"), _finding(summary="CFO round one"),
@@ -316,3 +317,67 @@ async def test_paid_plan_without_an_approved_model_fails_cleanly(world, monkeypa
     events = await world.run()
     assert events[-1][1]["code"] == "board_failed"
     assert world.refunded()
+
+
+# --- usage (tokens and cost, rule 20) ---------------------------------------------------------
+
+
+def _usage_rows(world) -> list[dict]:
+    calls = [c for c in world.alpha.calls if c.sql.startswith("INSERT INTO model_usage")]
+    assert len(calls) == 1
+    return calls[0].params
+
+
+async def test_every_model_call_of_a_session_is_saved_per_model(world):
+    world.llm.answers.extend([_plan(["cmo", "funding_finder"]), "bad", _finding(), _verdict()])
+    world.saves_two_messages()
+
+    await world.run()
+
+    rows = {row["model"]: row for row in _usage_rows(world)}
+    # The Strategist planned and wrote the verdict; both agents ran, even the refused one.
+    assert rows["openai/gpt-oss-120b"]["calls"] == 2
+    assert rows["openai/gpt-oss-20b"]["calls"] == 2
+    expected_in = sum(len(c.user) // 4 for c in world.llm.calls)  # FakeLLM's token counts
+    assert sum(row["input_tokens"] for row in rows.values()) == expected_in
+    assert all(row["business_id"] == BID and row["chat_id"] == CID for row in rows.values())
+    assert all(row["kind"] == "board_session" for row in rows.values())
+
+
+async def test_a_failed_session_still_saves_its_usage(world):
+    world.llm.answers.extend([_plan(["cmo"]), _finding(), "not json", "still not json"])
+    events = await world.run()
+    assert events[-1][1]["code"] == "board_failed"
+    rows = {row["model"]: row for row in _usage_rows(world)}
+    assert rows["openai/gpt-oss-120b"]["calls"] == 3  # plan and two verdict tries
+    assert world.refunded()
+
+
+async def test_a_session_with_no_model_call_saves_no_usage(world):
+    world.alpha.answers.clear()
+    world.alpha.answers.append(DatabaseUnavailableError("alpha", "DPY-6005"))
+    await world.run()
+    assert not any(c.sql.startswith("INSERT INTO model_usage") for c in world.alpha.calls)
+
+
+def test_models_for_lists_the_strategist_and_specialist_models():
+    assert service.models_for(plans.get_plan("free")) == [
+        "openai/gpt-oss-120b", "openai/gpt-oss-20b"
+    ]
+
+
+def test_models_for_a_plan_without_approved_models_fails():
+    with pytest.raises(service.BoardFailedError):
+        service.models_for(plans.get_plan("pro_yearly"))
+
+
+def test_every_approved_model_has_a_price():
+    # A model with no price would be refused by usage.check_budget (fail closed).
+    from app.features.usage import service as usage
+
+    for plan in plans.catalogue().plans:
+        try:
+            models = service.models_for(plan)
+        except service.BoardFailedError:
+            continue  # paid models not approved yet
+        assert all(usage.price_known(model) for model in models)

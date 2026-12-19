@@ -14,6 +14,7 @@ from app.features.plans.config import (
     EXTRA_CALL_INR,
     EXTRA_CALL_PROMO_INR,
     PLANS,
+    TOKEN_BUNDLE_SIZE,
     TOKENS,
 )
 from app.features.plans.models import AgentRole, Catalogue, ModelTier, Plan, PlanId
@@ -39,6 +40,7 @@ _CATALOGUE = Catalogue(
     draft=DRAFT,
     plans=list(PLANS),
     tokens=list(TOKENS),
+    token_bundle_size=TOKEN_BUNDLE_SIZE,
     extra_call_inr=EXTRA_CALL_INR,
     extra_call_promo_inr=EXTRA_CALL_PROMO_INR,
 )

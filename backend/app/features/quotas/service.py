@@ -3,7 +3,7 @@
 The boardroom calls reserve() before running a board session (or deep research, or a quick
 task) and refund() if it then fails on our side. Two checks, both per founder:
 1. The plan's allowance for the period, counted in Alpha (durable: it is what the founder paid
-   for). Free: 3 board sessions a week, Monday to Sunday India time.
+   for). Free: 3 board sessions a week (Monday to Sunday India time) and 3 quick tasks a day.
 2. Fair use per day, counted in Redis (short-lived): stops scripts and resold accounts.
 Tokens come with billing (docs/ANSWERS.md, row 47).
 """
@@ -55,9 +55,20 @@ def next_refill(now: datetime) -> datetime:
     return datetime.combine(week_start(now) + timedelta(days=7), time(0, 0), tzinfo=IST)
 
 
-def _period_start(plan: Plan, now: datetime) -> date:
-    if plan.refill is Refill.WEEKLY:
-        return week_start(now)
+def _refill(plan: Plan, kind: Kind) -> Refill:
+    """Quick tasks have their own schedule (Free: per day); everything else follows the plan."""
+    if kind is Kind.QUICK_TASK:
+        return plan.quick_tasks_refill
+    return plan.refill
+
+
+def _period(plan: Plan, kind: Kind, now: datetime) -> tuple[date, datetime]:
+    """When the current allowance period for `kind` started, and when the next one starts."""
+    refill = _refill(plan, kind)
+    if refill is Refill.DAILY:
+        return now.astimezone(IST).date(), _midnight_ist(now)
+    if refill is Refill.WEEKLY:
+        return week_start(now), next_refill(now)
     # One-time packs start at purchase and monthly plans on the billing date: both come with
     # billing. Until then everyone is on Free, so this can't be reached.
     raise RuntimeError(f"Allowance periods for the {plan.name} plan need billing data.")
@@ -90,9 +101,9 @@ async def reserve(
     alpha = databases.get("alpha")
     period: date | None = None
     if limit is not None:
-        period = _period_start(plan, now)
+        period, refills_at = _period(plan, kind, now)
         if not await repository.use_one(alpha, user.user_id, kind.value, period, limit):
-            retry = {"Retry-After": _seconds_until(next_refill(now), now)}
+            retry = {"Retry-After": _seconds_until(refills_at, now)}
             raise ApiError(429, "allowance_used", "You have used all of this for now.", retry)
 
     fair_limit = _fair_use_limit(kind, fair_sessions, fair_tasks)
@@ -122,6 +133,10 @@ async def refund(databases: Databases, counters: Counters, reservation: Reservat
         await counters.take_one_back(reservation.fair_use_key)
 
 
+def _start(period: tuple[date, datetime] | None) -> date | None:
+    return None if period is None else period[0]
+
+
 async def _give_back(alpha: Database, user_id: str, kind: Kind, period: date | None) -> None:
     if period is not None:
         await repository.give_back(alpha, user_id, kind.value, period)
@@ -138,21 +153,32 @@ async def usage(
     """What the founder has used and has left this period, and their fair use today."""
     now = now or datetime.now(UTC)
     plan = plans.current_plan(user.user_id)
-    period = _period_start(plan, now)
-    rows = await repository.used_in_period(databases.get("alpha"), user.user_id, period)
+    # Each kind's current period (None when the plan has no fixed limit for it).
+    periods: dict[Kind, tuple[date, datetime] | None] = {}
+    for kind in Kind:
+        periods[kind] = None if _limit(plan, kind) is None else _period(plan, kind, now)
+
+    rows = await repository.used_in_periods(
+        databases.get("alpha"),
+        user.user_id,
+        board_session_start=_start(periods[Kind.BOARD_SESSION]),
+        deep_research_start=_start(periods[Kind.DEEP_RESEARCH]),
+        quick_task_start=_start(periods[Kind.QUICK_TASK]),
+    )
     used_by_kind = {row["kind"]: int(row["used"]) for row in rows}
 
     allowances = []
     for kind in Kind:
         limit = _limit(plan, kind)
         used = used_by_kind.get(kind.value, 0)
+        period = periods[kind]
         allowances.append(
             AllowanceOut(
                 kind=kind,
                 limit=limit,
                 used=used,
                 left=None if limit is None else max(0, limit - used),
-                refills_at=next_refill(now) if limit else None,
+                refills_at=period[1] if limit and period is not None else None,
             )
         )
 

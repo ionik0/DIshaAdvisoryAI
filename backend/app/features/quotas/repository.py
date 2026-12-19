@@ -27,9 +27,14 @@ _GIVE_BACK: LiteralString = (
     "WHERE user_id = :user_id AND kind = :kind AND period_start = :period_start AND used > 0"
 )
 
-_FOR_PERIOD: LiteralString = (
-    "SELECT kind, used FROM allowance_usage "
-    "WHERE user_id = :user_id AND period_start = :period_start FETCH FIRST :limit ROWS ONLY"
+# Each kind has its own current period (Free: sessions per week, quick tasks per day), so each
+# kind is matched with its own start date, all in one round trip. A NULL start matches nothing.
+_FOR_PERIODS: LiteralString = (
+    "SELECT kind, used FROM allowance_usage WHERE user_id = :user_id AND ("
+    "(kind = 'board_session' AND period_start = :board_session_start) "
+    "OR (kind = 'deep_research' AND period_start = :deep_research_start) "
+    "OR (kind = 'quick_task' AND period_start = :quick_task_start)"
+    ") FETCH FIRST :limit ROWS ONLY"
 )
 
 
@@ -49,6 +54,18 @@ async def give_back(alpha: Database, user_id: str, kind: str, period_start: date
     await alpha.execute(_GIVE_BACK, params)
 
 
-async def used_in_period(alpha: Database, user_id: str, period_start: date) -> list[Row]:
-    params = {"user_id": user_id, "period_start": period_start}
-    return await alpha.fetch_all(_FOR_PERIOD, params, limit=10)
+async def used_in_periods(
+    alpha: Database,
+    user_id: str,
+    board_session_start: date | None,
+    deep_research_start: date | None,
+    quick_task_start: date | None,
+) -> list[Row]:
+    """How many of each kind the founder used in that kind's current period."""
+    params = {
+        "user_id": user_id,
+        "board_session_start": board_session_start,
+        "deep_research_start": deep_research_start,
+        "quick_task_start": quick_task_start,
+    }
+    return await alpha.fetch_all(_FOR_PERIODS, params, limit=10)

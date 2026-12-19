@@ -7,7 +7,8 @@ from pathlib import Path
 from app.features.plans.service import AgentRole, ModelTier
 
 # Specialist models per plan tier. Only the Free tier (Groq free) is approved so far; paid models
-# for Starter and Pro need the user's yes first (rule 3, docs/DECISIONS.md open question 13).
+# for Starter, Growth and Pro need the user's yes first (rule 3, docs/DECISIONS.md open
+# question 13).
 SPECIALIST_MODELS: dict[ModelTier, str] = {
     ModelTier.FREE: "openai/gpt-oss-20b",
 }

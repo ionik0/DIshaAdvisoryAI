@@ -158,6 +158,20 @@ No new packages (httpx from 3b). Paths are relative to `kb/`.
 | Content loading | `scripts/kb_content.py` loads content only as a pending batch (one transaction) and makes it live only with `approve`; `check` validates without a DB. | `scripts/kb_content.py` | K2, K12 | `test_every_content_file_is_valid_and_registered` |
 | Nothing saved | Web results live only in the 24-hour memory cache; saving them to the KB needs review (Slice 6). Questions are never logged. | `app/features/websearch/service.py` | LLM04 (poisoning); Rule 26 | n/a |
 
+## 2026-12-17: Minimal frontend (frontend/)
+
+New packages (user approved, ANSWERS row 67): next 16.5.3, react and react-dom 19.3.1, typescript
+6.0.3, @types/react, @types/react-dom, @types/node 20, locked with hashes in `frontend/pnpm-lock.yaml`.
+
+| Control | What it does | Files | Standards |
+|---|---|---|---|
+| No HTML from the API | Everything from the backend, model answers included, is rendered as React text, which is escaped. No `dangerouslySetInnerHTML` anywhere. | `frontend/src/features/**` | LLM05; rule 30 |
+| One origin | The browser calls `/api/*` on the Next.js server, which forwards to the backend. The backend keeps CORS closed. | `frontend/next.config.ts` | ASVS V3, V13 |
+| Development sign-in only | Calls send the token `dev`, which the backend accepts only with `DEV_SIGN_IN=true` and refuses in production. Clerk replaces it in the real frontend. | `frontend/src/shared/lib/api.ts` | ASVS V6 |
+| Errors leak nothing | Only the backend's `detail` and `request_id` are shown; 422 answers become one general sentence. | `frontend/src/shared/lib/api.ts` | ASVS V16 |
+| No framework banner | `poweredByHeader: false`. | `frontend/next.config.ts` | ASVS V13 |
+| Input limits match the backend | Question 2,000 characters, names and titles 80. The backend checks again. | `frontend/src/features/**` | ASVS V2 |
+
 ## 2026-12-16: KB Slice 3b (local models and /embed)
 
 New packages in `kb/` (approved): onnxruntime 1.32.0, tokenizers 0.23.3 (pinned below 1.0, whose API changed), httpx 0.29.0 (moved from dev-only to runtime). OSV showed no known vulnerabilities for them or their new sub-dependencies (numpy, protobuf, pyyaml, tqdm, huggingface-hub) on 2026-12-16. Paths are relative to `kb/`.

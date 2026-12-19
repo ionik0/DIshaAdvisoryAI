@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from decimal import Decimal
 from enum import StrEnum
 
 from pydantic import BaseModel, ConfigDict
@@ -22,7 +23,7 @@ class AgentRole(StrEnum):
 class PlanId(StrEnum):
     FREE = "free"
     STARTER = "starter"
-    PRO_PACK = "pro_pack"
+    GROWTH = "growth"
     PRO_MONTHLY = "pro_monthly"
     PRO_YEARLY = "pro_yearly"
 
@@ -40,14 +41,15 @@ class ModelTier(StrEnum):
     """Which models a plan's agents run on (model names are in docs/BOARD.md)."""
 
     FREE = "free"  # Groq free tier
-    STARTER = "starter"  # better models for the Starter board
-    PREMIUM = "premium"  # best models
+    BETTER = "better"  # better models: the Starter and Growth boards
+    PREMIUM = "premium"  # best models: Pro
 
 
 class Refill(StrEnum):
     """When a plan's allowances come back."""
 
-    WEEKLY = "weekly"
+    DAILY = "daily"  # midnight India time
+    WEEKLY = "weekly"  # Monday 00:00 India time
     NEVER = "never"  # one-time packs: everything at once, nothing refills
     MONTHLY = "monthly"  # on the billing date
 
@@ -61,12 +63,14 @@ class WhenUsedUp(StrEnum):
 
 
 class Plan(BaseModel):
-    """One plan. Counts are per refill period (`refill`); `None` means no fixed limit (fair use)."""
+    """One plan. Counts are per refill period (`refill`; quick tasks use `quick_tasks_refill`).
+    `None` means no fixed limit (fair use)."""
 
     model_config = ConfigDict(frozen=True)
 
     id: PlanId
     name: str
+    label: str | None  # the tag on the plan card, for example "MVP stage"
     price_inr: int
     billing: Billing
     agents: tuple[AgentRole, ...]  # always includes the Strategist
@@ -76,19 +80,28 @@ class Plan(BaseModel):
     when_used_up: WhenUsedUp
     deep_research: int
     quick_tasks: int | None
+    quick_tasks_refill: Refill  # Free gets quick tasks per day, not per week
     calls: int
+    ad_images: int
     seats: int
     carry_over_sessions: int  # unused premium sessions kept at refill
     expires_after_months: int | None  # one-time packs only
+    expires_after_extra_days: int = 0  # added to expires_after_months (Growth: 3 months + 15 days)
+    # Months of use added free on top of what is paid for (Pro yearly: 12 paid + 1 free = 13).
+    free_months: int = 0
     # Round 2: agents see each other's findings and answer once more. Costs one more model call
     # per agent, so only paid plans have it (docs/ANSWERS.md, row 51).
     discussion_round: bool = False
     extras: tuple[str, ...] = ()
+    # What this plan adds to the plan before it (display text from the pricing PDF). Most of these
+    # services are not built yet.
+    services: tuple[str, ...] = ()
 
 
 class TokenType(StrEnum):
     FREE_BOARD = "free_board"
     STARTER_BOARD = "starter_board"
+    GROWTH_BOARD = "growth_board"
     PRO_BOARD = "pro_board"
 
 
@@ -100,15 +113,19 @@ class Token(BaseModel):
     id: TokenType
     name: str
     price_inr: int
+    # Price of a bundle of `token_bundle_size` tokens (Catalogue). Can have paise, so Decimal
+    # (CLAUDE.md rule 25; docs/ANSWERS.md, row 64).
+    bundle_price_inr: Decimal
     runs: PlanId  # the board it runs: this plan's agents and models
     valid_months: int
 
 
 class Catalogue(BaseModel):
-    """GET /api/plans. ``draft`` stays true while values in the pricing PDF are "Suggested"."""
+    """GET /api/plans. ``draft`` stays true until Disha confirms every value."""
 
     draft: bool
     plans: list[Plan]
     tokens: list[Token]
+    token_bundle_size: int
     extra_call_inr: int
     extra_call_promo_inr: int

@@ -1,0 +1,113 @@
+"use client";
+
+// Ask the board one question and watch it work: planning, each agent, the discussion, the answer.
+
+import Link from "next/link";
+import { type FormEvent, useState } from "react";
+
+import { errorText } from "@/shared/lib/api";
+import { agentName } from "@/shared/lib/format";
+import { ErrorLine } from "@/shared/ui/Status";
+
+import { askBoard } from "../api";
+import type { VerdictEvent } from "../types";
+import { VerdictView } from "./VerdictView";
+
+const MAX_QUESTION_CHARS = 2000; // the backend refuses longer questions
+
+const STEP_TEXT: Record<string, string> = {
+  reading: "Reading your business and earlier answers",
+  planning: "The Strategist is planning who should answer",
+  discussing: "The board is discussing",
+  writing: "The Strategist is writing the answer",
+};
+
+type Props = { chatId: string; businessId: string; onFinished: () => void };
+
+export function AskBoard({ chatId, businessId, onFinished }: Props) {
+  const [question, setQuestion] = useState("");
+  const [running, setRunning] = useState(false);
+  const [progress, setProgress] = useState<string[]>([]);
+  const [verdict, setVerdict] = useState<VerdictEvent | null>(null);
+  const [clarify, setClarify] = useState<string | null>(null);
+  const [newFacts, setNewFacts] = useState(0);
+  const [error, setError] = useState<string | null>(null);
+
+  function onEvent(name: string, data: unknown) {
+    const event = data as Record<string, unknown>;
+    if (name === "status") {
+      const step = String(event.step);
+      setProgress((lines) => [...lines, STEP_TEXT[step] ?? step]);
+    } else if (name === "agent_started") {
+      setProgress((lines) => [...lines, `${agentName(String(event.agent))} is working`]);
+    } else if (name === "agent_done") {
+      const who = agentName(String(event.agent));
+      const line = event.ok ? `${who} finished` : `${who} could not answer`;
+      setProgress((lines) => [...lines, line]);
+    } else if (name === "verdict") {
+      setVerdict(data as VerdictEvent);
+    } else if (name === "clarify") {
+      setClarify(String(event.question));
+    } else if (name === "facts") {
+      setNewFacts(Array.isArray(event.pending) ? event.pending.length : 0);
+    } else if (name === "error") {
+      setError(String(event.detail));
+    }
+  }
+
+  async function submit(formEvent: FormEvent) {
+    formEvent.preventDefault();
+    setRunning(true);
+    setProgress([]);
+    setVerdict(null);
+    setClarify(null);
+    setNewFacts(0);
+    setError(null);
+    try {
+      await askBoard(chatId, question, onEvent);
+      setQuestion("");
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setRunning(false);
+      onFinished(); // the question and answer are now saved in the session
+    }
+  }
+
+  return (
+    <>
+      <form onSubmit={submit} className="box">
+        <label>
+          Your question ({question.length} of {MAX_QUESTION_CHARS} characters)
+          <textarea value={question} onChange={(e) => setQuestion(e.target.value)}
+            maxLength={MAX_QUESTION_CHARS} rows={5} required disabled={running} />
+        </label>
+        <button type="submit" disabled={running || question.trim() === ""}>
+          {running ? "The board is working..." : "Ask the board"}
+        </button>
+      </form>
+
+      {progress.length > 0 && (
+        <ul className="progress">
+          {progress.map((line, index) => (
+            <li key={index}>{line}</li>
+          ))}
+        </ul>
+      )}
+      {error && <ErrorLine text={error} />}
+      {clarify && (
+        <p className="box">
+          <strong>The Strategist needs to know more:</strong> {clarify}
+        </p>
+      )}
+      {verdict && <VerdictView event={verdict} />}
+      {newFacts > 0 && (
+        <p>
+          The board spotted {newFacts} new fact(s) about your business.{" "}
+          <Link href={`/businesses/${businessId}`}>Confirm or reject them</Link> before the board
+          uses them.
+        </p>
+      )}
+    </>
+  );
+}
