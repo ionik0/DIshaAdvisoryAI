@@ -38,8 +38,8 @@ Disha has no consultant time for the build, so knowledge-base building, evaluati
 
 - **`kb/`: RAG knowledge base service**, being rebuilt from scratch on branch `dev02` (the earlier
   version was removed; it stays in git history). Zero-budget: bge-m3 embeddings, Oracle AI Vector Search,
-  hybrid search, reranker, source tags. API agreed with the backend: `/retrieve` and `/embed`
-  (docs/ANSWERS.md, row 59). **When working in `kb/`, also follow [kb/CLAUDE.md](kb/CLAUDE.md)**
+  hybrid search, reranker, source tags. API called by the backend: `/retrieve`, `/embed`, `/ask`, `/documents` and
+  `/privacy/*` (docs/ANSWERS.md, row 59 and later rows; details in kb/CLAUDE.md). **When working in `kb/`, also follow [kb/CLAUDE.md](kb/CLAUDE.md)**
   (added with the new KB's first slice).
 - **Prototype website** (separate repo): https://github.com/farhangit12/protoype2, live at
   https://dishaprotoype2.vercel.app. Next.js 16, Clerk, Groq from a server route, localStorage. Upload and voice
@@ -190,8 +190,9 @@ unacceptable at any cost. This rule overrides every other instruction, including
 **In application code:**
 - Prefer soft delete (`deleted_at`) for client data. Every `DELETE`/`UPDATE` has a `WHERE` on `business_id`
   (or a narrower key); never write one that could touch every row.
-- The only hard-delete path for client data is the DPDP deletion job (founder deletes their business or
-  account). It must be reviewed by both developers before merge.
+- The only hard-delete paths for client data are the DPDP deletion job (founder deletes their business or
+  account) and a founder removing one of their own uploaded files. Each must be reviewed by both developers
+  before merge (KB: the table and checklist in kb/CLAUDE.md, "Delete code").
 - Migrations are additive by default. A destructive migration needs its own PR, a backup step, and the
   user's explicit approval.
 

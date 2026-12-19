@@ -37,7 +37,7 @@ Ask the user before acting on any of these.
 - **Why:** The old code was a stopgap: not structured to the current rules (security 21-40, slices) and
   out of date with the plans and backend. Keeping it next to the new one would cause confusion.
 - **Consequence:** The old code stays in git history (before this commit). The backend talks to the new KB
-  only through the agreed `/retrieve` and `/embed` API (docs/ANSWERS.md, row 59).
+  only through its API: `/retrieve` and `/embed` (docs/ANSWERS.md, row 59), later `/ask`, `/documents` and `/privacy/*` (kb/CLAUDE.md).
 
 ## 2026-12-03: Memory: facts spotted in the verdict call, confirmed by the founder
 - **Decision:** The Strategist's verdict call also returns a short summary and the facts it saw
@@ -223,6 +223,8 @@ Ask the user before acting on any of these.
   infra (accounts, DBs, models) can be swapped by config.
 
 ## 2026-11-29: RAG pipeline moved into this repo as `kb/`; KB DB on Account C
+- **Superseded on 2026-12-04** (entry above): the imported KB was removed and rebuilt from scratch; it is
+  called with HMAC-signed requests, not `X-API-Key`. The KB DB location (Account C) still stands.
 - **Decision:** `farhangit12/RAG-KB-system` branch `rag-pipeline` imported under `kb/` with full history
   (git subtree), with the owner's agreement. KB DB is Account C's Autonomous DB #1. The KB service runs on VM-B
   and the main backend calls it over HTTP with `X-API-Key`. The `dev0` branch is not imported (paid stack).

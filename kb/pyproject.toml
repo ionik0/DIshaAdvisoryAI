@@ -1,0 +1,50 @@
+[project]
+name = "disha-kb"
+version = "0.1.0"
+description = "Disha AI knowledge base: ingestion, retrieval and cited passages for the boardroom."
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn>=0.30",
+    "pydantic>=2.7",
+    "pydantic-settings>=2.3",
+    "oracledb>=26.2",
+    "sqlalchemy>=2.0",  # used by alembic only
+    "alembic>=1.20.1",
+    "onnxruntime>=1.32.0",  # runs the int8 models on CPU
+    "tokenizers>=0.21,<1",  # prepares text for the models (1.0 changed its API)
+    "httpx>=0.29.0",  # model download, web search; also the TestClient
+    "presidio-analyzer>=2.2.366",
+    "pypdf>=7.4.1",
+    "python-docx>=1.2.0",
+    "en-core-web-lg",
+    "rapidocr>=3.10.1",
+    "pypdfium2>=5.15.2",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0",
+    "ruff>=0.6",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+# Same set as backend/: correctness, style, security (S, incl. S608 string-built SQL),
+# blocking calls in async code, slow patterns, silent catch-alls, print().
+select = ["E", "F", "I", "B", "UP", "SIM", "S", "ASYNC", "PERF", "BLE", "T20"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S105", "S106"]
+"scripts/**" = ["T201"]  # command-line scripts report progress with print
+
+[tool.uv.sources]
+en-core-web-lg = { url = "https://github.com/explosion/spacy-models/releases/download/en_core_web_lg-3.8.0/en_core_web_lg-3.8.0-py3-none-any.whl" }

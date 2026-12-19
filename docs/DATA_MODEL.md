@@ -66,10 +66,16 @@ chat_summaries  (chat_id PK, business_id, summary, embedding VECTOR, updated_at)
   `VECTOR(1024, FLOAT32)`. Use the same model for chat summaries so only one model is loaded.
 - **KB retrieval** (from the RAG pipeline): embed the question → vector search + Oracle Text keyword search →
   drop expired items (`valid_until`) → reciprocal rank fusion (k = 60) → profile boost (sector, location)
-  → rerank top 20 with `bge-reranker-v2-m3` → keep 3 with score ≥ 0.2. If nothing passes, return a fixed
-  "not in the knowledge base" reply without calling the LLM.
-- **KB visibility:** `public`, `internal` (never indexed), `private` (one founder's upload; needs `business_id`).
-  Enforced inside the query.
+  → rerank top 20 with `bge-reranker-v2-m3` → keep 3 with score ≥ 0.1 (set from the offline eval). If
+  nothing passes, the KB tries its trusted-site web fallback; if that finds nothing too, it answers
+  `found = false`, without calling an LLM.
+- **KB figures:** `kb_benchmarks` rows carry an industry (one of the 14, or `all` for country-wide figures such as
+  inflation), a unit, year, country or GLOBAL, and an expiry; they come from the dataset loaders after review.
+- **KB visibility:** a row with no `business_id` is shared Disha content; a row with a `business_id` is one
+  founder's private upload (collection `uploads`, `batch_id` = the backend's document ID, live at once, personal
+  details already removed) and is returned only to that business. Enforced inside the query and again by the
+  database (VPD on `kb_chunks` and `kb_feedback`, keyed by the connection's client identifier, migration 0002).
+  `hidden_at` is set when a founder deletes a business but keeps its data; hidden rows are never retrieved.
 
 ## Rules
 
@@ -102,3 +108,6 @@ chat_summaries  (chat_id PK, business_id, summary, embedding VECTOR, updated_at)
 
 DPDP deletion: deleting a user must remove their rows from Alpha, every sessions DB, KB (document chunks),
 Maintenance, Object Storage and the copies/dumps lifecycle. Keep a single deletion job that knows every location.
+For the KB it calls `POST /privacy/hide`, `/privacy/restore` and `/privacy/delete` (kb/CLAUDE.md); the job, not the
+KB, owns the keep-or-delete choice, the 1-year timer and the reminder email. Nightly KB dumps still hold deleted rows
+until they roll over; that lifecycle is part of the job.

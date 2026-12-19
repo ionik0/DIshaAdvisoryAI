@@ -1,0 +1,52 @@
+# Source register (K1): nothing is loaded from a source that is not listed here.
+# Each entry records the licence and when its terms were checked.
+
+[[source]]
+id = "disha-advisory"
+name = "Disha Advisory"
+url = "https://disha-advisory-vert.vercel.app"
+licence = "Disha's own content"
+terms_checked_on = 2026-12-09
+reviewer = "lead"
+tag_type = "Disha Method"
+refresh = "on_update"
+
+[[source]]
+id = "disha-services-pricing"
+name = "Disha Services and Pricing"
+url = "https://disha-advisory-vert.vercel.app"
+licence = "Disha's own content (document shared by the Founder, received 2026-12-10)"
+terms_checked_on = 2026-12-10
+reviewer = "lead"
+tag_type = "About Disha"
+refresh = "on_update"
+
+[[source]]
+id = "world-bank"
+name = "World Bank"
+url = "https://data.worldbank.org"
+licence = "CC BY 4.0 (World Development Indicators): commercial use allowed with credit to the World Bank"
+terms_checked_on = 2026-12-18
+reviewer = "developer"
+tag_type = "Market Data"
+refresh = "quarterly"
+
+[[source]]
+id = "data-gov-in"
+name = "Open Government Data Platform India"
+url = "https://data.gov.in"
+licence = "Government Open Data License - India (GODL): commercial use allowed with credit to the provider, source and dataset web address; no suggestion of government endorsement"
+terms_checked_on = 2026-12-18
+reviewer = "developer"
+tag_type = "Market Data"
+refresh = "yearly"
+
+[[source]]
+id = "sec-form-d"
+name = "U.S. Securities and Exchange Commission (Form D data)"
+url = "https://www.sec.gov/data-research/sec-markets-data/form-d-data-sets"
+licence = "Public information: may be copied and shared without the SEC's permission; cite the SEC; no SEC seal or logos"
+terms_checked_on = 2026-12-19
+reviewer = "developer"
+tag_type = "Market Data"
+refresh = "quarterly"
