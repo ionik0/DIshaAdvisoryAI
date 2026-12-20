@@ -27,6 +27,12 @@ decisions      (decision_id PK, business_id FK, chat_id, text, follow_up_on, out
 ```
 allowance_usage (user_id FK, kind, period_start, used)   built; PK (user_id, kind, period_start);
                 kind board_session|deep_research|quick_task; Free periods start Monday, India time
+model_usage    (usage_id PK, user_id FK, business_id FK, chat_id FK, kind, model, calls,
+                input_tokens, output_tokens, cost_usd, created_at)   built; one row per session and
+                model; cost_usd NUMBER(12,6), NULL only if a model had no price; index
+                (business_id, created_at); the DPDP deletion job must include it
+daily_spend    (spend_day PK, cost_usd)   built; paid-model spending per India-time day, all
+                founders together (no client data), for DAILY_SPEND_LIMIT_USD
 ```
 
 Still to design with `billing`: the founder's current plan and its validity, tokens bought (type,

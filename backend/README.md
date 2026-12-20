@@ -6,7 +6,7 @@ read the "Code structure" section of the root `CLAUDE.md` first.
 Status: features are built one at a time. Built so far: `calculators`, the security baseline in
 `app/core/` (see docs/SECURITY_UPDATES.md), the DB foundation, `users` (Clerk sign-in; every
 endpoint except `/api/health` needs it), `consent`, `businesses`, `sessions`, `plans`, `quotas`,
-`agents`, `boardroom` + `verdicts` and `memory`.
+`agents`, `boardroom` + `verdicts`, `memory` and `usage`.
 Stages were removed on 2026-12-03 and replaced by plans (docs/DECISIONS.md).
 
 ## Build order
@@ -14,10 +14,11 @@ Stages were removed on 2026-12-03 and replaced by plans (docs/DECISIONS.md).
 One feature at a time; each is tested and approved before the next (CLAUDE.md, "Feature loop").
 
 Built: calculators -> DB foundation -> users -> consent -> businesses -> sessions -> plans (replaced
-the earlier `stages` feature) -> quotas -> agents -> boardroom + verdicts -> memory.
+the earlier `stages` feature) -> quotas -> agents -> boardroom + verdicts -> memory -> usage.
 
-Next: KB client (once the teammate building `kb/` confirms its API) -> 12. uploads -> 13. voice ->
-14. consultant (calls per plan) -> 15. privacy. Later: billing (Topmate purchases, tokens), team seats.
+Next: voice -> consultant (calls per plan) -> privacy -> billing (Topmate purchases, tokens; waits
+on how payments reach the backend). KB client and uploads wait for the teammate building `kb/` to
+confirm its API. Later: team seats.
 
 ## Not done yet (as of 2026-12-17)
 
@@ -38,7 +39,6 @@ Parts of built features that wait for something:
   Growth 3 months + 15 days) and the yearly free month are not enforced.
 - **Paid models**: only the Groq free models are wired up. Starter, Growth and Pro models need your
   yes for each paid API (CLAUDE.md rule 3). Model swap and the priority queue are not built.
-- **Session cost**: the cost of each board session is not recorded yet (CLAUDE.md rule 20).
 - **Verdict judge**: verdicts are checked by code (shape and numbers); a second model check is later.
 - **Free plan extras**: what Free keeps from "Included in every paid plan" is undecided.
 - **Celery workers**: none yet; every board session runs inside the request.
@@ -78,8 +78,9 @@ Instead of setting `APP_ENV` in each terminal, you can put `APP_ENV=development`
    a password, starts a local TEST Oracle database (`disha-oracle-test`, port 1521 on this PC only,
    users `DISHA_TEST` and `DISHA_SESSIONS_TEST`), applies the migrations, and prints the lines to
    put in `backend/.env`. It never deletes anything. Stop it with `docker stop disha-oracle-test`.
-2. Put those lines in `backend/.env` (with your password), including `APP_ENV=development` and
-   `DEV_SIGN_IN=true`.
+2. Put those lines in `backend/.env` (with your password), including `APP_ENV=development`.
+   Keep `DEV_SIGN_IN=false` to sign in with Clerk through the frontend. Set it to `true` only to
+   test in Swagger with the token `dev`: while it is on, Clerk tokens are not accepted.
 3. From `backend/`, start the server: `.\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --port 8000`
    (or, if the virtual environment is switched on, `python -m uvicorn ...`; `python -m uv` only
    works with the main Python, where uv is installed).
@@ -114,6 +115,7 @@ From env vars or `backend/.env` (gitignored). With none set, the app runs as pro
 | `REDIS_URL` | empty | Redis (Valkey) for fair-use counters, for example `redis://localhost:6379/0`. Required in production; empty in development keeps counts in memory |
 | `FAIR_USE_SESSIONS_PER_DAY` | `10` | Board sessions per founder per day (pricing PDF, Suggested) |
 | `FAIR_USE_QUICK_TASKS_PER_DAY` | `30` | Quick tasks per founder per day (Suggested) |
+| `DAILY_SPEND_LIMIT_USD` | `0` | Most US dollars sessions on paid models may spend per India-time day, all founders together (0 to 1000, 2 decimals). 0 keeps paid models off. Free models are never limited by it |
 | `DEV_SIGN_IN` | `false` | Development only: the token `dev` signs in as `user_dev`. Production refuses to start with it on |
 | `MAX_BUSINESSES_PER_USER` | `20` | Most businesses one founder may have (also the list page size) |
 | `MAX_SESSIONS_PER_BUSINESS` | `1000` | Most sessions one business may have |
@@ -168,6 +170,7 @@ backend/
       verdicts/        Viable / Viable with conditions / Not viable, pivots on request
       memory/          confirmed business facts, rolling window
       quotas/          plan sessions left, tokens, fair-use limits
+      usage/           model tokens and cost per session, daily limit on paid spending
       voice/           voice questions (English, Hinglish)
       uploads/         founder documents
       consultant/      Personalised Call requests
@@ -186,6 +189,29 @@ Each feature folder holds `models.py`, `service.py` (the only entry point for ot
 `repository.py`, and `routes.py` / `tasks.py` when needed.
 
 ## Built features
+
+### usage
+Records what each session costs in model tokens, and keeps paid-model spending under a daily limit
+(CLAUDE.md rule 20). No endpoints: founders don't see costs, and there is no admin role yet.
+- Every model call of a board session goes through `usage.Meter`, which counts calls and tokens
+  per model, including verdict retries and agents whose answers were refused.
+- At the end of the session, also after a failure, one `model_usage` row per model is saved in
+  Alpha (business, user, session, kind, model, calls, tokens in and out, cost). One round trip.
+- Cost = tokens x the model's price in `app/features/usage/config.py` (US dollars per million
+  tokens, `Decimal`, kept to a millionth of a dollar). The Groq free models cost 0. A paid model
+  gets its price there only after the user approves that API.
+- Paid spending is added to `daily_spend` (one row per India-time day, no client data).
+- Before a session starts, `POST /api/sessions/{chat_id}/ask` checks the plan's models: free models
+  always pass (no DB call). Paid models pass only while today's spending is below
+  `DAILY_SPEND_LIMIT_USD` (0 by default, so paid models are off). A model with no price is
+  refused. Refusals are 503 `board_unavailable` with one fixed message, before any quota is used.
+- The limit is checked before each session, so sessions running at the same time can go over it
+  by their own worst-case cost (bounded by the token budget). The hard ceiling is prepaid credit
+  at the provider with auto-recharge off.
+- Logs: counts and cost only (models, calls, tokens, cost), no IDs or text. A failed save is
+  logged and never hides the founder's answer.
+- Not yet: deep research and quick tasks (they will use the same Meter), cost reports, a separate
+  limit per provider.
 
 ### memory
 Business facts the board remembers, and short summaries of earlier answers.
@@ -208,7 +234,8 @@ Business facts the board remembers, and short summaries of earlier answers.
 Ask the board one question and get one checked verdict, streamed.
 - `POST /api/sessions/{chat_id}/ask` (sign-in and consent), body `{"question"}` (1-2,000
   characters, trimmed). Before the stream starts: your own session (else 404), a model API set
-  up (else 503), and a board session left in your quota (else 429 or 403).
+  up and paid-model spending under today's limit (else 503, see "usage"), and a board session
+  left in your quota (else 429 or 403).
 - Then server-sent events: `status` (reading, planning, discussing, writing), `agent_started`,
   `agent_done`, and finally `verdict`, `clarify` or `error` (`board_busy`, `board_failed`,
   `unavailable`).

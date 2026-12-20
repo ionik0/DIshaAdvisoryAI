@@ -32,6 +32,21 @@ Ask the user before acting on any of these.
 15. **Deep research and quick tasks:** what each one does.
 16. **Arguers and Deep mode** from the old stage design: keep in some form, or drop?
 
+## 2026-12-18: Usage: tokens and cost per session, a daily limit on paid spending
+- **Decision:** A new `usage` feature. A Meter wraps the model client for each session and counts
+  every call's tokens per model; the session's usage is saved per model in `model_usage`, also
+  after a failure. Prices live in `usage/config.py` (dollars per million tokens, Decimal); a
+  model with no price can't be used. Paid spending is added to `daily_spend` (one row per day),
+  and a session on paid models starts only while today's total is below
+  `DAILY_SPEND_LIMIT_USD`, which is 0 by default (paid models off). Prepaid credit with
+  auto-recharge off is the hard ceiling at the provider.
+- **Why:** Rule 20 (record the cost of each session). Paid models must start costing only when
+  paying founders use them, and a bug or a busy day must not run up a bill (docs/ANSWERS.md,
+  row 72). A one-row daily total keeps the check fast and avoids adding up client rows.
+- **Consequence:** The check runs before a session, so sessions running at the same moment can
+  go over the limit by their own worst case (bounded by the token budget). One limit covers all
+  providers for now. Deep research and quick tasks will use the same Meter when built.
+
 ## 2026-12-03: Memory: facts spotted in the verdict call, confirmed by the founder
 - **Decision:** The Strategist's verdict call also returns a short summary and the facts it saw
   in the question (no extra model call). Facts come from a fixed list; code keeps one only if its

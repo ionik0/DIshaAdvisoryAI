@@ -1,10 +1,22 @@
 // Calls to the backend. Every feature uses these, so they live in shared/.
 //
 // The browser calls /api/... on this Next.js server, which forwards it to the backend
-// (next.config.ts). Sign-in for now is the development token "dev": the backend accepts it only
-// with DEV_SIGN_IN=true, which it refuses in production. Clerk sign-in comes later.
+// (next.config.ts). Every call carries the founder's Clerk session token, which the backend
+// checks. For local testing without Clerk, NEXT_PUBLIC_DEV_SIGN_IN=true sends the development
+// token "dev" instead; the backend accepts it only with DEV_SIGN_IN=true and refuses it in
+// production.
 
 const DEV_TOKEN = "dev";
+export const DEV_SIGN_IN = process.env.NEXT_PUBLIC_DEV_SIGN_IN === "true";
+
+// Where session tokens come from. The auth feature sets it to Clerk's getToken once Clerk has
+// loaded. Clerk keeps tokens short-lived and refreshes them, so one is asked for on every call.
+type TokenSource = () => Promise<string | null>;
+let tokenSource: TokenSource | null = null;
+
+export function setTokenSource(source: TokenSource | null): void {
+  tokenSource = source;
+}
 
 /** A refused request. `message` is the backend's `detail`, safe to show. */
 export class ApiError extends Error {
@@ -20,8 +32,11 @@ export class ApiError extends Error {
   }
 }
 
-function authHeaders(): Record<string, string> {
-  return { Authorization: `Bearer ${DEV_TOKEN}` };
+/** The Authorization header, or none when signed out (the backend then answers 401). */
+async function authHeaders(): Promise<Record<string, string>> {
+  if (DEV_SIGN_IN) return { Authorization: `Bearer ${DEV_TOKEN}` };
+  const token = tokenSource ? await tokenSource() : null;
+  return token ? { Authorization: `Bearer ${token}` } : {};
 }
 
 async function toError(response: Response): Promise<ApiError> {
@@ -45,7 +60,7 @@ async function toError(response: Response): Promise<ApiError> {
 }
 
 export async function apiGet<T>(path: string): Promise<T> {
-  const response = await fetch(path, { headers: authHeaders(), cache: "no-store" });
+  const response = await fetch(path, { headers: await authHeaders(), cache: "no-store" });
   if (!response.ok) throw await toError(response);
   return (await response.json()) as T;
 }
@@ -53,7 +68,7 @@ export async function apiGet<T>(path: string): Promise<T> {
 export async function apiPost<T>(path: string, body: unknown): Promise<T> {
   const response = await fetch(path, {
     method: "POST",
-    headers: { ...authHeaders(), "Content-Type": "application/json" },
+    headers: { ...(await authHeaders()), "Content-Type": "application/json" },
     body: JSON.stringify(body ?? {}),
   });
   if (!response.ok) throw await toError(response);
@@ -71,7 +86,7 @@ export async function apiStream(
 ): Promise<void> {
   const response = await fetch(path, {
     method: "POST",
-    headers: { ...authHeaders(), "Content-Type": "application/json" },
+    headers: { ...(await authHeaders()), "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
   if (!response.ok || response.body === null) throw await toError(response);
@@ -107,6 +122,7 @@ function handleBlock(block: string, onEvent: (name: string, data: unknown) => vo
 /** The message to show for any error thrown by the functions above. */
 export function errorText(error: unknown): string {
   if (error instanceof ApiError) {
+    if (error.status === 401) return "Please sign in to see this.";
     return error.requestId ? `${error.message} (request ${error.requestId})` : error.message;
   }
   return "Could not reach the server. Is the backend running?";

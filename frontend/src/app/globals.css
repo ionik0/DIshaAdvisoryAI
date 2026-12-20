@@ -23,6 +23,10 @@ nav {
   gap: 16px;
 }
 
+.auth-bar {
+  margin-left: auto;
+}
+
 a {
   color: #000;
 }

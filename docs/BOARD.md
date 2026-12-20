@@ -118,6 +118,17 @@ limits. Every agent's working state is written to the sessions DB.
 Verdict shown to user: up to 6 KB (~1,500 tokens). Verdict summary used in context: up to 0.6 KB (~150 tokens).
 Full stored record (verdict + agent outputs): up to 60 KB, stored only, never sent whole.
 
+## Cost control (usage feature, built)
+
+| Layer | How |
+|---|---|
+| Per call | The token budget above; `max_tokens` is set in code on every call |
+| Per session | The plan's board fixes the number of calls. Worst case: Starter 8 calls (48,000 in, about 10,800 out), Growth 10 (60,000 / 13,800), Pro 14 (84,000 / 19,800) |
+| Per founder | Quotas: sessions per plan and fair use per day |
+| Recorded | Tokens and cost per session and model (`model_usage`) |
+| Per day | Paid models only while today's paid spending is below `DAILY_SPEND_LIMIT_USD` (0 = off) |
+| Hard ceiling | Prepaid credit at each paid provider, auto-recharge off (when paid APIs are approved) |
+
 ## Rolling window of four responses
 
 - Generating response N: response N−1 in full + summaries of N−4…N−2 + the four matching questions.

@@ -5,16 +5,42 @@ computer. It is not the final design.
 
 ## Run it
 
-1. Start the backend on port 8000 (see `backend/README.md`, "Manual testing on your PC"), with
-   `APP_ENV=development` and `DEV_SIGN_IN=true` in `backend/.env`.
-2. From `frontend/`: `pnpm install` once, then `pnpm dev`.
-3. Open http://localhost:3000.
+1. Start the backend on port 8000 (see `backend/README.md`, "Manual testing on your PC").
+2. Set up sign-in (below) in `frontend/.env.local` (never committed; `.env*` is gitignored).
+3. From `frontend/`: `pnpm install` once, then `pnpm dev`.
+4. Open http://localhost:3000.
 
 The browser calls `/api/...` on the Next.js server, which forwards it to the backend
 (`next.config.ts`; change the address with `BACKEND_URL`). So the backend needs no CORS settings.
 
-Sign-in: every call sends the development token `dev`, which the backend accepts only with
-`DEV_SIGN_IN=true` (refused in production). Clerk sign-in comes with the real frontend.
+## Sign-in
+
+**With Clerk (normal).** Create a Clerk application (free tier) and copy its development keys.
+
+`frontend/.env.local`:
+
+| Variable | Value |
+|---|---|
+| `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` | `pk_test_...` from Clerk, API keys |
+| `CLERK_SECRET_KEY` | `sk_test_...` from Clerk, API keys (secret: never commit or share) |
+
+`backend/.env` (same Clerk application):
+
+| Variable | Value |
+|---|---|
+| `CLERK_JWT_KEY` | Clerk, API keys, "Show JWT public key" (PEM) |
+| `CLERK_ISSUER` | the Frontend API URL, `https://<something>.clerk.accounts.dev` |
+| `CLERK_AUTHORIZED_PARTIES` | `["http://localhost:3000"]` |
+
+Signed out, the header shows **Sign in**; `/businesses`, `/sessions/...` and `/usage` send you
+to sign in first. Every backend call carries your Clerk session token, which the backend checks.
+Without keys, Clerk runs in its development "keyless" mode, but the backend can't check those
+tokens, so calls answer "Please sign in".
+
+**Without Clerk (quick local testing).** Put `NEXT_PUBLIC_DEV_SIGN_IN=true` in
+`frontend/.env.local`, and `APP_ENV=development` plus `DEV_SIGN_IN=true` in `backend/.env`. Every
+call then sends the development token `dev` as the test founder; Clerk is not loaded. Production
+refuses this token.
 
 If `pnpm` fails with "Cannot find matching keyid", your corepack is too old. Use
 `E:\temp\npm-global\pnpm.cmd` (corepack 0.34.7 installed there) or update corepack.
@@ -35,7 +61,8 @@ If `pnpm` fails with "Cannot find matching keyid", your corepack is too old. Use
 Vertical slices, like the backend: `src/features/<feature>/` holds `api.ts` (calls to the backend),
 `types.ts`, `components/` and `index.ts` (the only file other code may import). `src/app/` has thin
 pages only. `src/shared/` has code used by two or more features (`lib/api.ts`, `lib/useLoad.ts`,
-`lib/format.ts`, `ui/Status.tsx`).
+`lib/format.ts`, `ui/Status.tsx`). `src/features/auth/` wraps the app in Clerk and hands its
+token to `lib/api.ts`; `src/proxy.ts` (Next.js 16's name for middleware) guards the private pages.
 
 Everything from the backend, including model answers, is shown as text (React escapes it); the
 code never uses `dangerouslySetInnerHTML`.

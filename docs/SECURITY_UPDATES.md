@@ -29,6 +29,35 @@ as any security work (CLAUDE.md rules 21-33). File paths are relative to `backen
 | Dependency vulnerability scanning | Not yet (a new tool needs the user's OK). |
 | Infra hardening (CIS) | Not yet (no infra built). |
 
+## 2026-12-19: Clerk sign-in in the frontend
+
+New package (user approved, ANSWERS row 72): `@clerk/nextjs` 7.15.1, pinned exactly and locked
+with hashes in `frontend/pnpm-lock.yaml`. Chosen over 7.15.3 (released the same day) so the
+version had a few days in public; `pnpm audit`: no known vulnerabilities.
+
+| Control | What it does | Files | Standards |
+|---|---|---|---|
+| Real sign-in | Clerk signs founders in; every backend call carries the Clerk session token, which the backend verifies (signature, expiry, issuer, `azp`). No token, no data (401). | `frontend/src/features/auth/**`, `frontend/src/shared/lib/api.ts` | ASVS V6, V7; API2 |
+| Short-lived tokens | A fresh token is asked from Clerk for every call (Clerk refreshes them); tokens are never stored by our code or put in URLs. | `frontend/src/shared/lib/api.ts` | ASVS V7; rule 27 |
+| Private pages guarded | `/businesses`, `/sessions/...` and `/usage` need sign-in (Clerk redirects). The backend still checks every call: the frontend guard is for comfort, not security. | `frontend/src/proxy.ts` | ASVS V8; rule 23 |
+| Dev token only when asked | The development token is sent only with `NEXT_PUBLIC_DEV_SIGN_IN=true`; the backend accepts it only with `DEV_SIGN_IN=true` and refuses it in production. | `frontend/src/shared/lib/api.ts`, `frontend/src/features/auth/**` | ASVS V6; CISA secure defaults |
+| Secrets out of git | All `.env*` files in `frontend/` are gitignored (before, only `.env*.local` was). The Clerk secret key is read only by the Next.js server. | `frontend/.gitignore` | Rule 8; ASVS V13 |
+
+## 2026-12-18: Usage (model tokens, cost, daily spending limit)
+
+No new packages.
+
+| Control | What it does | Files | Standards | Tests |
+|---|---|---|---|---|
+| Spending ceiling | Sessions on paid models start only while today's paid spending is below `DAILY_SPEND_LIMIT_USD`; 0 (the default) keeps paid models off. Refused before any quota or model call. | `features/usage/service.py`, `features/boardroom/routes.py`, `core/config.py` | API4 (unrestricted resource use); LLM10 (unbounded consumption); CISA secure defaults | `test_paid_models_stop_at_the_limit_until_midnight_india_time`, `test_paid_models_are_off_while_the_limit_is_zero`, `test_paid_models_over_the_daily_limit_are_503_before_the_quota` |
+| Fail closed on unknown models | A model with no price in `usage/config.py` is refused, so a new model can't run up costs before its price is known. | `features/usage/service.py`, `config.py` | ASVS V15 (secure defaults); LLM10 | `test_a_model_without_a_price_is_refused`, `test_every_approved_model_has_a_price` |
+| Every call counted | The Meter wraps the model client for the whole session, so retries and refused agent answers are counted too. Usage is saved even when the session fails. | `features/usage/service.py`, `features/boardroom/service.py` | Rule 20; NIST CSF DE.CM | `test_every_model_call_of_a_session_is_saved_per_model`, `test_a_failed_session_still_saves_its_usage` |
+| Money as Decimal | Prices and costs are `Decimal` (to a millionth of a dollar), never float; the limit setting has fixed digits and range (0 to 1000, 2 decimals); a bad value stops startup. | `features/usage/models.py`, `service.py`, `core/config.py` | Rule 25; ASVS V2 | `test_cost_is_exact_decimal`, `test_bad_daily_limit_setting_stops_startup` |
+| No double counting | Today's total is added in one MERGE (retried once on a duplicate key), so two sessions ending together can't overwrite each other. | `features/usage/repository.py` | ASVS V2 (business logic) | `test_two_sessions_starting_the_day_at_once_retry_the_merge` |
+| Ownership and bind variables | Every usage row carries `business_id`, user and session; all SQL uses bind variables. `daily_spend` holds no client data. | `features/usage/repository.py`, migration `2026_12_18_7c3e91a2d5f4_create_model_usage.py` | Rule 9, rule 21 | `test_free_session_saves_one_row_per_model_and_no_spend` |
+| Refusals leak nothing | Every refusal is one fixed 503 message (`board_unavailable`), with no amounts, limits or model names. | `features/usage/service.py`, `features/boardroom/routes.py` | Rule 24; ASVS V16 | `test_paid_models_stop_at_the_limit_until_midnight_india_time` |
+| Logs hold counts only | "usage saved" logs models, calls, tokens and cost; no IDs or text. A failed save is logged as a warning and never hides the founder's answer. | `features/usage/service.py` | Rule 26 | `test_the_log_holds_counts_only`, `test_a_database_problem_is_logged_not_raised` |
+
 ## 2026-12-17: Minimal frontend (frontend/)
 
 New packages (user approved, ANSWERS row 67): next 16.5.3, react and react-dom 19.3.1, typescript
