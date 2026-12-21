@@ -7,6 +7,9 @@ the user answers a question or gives a decision in chat.
 | # | Date | Question | Answer | Applied in |
 |---|---|---|---|---|
 | 74 | 2026-12-04 | (numbered 59 on the teammate's branch; renumbered at the merge on 2026-12-18) Can benchmark figures from the KB pass the verdict's number check? How are KB sources shown? | **Yes, if the KB returned the figure in the same session and its source tag is next to it.** Tags are `[<Type>: <Source name>]`, e.g. `[Benchmark figures: Damodaran 2026]`, `[Case Studies: Genexis Biotech]`. Indicative figures say "about". | CLAUDE.md rule 19; BOARD.md "Quality rules" (code check in `verdicts` when the KB client is built) |
+| 78 | 2026-12-21 | Privacy: when a founder deletes their account, also delete their Clerk sign-in account? (automatic / manual by Disha) | **Automatic**: the deletion job calls Clerk's API; needs `CLERK_SECRET_KEY` in `backend/.env` | `privacy` feature |
+| 77 | 2026-12-21 | Privacy: how long before deleted data is permanently removed? (30 days / 7 days / right away) | **30 days**; hidden at once, Disha can restore it on request until then | `privacy` feature |
+| 76 | 2026-12-21 | What to build next, skipping testing for now? (privacy / CI / deployment files / queue) | **Privacy** (DPDP deletion of a business or account) | `privacy` feature |
 | 75 | 2026-12-20 | (said in chat) Commit the usage docs, Clerk frontend and setup script fix? | **Commit and push** | git `dev01` |
 | 73 | 2026-12-18 | (said in chat, mid-build) Commit now? | **Commit and push, then continue** the usage feature and Clerk | git `dev01` |
 | 72 | 2026-12-18 | Build `usage` (session tokens and cost, daily spend limit) next? Add `@clerk/nextjs` to the frontend? | **Yes to usage; yes, add Clerk** | `backend/app/features/usage/`, `frontend/` |

@@ -1,6 +1,7 @@
 import { BusinessHeader } from "@/features/businesses";
 import { ConsentGate } from "@/features/consent";
 import { FactList } from "@/features/memory";
+import { DeleteBusiness } from "@/features/privacy";
 import { SessionList } from "@/features/sessions";
 
 type Props = { params: Promise<{ id: string }> };
@@ -12,6 +13,7 @@ export default async function BusinessPage({ params }: Props) {
       <BusinessHeader businessId={id} />
       <SessionList businessId={id} />
       <FactList businessId={id} />
+      <DeleteBusiness businessId={id} />
     </ConsentGate>
   );
 }

@@ -32,7 +32,7 @@ The browser calls `/api/...` on the Next.js server, which forwards it to the bac
 | `CLERK_ISSUER` | the Frontend API URL, `https://<something>.clerk.accounts.dev` |
 | `CLERK_AUTHORIZED_PARTIES` | `["http://localhost:3000"]` |
 
-Signed out, the header shows **Sign in**; `/businesses`, `/sessions/...` and `/usage` send you
+Signed out, the header shows **Sign in**; `/businesses`, `/sessions/...`, `/usage` and `/account` send you
 to sign in first. Every backend call carries your Clerk session token, which the backend checks.
 Without keys, Clerk runs in its development "keyless" mode, but the backend can't check those
 tokens, so calls answer "Please sign in".
@@ -52,9 +52,10 @@ If `pnpm` fails with "Cannot find matching keyid", your corepack is too old. Use
 | `/` | Links and notes | no |
 | `/plans` | The plan table, services and tokens from `GET /api/plans` | no |
 | `/businesses` | Consent screen, your businesses, New Business form | yes |
-| `/businesses/[id]` | One business: its sessions and its facts (confirm or reject) | yes |
+| `/businesses/[id]` | One business: its sessions, its facts (confirm or reject), and "Delete this business" (type its name) | yes |
 | `/sessions/[id]` | Messages, ask the board with live progress, the verdict | yes, and `GROQ_API_KEY` |
 | `/usage` | Sessions and quick tasks used and left, fair use today | yes, and Redis |
+| `/account` | Delete my account (type DELETE). No consent needed | yes |
 
 ## Structure
 

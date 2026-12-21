@@ -23,6 +23,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
               <Link href="/plans">Plans</Link>
               <Link href="/businesses">Businesses</Link>
               <Link href="/usage">My usage</Link>
+              <Link href="/account">Account</Link>
             </nav>
             <AuthBar />
           </header>

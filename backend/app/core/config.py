@@ -58,6 +58,12 @@ class Settings(BaseSettings):
     clerk_jwt_key: SecretStr = SecretStr("")
     clerk_issuer: str = ""
     clerk_authorized_parties: list[str] = []
+    # Clerk Backend API, used only by the DPDP deletion job to delete sign-in accounts (privacy
+    # feature). Without CLERK_SECRET_KEY, account deletions wait; business deletions still run.
+    clerk_secret_key: SecretStr = SecretStr("")
+    clerk_api_url: str = "https://api.clerk.com/v1"
+    clerk_timeout_s: float = Field(default=10.0, gt=0, le=60)
+    clerk_max_retries: int = Field(default=2, ge=0, le=5)
     # Local testing only: with APP_ENV=development, the bearer token "dev" signs in as a fixed
     # test founder (user_dev), so Swagger works without Clerk. Production refuses to start with it.
     dev_sign_in: bool = False
@@ -99,6 +105,8 @@ class Settings(BaseSettings):
         # Model calls go out over HTTPS only (rule 29), in every environment.
         if not self.groq_base_url.startswith("https://"):
             raise ValueError("GROQ_BASE_URL must start with https://.")
+        if not self.clerk_api_url.startswith("https://"):
+            raise ValueError("CLERK_API_URL must start with https://.")
         if not self.is_production:
             return self
         if self.dev_sign_in:

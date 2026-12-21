@@ -29,6 +29,23 @@ as any security work (CLAUDE.md rules 21-33). File paths are relative to `backen
 | Dependency vulnerability scanning | Not yet (a new tool needs the user's OK). |
 | Infra hardening (CIS) | Not yet (no infra built). |
 
+## 2026-12-21: Privacy (DPDP deletion of a business or account)
+
+No new packages (the Clerk call uses the existing `httpx` adapter pattern).
+
+| Control | What it does | Files | Standards | Tests |
+|---|---|---|---|---|
+| Owner only, 404 for others | A founder can delete only their own business; anyone else's (or an already deleted one) is 404. The UPDATE filters by `business_id`, `user_id` and `deleted_at IS NULL`. | `features/privacy/service.py`, `repository.py` | Rule 9, 23; API1 (BOLA) | `test_someone_elses_business_is_404` (service and routes), `test_deleted_a_moment_ago_is_404` |
+| No delete by accident | The business name must be typed (422 `confirm_mismatch` otherwise, nothing changes); the account needs the exact word DELETE. Unknown fields and bad IDs are 422. | `features/privacy/models.py`, `routes.py` | ASVS V2; rule 22 | `test_the_typed_name_must_match`, `test_wrong_name_is_422_and_nothing_changes`, `test_account_deletion_needs_the_word_delete`, `test_bad_business_input_is_422`, `test_bad_account_input_is_422`, `test_malformed_business_id_is_422` |
+| Sign-in required | Both endpoints need a signed-in user; deleting a business also needs consent. | `features/privacy/routes.py`, `main.py` | ASVS V8; rule 23 | `test_sign_in_required`, `test_deleting_a_business_needs_consent`, `test_deleting_the_account_does_not_need_consent` |
+| Deleted accounts locked out | Consent refuses a deleted account (403 `account_deleted`), so every endpoint behind consent is closed to it. | `features/consent/service.py`, `repository.py` | ASVS V8 | `test_a_deleted_account_cant_use_the_app` |
+| Grace period, then removal | Removal only after 30 days; the business and user DELETEs check `deleted_at < cutoff` again in SQL, so a restore in the meantime wins. A dry run unless `--apply`. Capped per run. | `features/privacy/service.py`, `repository.py`, `purge.py` | Rule 0; NIST CSF PR.DS | `test_dry_run_counts_and_removes_nothing`, `test_a_business_restored_meanwhile_is_left_alone`, `test_each_run_is_capped`, `test_without_apply_it_is_a_dry_run` |
+| Removed everywhere | Sessions DB rows, then Alpha rows, then the Clerk account, then the user row. An account with a business that is not due is skipped (fail closed). A chat pointing at an unknown DB stops the job. | `features/privacy/service.py`, `repository.py` | DPDP Act (erasure); rule 15 | `test_a_business_is_removed_everywhere_children_first`, `test_an_accounts_businesses_go_with_it`, `test_an_account_with_a_live_business_is_skipped`, `test_an_accounts_business_inside_the_grace_period_blocks_it`, `test_an_unknown_sessions_db_stops_the_job` |
+| Clerk call safe | HTTPS only, timeout, capped retries (429, 5xx, network), secret key as `SecretStr` in the header only, and the user ID checked against Clerk's format before it goes in the URL. Failure keeps the user row for the next run. | `adapters/clerk/accounts.py`, `core/config.py`, `core/container.py` | Rule 27, 29; ASVS V13 | `test_only_https`, `test_anything_but_a_clerk_id_never_reaches_the_url`, `test_busy_is_retried_then_reported`, `test_other_errors_are_not_retried`, `test_clerk_failing_keeps_the_user_row_for_the_next_run`, `test_without_the_clerk_key_accounts_wait` |
+| Bind variables, narrow WHERE | Every DELETE and UPDATE has a WHERE on `business_id` or `user_id` (checked by the `Database` port); no SQL built from strings. | `features/privacy/repository.py` | Rule 21; Rule 0 | the `FakeDatabase` statement checks in every privacy test |
+| Logs hold counts only | Request and job logs carry counts, never IDs, names or text; the command prints counts only. | `features/privacy/service.py`, `purge.py` | Rule 26 | `test_the_log_holds_counts_only` |
+| Frontend | "Delete this business" on the business page and an `/account` page; both need typing to confirm. `/account` is guarded like the other private pages; the backend still checks everything. | `frontend/src/features/privacy/**`, `frontend/src/proxy.ts` | ASVS V8 | `pnpm typecheck` |
+
 ## 2026-12-19: Clerk sign-in in the frontend
 
 New package (user approved, ANSWERS row 72): `@clerk/nextjs` 7.15.1, pinned exactly and locked

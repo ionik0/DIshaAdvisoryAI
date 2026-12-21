@@ -108,3 +108,17 @@ chat_summaries  (chat_id PK, business_id, summary, embedding VECTOR, updated_at)
 
 DPDP deletion: deleting a user must remove their rows from Alpha, every sessions DB, KB (document chunks),
 Maintenance, Object Storage and the copies/dumps lifecycle. Keep a single deletion job that knows every location.
+
+Built (2026-12-21, `privacy` feature): the founder's request sets `deleted_at` on the business (or the
+user and all their businesses) at once. After 30 days the job in `app/features/privacy/` removes:
+
+| DB | Tables, in this order | Key |
+|---|---|---|
+| each sessions DB the business's chats point to | `agent_outputs`, `verdicts`, `messages` | `business_id` |
+| Alpha | `model_usage`, `business_facts`, `chats`, then `businesses` (only if still deleted and past 30 days) | `business_id` |
+| Alpha, account only | `allowance_usage`, `consent_records`, then the Clerk account, then `users` (same guard) | `user_id` |
+
+Indexes `ix_businesses_deleted` and `ix_users_deleted` (on `deleted_at`) let the job find what is due
+without a full scan. Not yet reached: KB document chunks, Object Storage, Maintenance and backups
+(none hold client data yet). Every table that later stores client data must be added to the job's
+lists in `privacy/repository.py`.

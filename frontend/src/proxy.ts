@@ -12,7 +12,12 @@ import { NextResponse } from "next/server";
 
 const DEV_SIGN_IN = process.env.NEXT_PUBLIC_DEV_SIGN_IN === "true";
 
-const needsSignIn = createRouteMatcher(["/businesses(.*)", "/sessions(.*)", "/usage(.*)"]);
+const needsSignIn = createRouteMatcher([
+  "/businesses(.*)",
+  "/sessions(.*)",
+  "/usage(.*)",
+  "/account(.*)",
+]);
 
 const withClerk = clerkMiddleware(async (auth, request) => {
   if (needsSignIn(request)) await auth.protect();

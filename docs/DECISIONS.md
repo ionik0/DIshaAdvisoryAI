@@ -32,6 +32,25 @@ Ask the user before acting on any of these.
 15. **Deep research and quick tasks:** what each one does.
 16. **Arguers and Deep mode** from the old stage design: keep in some form, or drop?
 
+## 2026-12-21: Privacy: hide at once, remove after 30 days, Clerk account deleted by the job
+- **Decision:** A new `privacy` feature. A founder deletes a business (types its name) or the
+  whole account (types DELETE). The data is hidden at once with `deleted_at`; for 30 days Disha
+  can restore it from the command line; then a deletion job removes every row in every database,
+  and for an account also the Clerk sign-in account through Clerk's Backend API
+  (`CLERK_SECRET_KEY`). The job is a command (`python -m app.features.privacy.purge`), a dry run
+  unless `run --apply`, capped at 100 businesses and 100 accounts per run, and never runs from an
+  HTTP request. All hard-delete SQL for client data lives in `privacy/repository.py`. Consent
+  refuses a deleted account (403), so it can't use the app during the 30 days. Deleting the
+  account needs sign-in but not consent.
+- **Why:** DPDP Act 2023 (erasure on request) and Rule 0. The 30 days protect against a mistaken
+  delete (docs/ANSWERS.md, rows 76-78). One place for all deletion SQL means one place to review
+  and one list to extend when a table is added.
+- **Consequence:** Both developers review every change to the feature before merge. A new table
+  with client data must be added to the job's lists. If Clerk fails, the user row stays and the
+  next run tries again. The consent text does not yet mention the 30 days; changing it means a
+  new `CONSENT_VERSION`, which makes every founder accept again (for Disha to decide). The KB,
+  Object Storage and backups are added when they hold client data.
+
 ## 2026-12-18: Usage: tokens and cost per session, a daily limit on paid spending
 - **Decision:** A new `usage` feature. A Meter wraps the model client for each session and counts
   every call's tokens per model; the session's usage is saved per model in `model_usage`, also

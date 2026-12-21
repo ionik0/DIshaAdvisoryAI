@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import logging
 
+from app.adapters.clerk.accounts import ClerkAccountDirectory
 from app.adapters.clerk.verifier import ClerkTokenVerifier
 from app.adapters.fake.counters import FakeCounters
 from app.adapters.fake.token_verifier import FakeTokenVerifier
@@ -19,6 +20,7 @@ from app.core.config import Settings
 from app.core.db import DB_NAMES, Databases, DatabaseUnavailableError, DbName, configured_targets
 from app.core.ports import (
     LLM,
+    AccountDirectory,
     Counters,
     CountersUnavailableError,
     Database,
@@ -37,6 +39,18 @@ def build_llm(settings: Settings) -> LLM | None:
         log.warning("GROQ_API_KEY is empty: endpoints that need a model answer 503")
         return None
     return GroqLLM(key, settings.groq_base_url, settings.groq_timeout_s, settings.groq_max_retries)
+
+
+def build_account_directory(settings: Settings) -> AccountDirectory | None:
+    """Clerk's Backend API for deleting sign-in accounts (the DPDP deletion job only), or None
+    without CLERK_SECRET_KEY: account deletions then wait until it is set."""
+    key = settings.clerk_secret_key.get_secret_value()
+    if not key:
+        log.warning("CLERK_SECRET_KEY is empty: account deletions wait until it is set")
+        return None
+    return ClerkAccountDirectory(
+        key, settings.clerk_api_url, settings.clerk_timeout_s, settings.clerk_max_retries
+    )
 
 
 def build_redactor() -> Redactor:

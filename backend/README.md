@@ -6,7 +6,7 @@ read the "Code structure" section of the root `CLAUDE.md` first.
 Status: features are built one at a time. Built so far: `calculators`, the security baseline in
 `app/core/` (see docs/SECURITY_UPDATES.md), the DB foundation, `users` (Clerk sign-in; every
 endpoint except `/api/health` needs it), `consent`, `businesses`, `sessions`, `plans`, `quotas`,
-`agents`, `boardroom` + `verdicts`, `memory` and `usage`.
+`agents`, `boardroom` + `verdicts`, `memory`, `usage` and `privacy`.
 Stages were removed on 2026-12-03 and replaced by plans (docs/DECISIONS.md).
 
 ## Build order
@@ -14,9 +14,10 @@ Stages were removed on 2026-12-03 and replaced by plans (docs/DECISIONS.md).
 One feature at a time; each is tested and approved before the next (CLAUDE.md, "Feature loop").
 
 Built: calculators -> DB foundation -> users -> consent -> businesses -> sessions -> plans (replaced
-the earlier `stages` feature) -> quotas -> agents -> boardroom + verdicts -> memory -> usage.
+the earlier `stages` feature) -> quotas -> agents -> boardroom + verdicts -> memory -> usage ->
+privacy.
 
-Next: voice -> consultant (calls per plan) -> privacy -> billing (Topmate purchases, tokens; waits
+Next: admin dashboard (to plan) -> voice -> consultant (calls per plan) -> billing (Topmate purchases, tokens; waits
 on how payments reach the backend). KB client and uploads wait for the teammate building `kb/` to
 confirm its API. Later: team seats.
 
@@ -25,8 +26,9 @@ confirm its API. Later: team seats.
 Features not built:
 - **KB client**: the boardroom has no knowledge-base answers or citations yet (waits for the
   teammate's `kb/` API). Searching past sessions by meaning also waits for the KB.
-- **uploads**, **voice** (Groq Whisper), **consultant** (booking the calls each plan includes),
-  **privacy** (DPDP deletion of a business or account).
+- **uploads**, **voice** (Groq Whisper), **consultant** (booking the calls each plan includes).
+- **privacy** is built, but the daily run of the deletion job waits for `infra/`, and it does not
+  yet reach the KB (document chunks), Object Storage (uploads) or old backups (none exist yet).
 - **billing**: no purchases, so everyone is on Free (`plans.current_plan()`); tokens can't be bought.
   How a Topmate payment reaches the backend is still open. **Team seats** are not built.
 - **Deep research** and **quick tasks**: the allowances are counted, but there are no endpoints that
@@ -116,6 +118,10 @@ From env vars or `backend/.env` (gitignored). With none set, the app runs as pro
 | `FAIR_USE_SESSIONS_PER_DAY` | `10` | Board sessions per founder per day (pricing PDF, Suggested) |
 | `FAIR_USE_QUICK_TASKS_PER_DAY` | `30` | Quick tasks per founder per day (Suggested) |
 | `DAILY_SPEND_LIMIT_USD` | `0` | Most US dollars sessions on paid models may spend per India-time day, all founders together (0 to 1000, 2 decimals). 0 keeps paid models off. Free models are never limited by it |
+| `CLERK_SECRET_KEY` | empty | Clerk secret key (`sk_...`, dashboard, API keys). Used only by the deletion job to delete sign-in accounts. Empty: account deletions wait (logged), everything else works |
+| `CLERK_API_URL` | `https://api.clerk.com/v1` | Clerk Backend API. Must be `https://` |
+| `CLERK_TIMEOUT_S` | `10` | Seconds one Clerk call may take |
+| `CLERK_MAX_RETRIES` | `2` | Retries on 429, 5xx and network errors (waits at most 30 s) |
 | `DEV_SIGN_IN` | `false` | Development only: the token `dev` signs in as `user_dev`. Production refuses to start with it on |
 | `MAX_BUSINESSES_PER_USER` | `20` | Most businesses one founder may have (also the list page size) |
 | `MAX_SESSIONS_PER_BUSINESS` | `1000` | Most sessions one business may have |
@@ -189,6 +195,35 @@ Each feature folder holds `models.py`, `service.py` (the only entry point for ot
 `repository.py`, and `routes.py` / `tasks.py` when needed.
 
 ## Built features
+
+### privacy
+DPDP deletion of a business or a whole account (docs/ANSWERS.md, rows 76-78). This is the only
+code that removes client data for good (CLAUDE.md Rule 0); both developers review every change
+to it before merge.
+- `POST /api/privacy/businesses/{business_id}/delete`, body `{"confirm_name": "..."}` (1 to 80
+  characters, must equal the business name; spaces around it are ignored). Needs consent. 404 for
+  a business that isn't yours or is already deleted; 422 `confirm_mismatch` for a wrong name.
+- `POST /api/privacy/account/delete`, body `{"confirm": "DELETE"}` (exactly that word). Needs
+  sign-in only, not consent, so a founder who never accepted can still leave. Asking again
+  changes nothing.
+- Both answer `{"deletes_on": "YYYY-MM-DD", "message": "..."}`. The data is hidden at once
+  (`deleted_at` is set; every list and the board already skip deleted rows). A deleted account
+  gets 403 `account_deleted` from every endpoint that needs consent.
+- For 30 days Disha can bring it back on request, from `backend/`:
+  `python -m app.features.privacy.purge restore-business <business_id>` or
+  `restore-account <user_id>` (an account comes back with the businesses deleted with it).
+- After 30 days the deletion job removes it for good:
+  `python -m app.features.privacy.purge due` (or `run`) shows what is due and changes nothing;
+  `run --apply` removes it. Order: the sessions DB (agent outputs, verdicts, messages) in each
+  sessions DB the business's chats point to, then Alpha (model usage, facts, chats, the business).
+  For an account also quotas (`allowance_usage`), consent records, the Clerk sign-in account, and
+  last the user row. If Clerk fails, the user row stays and the next run tries again. At most 100
+  businesses and 100 accounts per run. The business row is removed only if it is still deleted
+  and past the 30 days, checked again inside the DELETE.
+- Logs: "business deletion requested", "account deletion requested", "deletion job done" with
+  counts only; no IDs, names or text.
+- Not yet: running the job daily (infra), the KB, Object Storage and backups, an email to the
+  founder when it is done.
 
 ### usage
 Records what each session costs in model tokens, and keeps paid-model spending under a daily limit

@@ -164,3 +164,23 @@ class TokenVerifier(ABC):
     @abstractmethod
     def verify(self, token: str) -> VerifiedToken:
         """The founder the token belongs to. Raises InvalidTokenError if it isn't valid."""
+
+
+# --- sign-in accounts -----------------------------------------------------------------------
+
+
+class AccountDirectoryError(Exception):
+    """The sign-in provider refused or could not be reached. The caller tries again later."""
+
+
+class AccountDirectory(ABC):
+    """The founders' sign-in accounts (Clerk today): name, email and password live there."""
+
+    @abstractmethod
+    async def delete_account(self, user_id: str) -> None:
+        """Delete one sign-in account for good (DPDP deletion). An account that is already gone
+        counts as deleted. Raises AccountDirectoryError if it could not be done now."""
+
+    @abstractmethod
+    async def close(self) -> None:
+        """Close the HTTP client."""

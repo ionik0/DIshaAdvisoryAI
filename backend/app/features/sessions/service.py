@@ -29,6 +29,7 @@ from app.features.users.service import CurrentUser
 
 __all__ = [
     "MAX_QUESTION_CHARS",
+    "SESSIONS_DBS",
     "ChatRef",
     "MessageOut",
     "Role",
@@ -45,7 +46,7 @@ __all__ = [
 
 # New sessions go here. More sessions DBs can be added later (docs/DATA_MODEL.md, "Routing").
 NEW_SESSIONS_DB: DbName = "sessions"
-_SESSIONS_DBS = frozenset({"sessions"})
+SESSIONS_DBS: frozenset[DbName] = frozenset({"sessions"})  # every sessions DB that exists
 _MAX_CHARS = {Role.FOUNDER: MAX_QUESTION_CHARS, Role.BOARD: MAX_ANSWER_CHARS}
 
 
@@ -95,7 +96,7 @@ async def get_chat(databases: Databases, user: CurrentUser, chat_id: str) -> Cha
     if row is None:
         raise ApiError(404, "not_found", "Session not found.")
     messages_db = row["messages_db"]
-    if messages_db not in _SESSIONS_DBS:  # the DB constraint already ensures this; check anyway
+    if messages_db not in SESSIONS_DBS:  # the DB constraint already ensures this; check anyway
         raise RuntimeError("A chat points at a database that is not a sessions database.")
     return ChatRef(
         chat_id=row["chat_id"],

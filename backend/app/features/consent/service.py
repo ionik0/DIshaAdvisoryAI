@@ -65,8 +65,15 @@ async def require_consent(
     user: Annotated[CurrentUser, Depends(current_user)],
     databases: Annotated[Databases, Depends(get_databases)],
 ) -> CurrentUser:
-    """FastAPI dependency: the signed-in founder, only if they accepted the current text."""
+    """FastAPI dependency: the signed-in founder, only if they accepted the current text and
+    their account is not deleted (privacy: hidden during the 30 days before removal)."""
     row = await repository.latest(databases.get("alpha"), user.user_id)
+    if row is not None and row.get("account_deleted_at") is not None:
+        raise ApiError(
+            403,
+            "account_deleted",
+            "This account is deleted. Contact Disha within 30 days if it was a mistake.",
+        )
     if row is None or row["version"] != CONSENT_VERSION:
         raise ApiError(403, "consent_required", "Please accept the consent terms first.")
     return user
