@@ -32,7 +32,9 @@ def test_eval_set_has_60_to_100_questions_with_real_targets() -> None:
     questions = tomllib.loads((KB / "eval" / "questions.toml").read_text("utf-8"))["question"]
     assert 60 <= len(questions) <= 100
     for question in questions:
-        assert (CONTENT / f"{question['expected']}.md").is_file(), question["expected"]
+        for file_id in [question["expected"], *question.get("also", [])]:
+            assert (CONTENT / f"{file_id}.md").is_file(), file_id
+        assert set(question) <= {"text", "expected", "also"}
 
 
 def test_every_faq_has_a_test_question() -> None:

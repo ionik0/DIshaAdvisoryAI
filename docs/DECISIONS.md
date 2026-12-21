@@ -38,7 +38,7 @@ Ask the user before acting on any of these.
 - **Why:** The old code was a stopgap: not structured to the current rules (security 21-40, slices) and
   out of date with the plans and backend. Keeping it next to the new one would cause confusion.
 - **Consequence:** The old code stays in git history (before this commit). The backend talks to the new KB
-  only through its API: `/retrieve` and `/embed` (docs/ANSWERS.md, row 74), later `/ask`, `/documents` and `/privacy/*` (kb/CLAUDE.md).
+  only through its API: `/retrieve` and `/embed` (docs/ANSWERS.md, row 74), later `/ask`, `/documents`, `/feedback` and `/privacy/*` (kb/CLAUDE.md).
 
 ## 2026-12-03: Memory: facts spotted in the verdict call, confirmed by the founder
 - **Decision:** The Strategist's verdict call also returns a short summary and the facts it saw

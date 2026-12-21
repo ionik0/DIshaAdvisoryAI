@@ -4,12 +4,18 @@ with no database (run from kb/ after download_models.py; loads about 2 GB of RAM
     uv run python scripts/eval_offline.py
 
 Mirrors /retrieve: meaning search + keyword search (plain word overlap here, Oracle Text on the
-server) -> RRF -> reranker -> gate -> top 3. Reports hit@3 (the expected file is in the top 3)
-and MRR (1 / rank of the expected file, 0 if missing) against the plan's lines: 0.80 and 0.60,
+server) -> RRF -> reranker -> gate -> top 3. Reports hit@3 (a suitable file is in the top 3)
+and MRR (1 / rank of the best suitable file, 0 if missing) against the plan's lines: 0.80 and 0.60,
 and checks that no off-topic question gets a passage through the gate. Scores are kept, so the
 report covers several gate values from one run; misses show what their expected file scored.
-`--only TEXT` reruns just the questions whose text contains TEXT.
-The full gate, with citation accuracy, runs on the live database in Slice 6.
+`--only TEXT` reruns just the questions whose text contains TEXT (a partial run, not a gate).
+
+This is the quality gate (K14, ANSWERS 112): a full run ends with "GATE: PASS" (exit code 0) or
+"GATE: FAIL" (exit code 1) at the current gate value. Run it before merging any change to KB
+content or search, and never merge on FAIL. The scoring rule is in scripts/quality.py.
+Citation accuracy needs no run here: /ask refuses any answer with an unknown source tag or a
+number that is not in its sources (app/features/ask/check.py). The same questions run against
+the live database in Slice 7.
 """
 
 from __future__ import annotations
@@ -32,12 +38,13 @@ from app.features.ingestion import chunking  # noqa: E402
 from app.features.ingestion.files import read_item  # noqa: E402
 from app.features.retrieval import ranking  # noqa: E402
 from app.features.retrieval.repository import keyword_terms  # noqa: E402
+from scripts import quality  # noqa: E402
 
-HIT_LINE, MRR_LINE, TOP = 0.80, 0.60, 3
 GATES = (0.05, 0.1, 0.15, GATE)  # scores are kept, so every gate is checked in one run
 
 
-async def main(only: str | None) -> None:
+async def main(only: str | None) -> bool:
+    """Prints the report; True when the run passes at the current gate."""
     passages: list[tuple[str, str]] = []  # (file id like "faq/how-to-price-product", text)
     for path in sorted((KB / "content").rglob("*.md")):
         item = read_item(path)
@@ -76,32 +83,33 @@ async def main(only: str | None) -> None:
     print(f"{len(questions)} questions, {len(off_topic)} off-topic, {len(passages)} passages, "
           f"{time.perf_counter() - started:.0f}s")
 
+    expected = [quality.suitable(q) for q in questions]
     for gate in GATES:
-        hits, reciprocal = 0, 0.0
-        for q, ranked in zip(questions, on, strict=True):
-            top = [file_id for s, file_id in ranked if s >= gate][:TOP]
-            if q["expected"] in top:
-                hits += 1
-                reciprocal += 1 / (top.index(q["expected"]) + 1)
-        leaks = sum(1 for ranked in off if ranked and ranked[0][0] >= gate)
-        n = max(len(questions), 1)
-        ok = hits / n >= HIT_LINE and reciprocal / n >= MRR_LINE and leaks == 0
-        print(f"gate {gate:.2f}: hit@3 {hits / n:.2f} (line {HIT_LINE})  "
-              f"MRR {reciprocal / n:.2f} (line {MRR_LINE})  "
-              f"off-topic passed {leaks}/{len(off)} (line 0)  {'PASS' if ok else 'FAIL'}")
+        result = quality.score(expected, on, off, gate)
+        print(f"gate {gate:.2f}: hit@3 {result.hit_at_3:.2f} (line {quality.HIT_LINE})  "
+              f"MRR {result.mrr:.2f} (line {quality.MRR_LINE})  "
+              f"off-topic passed {result.off_topic_passed}/{result.off_topic} (line 0)  "
+              f"{'PASS' if result.passed else 'FAIL'}")
 
     print(f"misses at the current gate {GATE}:")
     for q, ranked in zip(questions, on, strict=True):
-        top = [file_id for s, file_id in ranked if s >= GATE][:TOP]
-        if q["expected"] not in top:
-            expected = max((s for s, f in ranked if f == q["expected"]), default=None)
-            score = "not in the 20 candidates" if expected is None else f"{expected:.3f}"
-            print(f"  {q['text']!r}: expected {q['expected']} scored {score}; "
+        files = quality.suitable(q)
+        if not set(files) & set(quality.top_files(ranked, GATE)):
+            found = max((s for s, f in ranked if f in files), default=None)
+            score = "not in the 20 candidates" if found is None else f"{found:.3f}"
+            print(f"  {q['text']!r}: expected {' or '.join(files)} scored {score}; "
                   f"best was {ranked[0][1]} {ranked[0][0]:.3f}")
     print("off-topic best scores:")
     for q, ranked in zip(off_topic, off, strict=True):
         print(f"  {q['text']!r}: {ranked[0][0]:.3f} {ranked[0][1]}" if ranked else "  none")
+    return quality.score(expected, on, off, GATE).passed
 
 
 if __name__ == "__main__":
-    asyncio.run(main(sys.argv[sys.argv.index("--only") + 1] if "--only" in sys.argv else None))
+    only = sys.argv[sys.argv.index("--only") + 1] if "--only" in sys.argv else None
+    passed = asyncio.run(main(only))
+    if only:
+        print("partial run (--only): not a gate")
+    else:
+        print(f"GATE: {'PASS' if passed else 'FAIL'} at gate {GATE}")
+        sys.exit(0 if passed else 1)

@@ -88,3 +88,12 @@ async def test_media_sites_that_disagree_on_every_figure_are_not_confirmed() -> 
     clashed, _ = await find(FakeWebSearch(clash))
     assert {p.confirmed for p in agreed} == {True}
     assert {p.confirmed for p in clashed} == {False}
+
+
+async def test_rbi_results_are_shown_but_never_cached() -> None:
+    """RBI's terms forbid caching its content (ANSWERS 111): the same question searches again."""
+    web = FakeWebSearch([hit("https://m.rbi.org.in/Scripts/a.aspx")])
+    first, fallback = await find(web)
+    assert first and first[0].site == "m.rbi.org.in"  # still used in the answer, with its link
+    await find(web, fallback=fallback)
+    assert len(web.queries) == 2

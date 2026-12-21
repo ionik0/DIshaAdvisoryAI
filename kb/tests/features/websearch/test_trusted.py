@@ -28,3 +28,12 @@ def test_trusted_sites_pass(url: str, expected: tuple) -> None:
 ])
 def test_everything_else_is_dropped(url: str) -> None:
     assert trust_of(url) is None
+
+
+def test_only_sites_that_forbid_caching_are_not_cached() -> None:
+    from app.features.websearch.trusted import may_cache
+
+    assert not may_cache("https://rbi.org.in/Scripts/a.aspx")
+    assert not may_cache("https://www.rbi.org.in/a")
+    assert may_cache("https://www.startupindia.gov.in/b")
+    assert may_cache("https://notrbi.org.in/x")  # a lookalike is not RBI

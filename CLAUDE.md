@@ -38,7 +38,7 @@ Disha has no consultant time for the build, so knowledge-base building, evaluati
 
 - **`kb/`: RAG knowledge base service**, being rebuilt from scratch on branch `dev02` (the earlier
   version was removed; it stays in git history). Zero-budget: bge-m3 embeddings, Oracle AI Vector Search,
-  hybrid search, reranker, source tags. API called by the backend: `/retrieve`, `/embed`, `/ask`, `/documents` and
+  hybrid search, reranker, source tags. API called by the backend: `/retrieve`, `/embed`, `/ask`, `/documents`, `/feedback` and
   `/privacy/*` (docs/ANSWERS.md, row 74 and later rows; details in kb/CLAUDE.md). **When working in `kb/`, also follow [kb/CLAUDE.md](kb/CLAUDE.md)**
   (added with the new KB's first slice).
 - **Prototype website** (separate repo): https://github.com/farhangit12/protoype2, live at

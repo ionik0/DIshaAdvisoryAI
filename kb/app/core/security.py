@@ -20,6 +20,7 @@ from fastapi import Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.datastructures import MutableHeaders
+from starlette.exceptions import HTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.core.auth import NotAuthorisedError
@@ -121,9 +122,11 @@ class SecurityMiddleware:
 
 
 async def validation_error(request: Request, exc: RequestValidationError) -> JSONResponse:
-    """422 saying where and what is wrong, without echoing submitted values."""
+    """422 saying where and what is wrong, without echoing submitted values, with the
+    request ID like every other error."""
     errors = [{"loc": e["loc"], "msg": e["msg"], "type": e["type"]} for e in exc.errors()]
-    return JSONResponse({"detail": errors}, status_code=422)
+    return JSONResponse({"detail": errors, "request_id": request.state.request_id},
+                        status_code=422)
 
 
 async def not_authorised(request: Request, exc: NotAuthorisedError) -> JSONResponse:
@@ -149,6 +152,29 @@ async def bad_document(request: Request, exc: Exception) -> JSONResponse:
 async def too_many(request: Request, exc: Exception) -> JSONResponse:
     """429: a shared daily limit is used up. The message is written for the founder."""
     return _error(429, str(exc), request.state.request_id)
+
+
+_HTTP_MESSAGES = {
+    400: "The request body could not be read.",
+    404: "Not found.",
+    405: "Method not allowed.",
+}
+
+
+async def http_error(request: Request, exc: HTTPException) -> JSONResponse:
+    """FastAPI's own errors (a body that isn't readable text, an unknown path, a wrong method)
+    get the same shape as ours: a fixed message and the request ID, nothing from the input."""
+    response = _error(exc.status_code, _HTTP_MESSAGES.get(exc.status_code, "Request refused."),
+                      request.state.request_id)
+    if exc.headers:  # e.g. Allow on a 405
+        response.headers.update(exc.headers)
+    return response
+
+
+async def not_found(request: Request, exc: Exception) -> JSONResponse:
+    """404 for an object that doesn't exist or belongs to another business, so IDs can't be
+    probed (rule 23). The ID is not echoed."""
+    return _error(404, "Not found.", request.state.request_id)
 
 
 async def conflict(request: Request, exc: Exception) -> JSONResponse:

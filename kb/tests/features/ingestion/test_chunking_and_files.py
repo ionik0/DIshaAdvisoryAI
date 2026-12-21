@@ -20,6 +20,10 @@ def test_no_words_are_lost() -> None:
     assert sum(len(p.split()) for p in split(text)) == len(text.split())
 
 
+HEADER = ('+++\nsource = "disha-website"\ncollection = "faq"\ntitle = "Q"\n'
+          'published_on = 2026-12-09\ncountry = "IN"\n+++\n')
+
+
 def test_item_file_is_read(tmp_path: Path) -> None:
     path = tmp_path / "a.md"
     path.write_text(
@@ -58,3 +62,19 @@ def test_register_refuses_plain_http(tmp_path: Path) -> None:
     )
     with pytest.raises(ValueError):
         read_register(path)
+
+
+def test_the_file_key_comes_from_the_files_place(tmp_path: Path) -> None:
+    folder = tmp_path / "about"
+    folder.mkdir()
+    path = folder / "02-consulting-model.md"
+    path.write_text(HEADER + "Text.\n", encoding="utf-8")
+    assert read_item(path).key == "about/02-consulting-model"
+
+
+def test_a_key_in_the_header_is_refused(tmp_path: Path) -> None:
+    path = tmp_path / "a.md"
+    path.write_text(HEADER.replace("+++\n", '+++\nkey = "faq/other"\n', 1) + "Text.\n",
+                    encoding="utf-8")
+    with pytest.raises(ValueError, match="key comes from the file"):
+        read_item(path)

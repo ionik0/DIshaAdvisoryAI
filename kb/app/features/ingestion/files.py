@@ -36,7 +36,10 @@ def read_item(path: Path) -> Item:
     if end == -1:
         raise ValueError(f"{path.name}: the +++ header is not closed.")
     header = tomllib.loads(text[len(_FENCE) + 1 : end])
-    return Item(**header, text=text[end + len(_FENCE) + 2 :])
+    if "key" in header:
+        raise ValueError(f"{path.name}: the key comes from the file's place, not the header.")
+    key = f"{path.parent.name}/{path.stem}"  # versions are matched by this (ANSWERS 114)
+    return Item(**header, key=key, text=text[end + len(_FENCE) + 2 :])
 
 
 def read_items(folder: Path) -> list[Item]:

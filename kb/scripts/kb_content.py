@@ -6,9 +6,13 @@
     uv run python scripts/kb_content.py approve BATCH_ID --reviewer NAME
     uv run python scripts/kb_content.py hold BATCH_ID --reviewer NAME     # refuse a batch
     uv run python scripts/kb_content.py expire             # move past-date content to review
+    uv run python scripts/kb_content.py retire about/02-consulting-model --reviewer NAME
+                                                            # take one page offline (not deleted)
 
 load needs DB_KB_DSN and the write user in kb/.env plus the downloaded models; nothing goes
-live until approve (K2). Each command is one all-or-nothing transaction (K12).
+live until approve (K2). Each command is one all-or-nothing transaction (K12). Versions are
+matched by file (content/<folder>/<name>.md), so approving a page with a new title still retires
+its old version; when you delete a content file, also run retire for it (ANSWERS 114).
 """
 
 from __future__ import annotations
@@ -71,6 +75,12 @@ async def run(args: argparse.Namespace) -> None:
                 raise SystemExit("hold needs DB_KB_DSN and DB_KB_WRITE_USER in kb/.env")
             await service.hold_batch(writer, args.batch_id, args.reviewer)
             print(f"held batch {args.batch_id}: it will not go live; fix and load again")
+        elif args.command == "retire":
+            if writer is None:
+                raise SystemExit("retire needs DB_KB_DSN and DB_KB_WRITE_USER in kb/.env")
+            changed = await service.retire_item(writer, args.key, args.reviewer)
+            print(f"retired {changed} passages of {args.key}" if changed
+                  else f"nothing of {args.key} is in the KB; nothing changed")
         elif args.command == "expire":
             if writer is None:
                 raise SystemExit("expire needs DB_KB_DSN and DB_KB_WRITE_USER in kb/.env")
@@ -96,6 +106,9 @@ def main() -> None:
     hold.add_argument("batch_id")
     hold.add_argument("--reviewer", required=True)
     commands.add_parser("expire")
+    retire = commands.add_parser("retire")
+    retire.add_argument("key", help="the content file, e.g. about/02-consulting-model")
+    retire.add_argument("--reviewer", required=True)
     args = parser.parse_args()
     if args.command == "check":
         check()

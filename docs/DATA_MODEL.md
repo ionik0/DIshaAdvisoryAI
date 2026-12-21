@@ -58,7 +58,8 @@ chat_summaries  (chat_id PK, business_id, summary, embedding VECTOR, updated_at)
   describe, so a vector search and a `business_id` filter run in one SQL query.
 - **Where vectors are:**
   - `kb`: knowledge chunks, schemes, and private client-document chunks, in one `kb_chunks` table
-    (text CLOB, JSON metadata, `VECTOR(1024, FLOAT32)`, Oracle Text index). Owned by the `kb/` service; schema in
+    (text CLOB, tag columns for industry, plan, agent role and place, `VECTOR(1024, FLOAT32)`, Oracle Text index;
+    Disha pages also carry `content_key`, their content file, so a new version replaces the old one). Owned by the `kb/` service; schema in
     the new KB's migrations (`kb/migrations/`, being rebuilt on `dev02`). No vector index until about 50,000
     chunks (exact search is fine below that); then an IVF (neighbor partitions) index.
   - Sessions DB: `chat_summaries.embedding`, for retrieving past sessions of the same business.
@@ -76,6 +77,9 @@ chat_summaries  (chat_id PK, business_id, summary, embedding VECTOR, updated_at)
   details already removed) and is returned only to that business. Enforced inside the query and again by the
   database (VPD on `kb_chunks` and `kb_feedback`, keyed by the connection's client identifier, migration 0002).
   `hidden_at` is set when a founder deletes a business but keeps its data; hidden rows are never retrieved.
+- **KB feedback:** `kb_feedback` holds one Helpful or Wrong per business per KB passage (note with personal
+  details removed; VPD as above). `kb_feedback_totals` holds only two counts per shared Disha passage (no
+  business ID, no note), which the maintenance pages read through `GET /feedback/summary` (migration 0003).
 
 ## Rules
 

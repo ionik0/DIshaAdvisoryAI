@@ -21,9 +21,10 @@ VALUES (:source_id, :name, :url, :licence, :terms_checked_on, :reviewer, :tag_ty
 
 INSERT_CHUNK = """
 INSERT INTO kb_chunks (chunk_id, source_id, batch_id, collection, title, text, embedding,
-    industries, plans, agent_roles, country, city, published_on, valid_until)
+    industries, plans, agent_roles, country, city, published_on, valid_until, content_key)
 VALUES (:chunk_id, :source_id, :batch_id, :collection, :title, :text, :embedding,
-    :industries, :plans, :agent_roles, :country, :city, :published_on, :valid_until)
+    :industries, :plans, :agent_roles, :country, :city, :published_on, :valid_until,
+    :content_key)
 """
 
 INSERT_BENCHMARK = """
@@ -38,12 +39,13 @@ INSERT INTO kb_ingest_log (batch_id, action, chunk_count, benchmark_count, actor
 VALUES (:batch_id, :action, :chunk_count, :benchmark_count, :actor)
 """
 
-# Approving a batch: older approved versions of the same content are retired, the batch goes
-# live, and its sources are marked refreshed. All in one transaction.
+# Approving a batch: older live or expired versions of the same content files are retired (by
+# file, so a changed title still replaces its old version), the batch goes live, and its
+# sources are marked refreshed. All in one transaction.
 RETIRE_OLD_CHUNKS = """
 UPDATE kb_chunks SET status = 'retired'
-WHERE status = 'approved' AND (source_id, title) IN
-    (SELECT source_id, title FROM kb_chunks WHERE batch_id = :batch_id)
+WHERE status IN ('approved', 'expired') AND business_id IS NULL AND content_key IN
+    (SELECT content_key FROM kb_chunks WHERE batch_id = :batch_id AND content_key IS NOT NULL)
 """
 APPROVE_CHUNKS = """
 UPDATE kb_chunks SET status = 'approved' WHERE batch_id = :batch_id AND status = 'pending'
@@ -79,6 +81,17 @@ EXPIRE_BENCHMARKS = """
 UPDATE kb_benchmarks SET status = 'expired' WHERE status = 'approved' AND valid_until < :today
 """
 
+# Taking one Disha page offline (kb_content.py retire): marked retired, never deleted.
+RETIRE_ITEM = """
+UPDATE kb_chunks SET status = 'retired'
+WHERE content_key = :content_key AND business_id IS NULL
+  AND status IN ('approved', 'pending', 'held', 'expired')
+"""
+INSERT_RETIRE_LOG = """
+INSERT INTO kb_ingest_log (batch_id, action, chunk_count, benchmark_count, actor, content_key)
+VALUES (:batch_id, :action, :chunk_count, :benchmark_count, :actor, :content_key)
+"""
+
 REVIEW_QUEUE = """
 SELECT batch_id, status, COUNT(*) AS chunk_count, MIN(created_at) AS first_added
 FROM kb_chunks WHERE status IN ('pending', 'held', 'expired') AND business_id IS NULL
@@ -109,6 +122,7 @@ def chunk_row(chunk_id: str, batch_id: str, item: Item, text: str, vector: list[
         "industries": _tags(item.industries), "plans": _tags(item.plans),
         "agent_roles": _tags(item.agent_roles), "country": item.country, "city": item.city,
         "published_on": item.published_on, "valid_until": item.valid_until,
+        "content_key": item.key,
     }
 
 

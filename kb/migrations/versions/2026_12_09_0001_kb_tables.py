@@ -95,7 +95,7 @@ _INDEXES = [
     "CREATE INDEX kb_chunks_status_ix ON kb_chunks (status, valid_until)",
     "CREATE INDEX kb_chunks_business_ix ON kb_chunks (business_id)",
     "CREATE INDEX kb_chunks_batch_ix ON kb_chunks (batch_id)",
-    "CREATE INDEX kb_chunks_title_ix ON kb_chunks (source_id, title)",  # approve: retire old
+    "CREATE INDEX kb_chunks_title_ix ON kb_chunks (source_id, title)",  # unused since 0004
     "CREATE INDEX kb_benchmarks_batch_ix ON kb_benchmarks (batch_id)",
     "CREATE INDEX kb_benchmarks_lookup_ix ON kb_benchmarks (industry, geography)",  # retrieval
     "CREATE INDEX kb_benchmarks_status_ix ON kb_benchmarks (status, valid_until)",

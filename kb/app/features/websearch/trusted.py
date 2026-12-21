@@ -39,6 +39,24 @@ MEDIA = (
 
 DOMAINS = OFFICIAL + MEDIA
 
+# Sites whose terms forbid caching their content (checked 2026-12-21, ANSWERS 111): their
+# results are shown once with the link and never kept, not even for the 24-hour cache.
+# rbi.org.in: "caching and links to ... this Web Site or any of the contents are prohibited".
+NO_CACHE = ("rbi.org.in",)
+
+
+def _matches(host: str, domains: tuple[str, ...]) -> bool:
+    return any(host == domain or host.endswith("." + domain) for domain in domains)
+
+
+def may_cache(url: str) -> bool:
+    """False for a page whose site forbids caching (NO_CACHE)."""
+    try:
+        host = (urlsplit(url).hostname or "").lower().rstrip(".")
+    except ValueError:
+        return False
+    return not _matches(host, NO_CACHE)
+
 
 def trust_of(url: str) -> tuple[Trust, str] | None:
     """(trust level, site) for a trusted HTTPS URL, else None.
@@ -53,7 +71,6 @@ def trust_of(url: str) -> tuple[Trust, str] | None:
     if parts.scheme != "https" or parts.username or parts.password or parts.port:
         return None
     for domains, trust in ((OFFICIAL, Trust.OFFICIAL), (MEDIA, Trust.MEDIA)):
-        for domain in domains:
-            if host == domain or host.endswith("." + domain):
-                return trust, host.removeprefix("www.")
+        if _matches(host, domains):
+            return trust, host.removeprefix("www.")
     return None

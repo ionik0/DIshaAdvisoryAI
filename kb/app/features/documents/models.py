@@ -8,12 +8,11 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, StringConstraints, field_validator
 
-from app.core.models import BUSINESS_ID, InputModel
+from app.core.models import BUSINESS_ID, UUID4, InputModel
 from app.core.vocab import COUNTRIES
 
 MAX_FILE_BYTES = 10 * 1024 * 1024  # 10 MB per file (decided 2026-12-19)
 MAX_BASE64_CHARS = (MAX_FILE_BYTES + 2) // 3 * 4
-UUID4 = r"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
 
 
 class UploadRequest(InputModel):

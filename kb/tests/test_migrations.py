@@ -43,3 +43,20 @@ def test_every_status_the_code_sets_is_allowed_by_the_table() -> None:
     used = set(re.findall(r"SET status = '(\w+)'", code))
     assert used
     assert used <= allowed
+
+
+def test_feedback_totals_hold_no_client_data() -> None:
+    """kb_feedback_totals has no privacy lock, so it must never hold a business ID or a note."""
+    migration = next(Path("migrations/versions").glob("*_0003_feedback.py")).read_text("utf-8")
+    table = migration[migration.index("CREATE TABLE kb_feedback_totals"):]
+    table = table[:table.index(")\"\"\"")]
+    assert "business_id" not in table and "note" not in table
+    unique = "CREATE UNIQUE INDEX kb_feedback_one_ix ON kb_feedback (business_id, chunk_id)"
+    assert unique in migration
+
+
+def test_content_versions_are_matched_by_file() -> None:
+    migration = next(Path("migrations/versions").glob("*_0004_content_key.py")).read_text("utf-8")
+    assert "ALTER TABLE kb_chunks ADD (content_key VARCHAR2(120))" in migration
+    assert "CREATE INDEX kb_chunks_key_ix ON kb_chunks (content_key, status)" in migration
+    assert "ALTER TABLE kb_ingest_log ADD (content_key VARCHAR2(120))" in migration

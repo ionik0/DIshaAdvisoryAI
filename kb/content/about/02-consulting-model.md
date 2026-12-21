@@ -1,14 +1,14 @@
 +++
 source = "disha-services-pricing"
 collection = "about"
-title = "Disha service: one-to-one consulting (growth partner)"
+title = "Disha service: one-to-one consulting for founders (how founders start working with Disha)"
 published_on = 2026-12-10
 valid_until = 2027-06-30
 country = "IN"
 industries = []
 plans = []
 agent_roles = []
-draft = false  # approved by the lead in pack v8 (2026-12-15)
+draft = false  # approved by the lead in pack v8 (2026-12-15); title made clearer 2026-12-21 (ANSWERS 113)
 +++
 
 Disha works as a long-term growth and advisory partner for founders. Instead of giving everyone

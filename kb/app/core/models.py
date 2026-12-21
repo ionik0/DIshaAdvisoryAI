@@ -16,6 +16,8 @@ class InputModel(BaseModel):
 
 
 BUSINESS_ID = r"^[A-Za-z0-9_-]{1,36}$"
+# A random UUID (version 4), as made by uuid.uuid4(): document IDs and passage IDs.
+UUID4 = r"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
 """The backend's business ID (it creates them in Alpha); used by retrieval and documents."""
 
 

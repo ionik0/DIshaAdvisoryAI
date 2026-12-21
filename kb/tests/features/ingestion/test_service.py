@@ -27,6 +27,7 @@ def _item(**changes: object) -> Item:
         "source": "disha-website", "collection": Collection.PLAYBOOKS,
         "title": "Problem validation", "published_on": date(2026, 12, 9), "country": "IN",
         "text": "Talk to ten customers before you build.\n\nWrite down what they say.",
+        "key": "playbooks/problem-validation",
     }
     return Item(**{**values, **changes})
 
@@ -128,3 +129,52 @@ async def test_a_figures_only_batch_needs_no_embedding_model() -> None:
 async def test_text_without_the_embedding_model_is_refused() -> None:
     with pytest.raises(service.IngestError, match="embedding model"):
         await service.load_batch(FakeDatabase(), None, REGISTER, [_item()], [], actor="loader")
+
+
+# --- content versions by file, and retire (ANSWERS 114) ----------------------------------------
+
+
+async def test_content_without_a_file_key_is_refused() -> None:
+    with pytest.raises(service.IngestError, match="read from a file"):
+        service.check_batch(REGISTER, [_item(key=None)], [])
+
+
+async def test_the_same_file_twice_is_refused() -> None:
+    with pytest.raises(service.IngestError, match="twice"):
+        service.check_batch(REGISTER, [_item(), _item(title="Other")], [])
+
+
+async def test_load_saves_each_passage_with_its_file_key() -> None:
+    db = FakeDatabase()
+    await service.load_batch(db, FakeEmbedder(), REGISTER, [_item()], [], actor="lead")
+    assert {row["content_key"] for row in db.saved["kb_chunks"]} == {"playbooks/problem-validation"}
+
+
+def test_a_new_version_replaces_the_old_one_by_file_even_if_the_title_changed() -> None:
+    sql = repository.RETIRE_OLD_CHUNKS
+    assert "content_key IN" in sql and "title" not in sql
+    assert "business_id IS NULL" in sql  # founder uploads are never retired by content
+    assert "status IN ('approved', 'expired')" in sql
+
+
+async def test_retire_takes_one_page_offline_in_one_transaction() -> None:
+    db = FakeDatabase()
+    db.answers.append([3, 1])
+    changed = await service.retire_item(db, "about/02-consulting-model", reviewer="lead")
+    assert changed == 3
+    [update, log] = db.calls
+    assert update.method == log.method == "execute_batch"  # one transaction
+    assert update.params == [{"content_key": "about/02-consulting-model"}]
+    assert "SET status = 'retired'" in update.sql and "business_id IS NULL" in update.sql
+    assert not update.sql.lstrip().startswith("DELETE")  # marked, never deleted
+    row = db.saved["kb_ingest_log"][0]
+    assert (row["action"], row["actor"], row["content_key"]) == (
+        "retire", "lead", "about/02-consulting-model")
+
+
+@pytest.mark.parametrize("key", ["", "about", "../etc/passwd", "About/X", "a/b c", "x" * 200])
+async def test_retire_refuses_a_bad_key_and_changes_nothing(key: str) -> None:
+    db = FakeDatabase()
+    with pytest.raises(service.IngestError):
+        await service.retire_item(db, key, reviewer="lead")
+    assert db.calls == []

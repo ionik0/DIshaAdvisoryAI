@@ -7,7 +7,7 @@ country = "IN"
 industries = []
 plans = []
 agent_roles = ["cmo", "ceo"]
-draft = false  # approved by the lead in pack v8 (2026-12-15)
+draft = false  # approved by the lead in pack v8 (2026-12-15); last paragraph added 2026-12-21 (ANSWERS 113)
 +++
 Every idea has competition, even if it is only the way people solve the problem today
 (a spreadsheet, a WhatsApp group, doing nothing). Saying "we have no competitors" usually means
@@ -25,3 +25,6 @@ Steps:
 
 Warning signs: the gap is a feature the big players could add quickly; the only advantage is
 price; customers are not unhappy with what they use now.
+
+Is being the cheapest a good advantage? Not on its own: if price is your only advantage, check
+that your costs allow it, and find a second reason customers would switch to you.

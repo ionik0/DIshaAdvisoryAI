@@ -37,6 +37,10 @@ SourceId = Annotated[str, StringConstraints(pattern=r"^[a-z0-9][a-z0-9-]{1,62}$"
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
 
+# A content file's ID: "<collection folder>/<file name>", e.g. "about/02-consulting-model".
+CONTENT_KEY = r"^[a-z0-9_]{1,40}/[a-z0-9_-]{1,79}$"
+
+
 class _Strict(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -76,6 +80,8 @@ class Item(_Strict):
     agent_roles: list[AgentRole] = Field(default=[], max_length=6)  # empty = every agent
     draft: bool = False  # DRAFT content is never loaded (K2)
     text: Annotated[Text, Field(max_length=200_000)]
+    # Set by files.read_item from the file's place in content/; never written in a header.
+    key: str | None = Field(default=None, pattern=CONTENT_KEY)
 
     @model_validator(mode="after")
     def _check(self) -> Item:

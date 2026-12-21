@@ -29,6 +29,45 @@ as any security work (CLAUDE.md rules 21-33). File paths are relative to `backen
 | Dependency vulnerability scanning | Not yet (a new tool needs the user's OK). |
 | Infra hardening (CIS) | Not yet (no infra built). |
 
+## 2026-12-21: KB content versions by file, and retire
+
+No new packages. One additive migration (0004). Paths are relative to `kb/`. Approved by the user (ANSWERS row 114).
+
+| Control | What it does | Files | Standards | Tests |
+|---|---|---|---|---|
+| Old versions always replaced | Each Disha passage stores its content file (`content_key`, taken from the file's place, never from the header). Approving a new version retires the old one by that key, so a changed title can't leave two versions live. Only shared rows (`business_id IS NULL`) are touched; founder uploads never. | `migrations/versions/2026_12_21_0004_content_key.py`, `app/features/ingestion/` | K2, K12, data integrity | `test_a_new_version_replaces_the_old_one_by_file_even_if_the_title_changed`, `test_load_saves_each_passage_with_its_file_key`, `test_content_without_a_file_key_is_refused`, `test_a_key_in_the_header_is_refused` |
+| Taking a page offline | `kb_content.py retire KEY --reviewer NAME` marks one page's passages retired (never deleted, Rule 0) in one transaction with a log row naming the page and reviewer. The key must match the fixed pattern, so no other input reaches the SQL. | `app/features/ingestion/service.py` (`retire_item`), `repository.py`, `scripts/kb_content.py` | Rule 0, rule 21, K12 | `test_retire_takes_one_page_offline_in_one_transaction`, `test_retire_refuses_a_bad_key_and_changes_nothing`, `test_content_versions_are_matched_by_file` |
+
+## 2026-12-21: KB web results: never stored, RBI never cached
+
+No new packages. Paths are relative to `kb/`. Approved by the user (ANSWERS row 111).
+
+| Control | What it does | Files | Standards | Tests |
+|---|---|---|---|---|
+| Web pages never stored | Slice 6b (saving web pages into the KB) is not built: news sites are copyrighted and most government sites need permission to reuse; nobody is available to review. Every repeat question searches again or reuses the 24-hour memory cache. | `app/features/websearch/service.py` | Licence terms (K1) | (no storage path exists) |
+| Sites that forbid caching | RBI's terms prohibit caching its content: a result set with an RBI page is shown once with its link and never kept, so the same question searches again. | `app/features/websearch/trusted.py` (NO_CACHE, may_cache), `service.py` | Licence terms (K1) | `test_rbi_results_are_shown_but_never_cached`, `test_only_sites_that_forbid_caching_are_not_cached` |
+
+## 2026-12-20: KB Slice 6c (input tests) and one error shape
+
+New dev-only package (user approved, ANSWERS row 109): hypothesis 6.177.1 with sortedcontainers 2.4.0, locked with hashes in `kb/uv.lock`; OSV: no known vulnerabilities. Never installed on the server. Paths are relative to `kb/`.
+
+| Control | What it does | Files | Standards | Tests |
+|---|---|---|---|---|
+| Input tests | Every signed endpoint gets its valid body changed at random (a field replaced by any JSON value, removed, or an unknown one added) plus random bodies and random bytes: 150 examples each. Each answer must be a known status, never a 500 or a stack trace, always with a request ID; a refused request must not have written anything. | `tests/test_input_fuzz.py` | ASVS V1/V2 input, SSDF PW.8 | `test_odd_bodies_never_break_an_endpoint`, `test_bytes_that_are_not_json_are_refused_cleanly` |
+| One error shape (found by the input tests) | FastAPI's own errors (a body that isn't readable text, an unknown path, a wrong method) answered in their own shape without the request ID; 422 answers had the ID only in the header. Now every error has a fixed message and `request_id` in the body; nothing from the input is echoed. | `app/core/security.py`, `app/main.py` | Rule 24, ASVS V7 | `test_bytes_that_are_not_json_are_refused_cleanly` |
+
+## 2026-12-20: KB Slice 6a (feedback)
+
+No new packages. One additive migration (0003). Paths are relative to `kb/`. Approved by the user (ANSWERS row 108).
+
+| Control | What it does | Files | Standards | Tests |
+|---|---|---|---|---|
+| Feedback per business | `POST /feedback` saves one answer per business per cited passage (unique index; a new click replaces it). Every statement names the business and runs with it set on the connection, so the privacy lock checks it again. A passage that is missing, hidden or another business's answers 404 without echoing the ID, and nothing is saved. | `app/features/feedback/`, `migrations/versions/2026_12_20_0003_feedback.py`, `app/core/security.py` (404) | ASVS V8, API1 (BOLA), rule 23 | `test_an_unknown_or_other_business_passage_saves_nothing`, `test_a_passage_the_business_cant_see_is_404_and_not_echoed`, `test_every_statement_names_the_business_and_uses_fixed_sql` |
+| Strict input | At most 10 passage IDs (UUIDs, no repeats), verdict helpful or wrong, note up to 500 characters; unknown fields refused. The SQL has ten fixed bind slots, so it never changes with input. | `app/features/feedback/models.py`, `repository.py` | Rule 21, rule 22 | `test_bad_input_touches_nothing` |
+| Notes cleaned | The note has personal details removed (Presidio) before it is stored; with the remover not loaded a note gets 503, a click without a note still works. Notes are never shown outside the business and are deleted with it. | `app/features/feedback/service.py`, `routes.py` | Rule 11, DPDP | `test_the_note_is_cleaned_before_it_is_stored`, `test_a_note_needs_the_remover` |
+| Totals hold no client data | The privacy lock blocks reading across businesses, so the maintenance pages read `kb_feedback_totals`: per shared passage, two counts only (no business ID, no note), changed in the same transaction as the founder's row. Feedback on a founder's own file is never counted. The summary shows passages in use only. | `migrations/versions/2026_12_20_0003_feedback.py`, `app/features/feedback/` | DPDP (data minimisation), K3, K12 | `test_feedback_totals_hold_no_client_data`, `test_feedback_on_a_founders_own_file_is_never_counted`, `test_the_summary_lists_counts_only` |
+| No double counting | One worker process, and a lock around each read-then-write, so a double click can't count twice. No new DELETE grant. | `app/features/feedback/service.py` | K12, K13 | `test_the_same_answer_again_is_not_counted_twice`, `test_a_failed_save_saves_nothing`, `test_migration_sql_is_additive_only` |
+
 ## 2026-12-19: KB single-file delete and replay guard
 
 No new packages, no migration (the 5b grants already allow these deletes). Paths are relative to `kb/`. Approved by the user (ANSWERS row 106).

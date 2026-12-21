@@ -1,7 +1,8 @@
 # Test questions for the eval gate (hit@3 >= 0.80, MRR >= 0.60, citations 100%).
-# "expected" is the content file (without .md) that should answer the question.
+# "expected" is the content file (without .md) that should answer the question; "also" lists
+# other files that answer it just as well (any of them counts, ANSWERS 113).
 # Approved 2026-12-18. To add or change a question, edit this file; the content tests check
-# that every "expected" file exists.
+# that every "expected" and "also" file exists.
 
 [[question]]
 text = "How do I start a business from scratch?"
@@ -74,6 +75,7 @@ expected = "playbooks/02-target-audience-market-research"
 [[question]]
 text = "How do I estimate market size without expensive reports?"
 expected = "playbooks/02-target-audience-market-research"
+also = ["faq/how-to-do-market-research"]  # its point 4: size the market from the bottom up
 
 [[question]]
 text = "Where can I find Indian government data for market research?"
@@ -269,6 +271,7 @@ expected = "about/02-consulting-model"
 [[question]]
 text = "How do I start working with Disha as a founder?"
 expected = "about/02-consulting-model"
+also = ["about/09-direction-call"]  # the first call with Disha
 
 [[question]]
 text = "How much is the Disha AI subscription?"

@@ -8,15 +8,16 @@ review. Nothing reaches retrieval without approval (K2).
 from __future__ import annotations
 
 import logging
+import re
 import uuid
 from datetime import date
 
 from app.core.ports import Embedder, Step, WriteDatabase
 from app.features.ingestion import chunking, repository
-from app.features.ingestion.models import BatchResult, Benchmark, Item, Source
+from app.features.ingestion.models import CONTENT_KEY, BatchResult, Benchmark, Item, Source
 
 __all__ = ["EMBED_GROUP", "Benchmark", "IngestError", "Source", "approve_batch", "check_batch",
-           "expire_due", "hold_batch", "load_batch", "log_step", "source_step",
+           "expire_due", "hold_batch", "load_batch", "log_step", "retire_item", "source_step",
            "split_text"]  # what other features may use
 
 log = logging.getLogger(__name__)
@@ -32,6 +33,12 @@ def check_batch(
     register: dict[str, Source], items: list[Item], benchmarks: list[Benchmark],
 ) -> None:
     """Refuse drafts and unknown sources before anything is embedded or saved (K1, K2)."""
+    keyless = [item.title for item in items if item.key is None]
+    if keyless:  # a new version can only replace the old one when both carry the file's key
+        raise IngestError(f"Content must be read from a file in content/: {keyless}")
+    keys = [item.key for item in items]
+    if len(keys) != len(set(keys)):
+        raise IngestError("The same content file appears twice in this batch.")
     drafts = [item.title for item in items if item.draft]
     if drafts:
         raise IngestError(f"DRAFT content can't be loaded until it is confirmed: {drafts}")
@@ -107,6 +114,22 @@ async def hold_batch(writer: WriteDatabase, batch_id: str, reviewer: str) -> Non
     steps = repository.hold_steps(batch_id)
     await writer.execute_batch([*steps, (repository.INSERT_LOG, [log_row])])
     log.info("batch held", extra={"batch_id": batch_id})
+
+
+async def retire_item(writer: WriteDatabase, key: str, reviewer: str) -> int:
+    """Takes one Disha page offline (live, waiting or expired versions): its passages are marked
+    retired, never deleted, in one transaction with a log row (K12). Returns how many passages
+    changed; 0 when nothing of that page is in the KB. Founder uploads are never touched."""
+    if not re.fullmatch(CONTENT_KEY, key):
+        raise IngestError(f"Not a content file key such as about/02-consulting-model: {key!r}")
+    log_row = {"batch_id": str(uuid.uuid4()), "action": "retire", "chunk_count": 0,
+               "benchmark_count": 0, "actor": reviewer, "content_key": key}
+    changed = await writer.execute_batch([
+        (repository.RETIRE_ITEM, [{"content_key": key}]),
+        (repository.INSERT_RETIRE_LOG, [log_row]),
+    ])
+    log.info("content retired", extra={"content_key": key, "passages": changed[0]})
+    return changed[0]
 
 
 async def expire_due(writer: WriteDatabase, today: date) -> None:

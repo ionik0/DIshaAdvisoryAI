@@ -2,9 +2,10 @@
 
 One Tavily search per new question, on trusted sites only, then the same reranker gate as KB
 passages. Official sites win; media needs two different sites, or is marked as not confirmed.
-Results are kept for 24 hours (same question = no new search) and never saved to the KB here;
-saving goes through review later. A shared daily cap keeps the free monthly quota from running
-out mid-month: when it is used up, retrieval simply returns found=false (layer 5).
+Results are kept in memory for 24 hours (same question = no new search), except from sites
+whose terms forbid caching (trusted.NO_CACHE), and are never saved to the KB (ANSWERS 111).
+A shared daily cap keeps the free monthly quota from running out mid-month: when it is used
+up, retrieval simply returns found=false (layer 5).
 """
 
 from __future__ import annotations
@@ -19,7 +20,7 @@ from dataclasses import dataclass
 
 from app.core.engines import GATE
 from app.core.ports import Reranker, WebResult, WebSearch, WebSearchError
-from app.features.websearch.trusted import DOMAINS, Trust, trust_of
+from app.features.websearch.trusted import DOMAINS, Trust, may_cache, trust_of
 
 log = logging.getLogger(__name__)
 
@@ -65,7 +66,8 @@ class WebFallback:
             log.warning("web search failed", extra={"request_id": request_id, "reason": str(exc)})
             return []
         passages = await _check_and_rank(query, hits, reranker)
-        self._remember(key, passages)
+        if all(may_cache(p.url) for p in passages):  # RBI and similar: shown once, never kept
+            self._remember(key, passages)
         log.info("web search", extra={"request_id": request_id, "passages": len(passages)})
         return passages
 

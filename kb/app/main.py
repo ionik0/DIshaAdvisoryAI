@@ -15,6 +15,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import APIRouter, Depends, FastAPI
 from fastapi.exceptions import RequestValidationError
+from starlette.exceptions import HTTPException
 
 from app.adapters.documents.reader import FileReader
 from app.adapters.groq.client import GroqAnswerModel
@@ -31,7 +32,9 @@ from app.core.security import (
     SecurityMiddleware,
     bad_document,
     conflict,
+    http_error,
     not_authorised,
+    not_found,
     service_unavailable,
     too_many,
     validation_error,
@@ -41,6 +44,8 @@ from app.features.ask.service import AskLimitError, AskUnavailableError, DailyCa
 from app.features.documents.routes import router as documents_router
 from app.features.documents.service import DocumentExistsError
 from app.features.embedding.routes import router as embedding_router
+from app.features.feedback.routes import router as feedback_router
+from app.features.feedback.service import PassageNotFoundError
 from app.features.privacy.routes import router as privacy_router
 from app.features.retrieval.routes import router as retrieval_router
 from app.features.websearch.service import WebFallback
@@ -98,11 +103,13 @@ def create_app(
         production=settings.is_production,
     )
     api.add_exception_handler(RequestValidationError, validation_error)
+    api.add_exception_handler(HTTPException, http_error)
     api.add_exception_handler(NotAuthorisedError, not_authorised)
     api.add_exception_handler(DatabaseUnavailableError, service_unavailable)
     api.add_exception_handler(ModelsUnavailableError, service_unavailable)
     api.add_exception_handler(DocumentError, bad_document)
     api.add_exception_handler(DocumentExistsError, conflict)
+    api.add_exception_handler(PassageNotFoundError, not_found)
     api.add_exception_handler(AskLimitError, too_many)
     api.add_exception_handler(AskUnavailableError, service_unavailable)
 
@@ -119,6 +126,7 @@ def create_app(
     signed.include_router(embedding_router)
     signed.include_router(documents_router)
     signed.include_router(privacy_router)
+    signed.include_router(feedback_router)
     api.include_router(signed)
 
     @api.get("/health")
