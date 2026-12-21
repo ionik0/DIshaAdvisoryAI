@@ -6,6 +6,7 @@ the user answers a question or gives a decision in chat.
 
 | # | Date | Question | Answer | Applied in |
 |---|---|---|---|---|
+| 89 | 2026-12-21 | Replace Backblaze with Cloudflare R2, and keep client-data backups on Oracle in India for now? | **Yes, change the plan to Cloudflare** | ARCHITECTURE.md, DECISIONS.md, CLAUDE.md |
 | 88 | 2026-12-21 | Fix the privacy date bug? Commit and push the payment work? | **Yes, fix it, then commit and push.** Fixed in the Oracle adapter, for every feature | `adapters/oracle/database.py`, git `dev01` |
 | 87 | 2026-12-21 | (user asked) Which databases do we need now? | Reminder given: only Alpha and Sessions now; the KB is the teammate's; Maintenance can wait. No decision changed | ARCHITECTURE.md |
 | 86 | 2026-12-21 | Were the colleges promised a discount or a share? | **Not relevant to the build now.** Keep such questions in an md file; the user will ask Disha and answer later | `docs/QUESTIONS_FOR_LATER.md` |

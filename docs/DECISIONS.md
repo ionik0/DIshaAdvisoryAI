@@ -32,6 +32,18 @@ Ask the user before acting on any of these.
 15. **Deep research and quick tasks:** what each one does.
 16. **Arguers and Deep mode** from the old stage design: keep in some form, or drop?
 
+## 2026-12-21: Cloudflare R2 replaces Backblaze B2; client data stays on Oracle in India
+- **Decision:** The storage outside Oracle is Cloudflare R2 (10 GB free), only for backups without client
+  data. Backups with client data stay on our Oracle accounts in India, always in a different account
+  from the original.
+- **Why:** Backblaze has no storage in India (only the US, Canada and Amsterdam), which breaks rule 10.
+  Cloudflare can't guarantee India either, so neither may hold client data. Of the two, Cloudflare is
+  already in the design, charges nothing for downloads, and can lock backups against deletion.
+- **Consequence:** Until encrypted copies abroad are allowed, client data has no copy outside Oracle.
+  R2 needs a "subscription" checkout even for free use; if it asks for a card, ask the user first
+  (rule 3). `kb/docs/` still names Backblaze; its owner should update it. Older entries below that
+  mention B2 are replaced by this one.
+
 ## 2026-12-21: Times are converted in the Oracle adapter, always UTC
 - **Decision:** Every connection's time zone is set to UTC, times with a zone are turned into UTC before
   they are sent, and `TIMESTAMP WITH TIME ZONE` values get UTC back when read.

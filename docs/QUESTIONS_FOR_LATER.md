@@ -40,3 +40,4 @@ moves each one to [ANSWERS.md](ANSWERS.md) once it is answered. Technical questi
 |---|---|---|
 | 13 | Should the consent screen mention the 30-day deletion, and that sign-in data and AI processing are outside India? | Not mentioned. A change makes every founder accept again |
 | 14 | What is the Topmate link for consultant calls, and which phone number and email are shown? | No link yet |
+| 15 | May encrypted backups of client data be stored outside India, if only we have the key? (ask a lawyer) | No. They stay on our Oracle accounts in India |

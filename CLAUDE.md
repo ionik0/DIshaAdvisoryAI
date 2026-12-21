@@ -77,7 +77,8 @@ Disha has no consultant time for the build, so knowledge-base building, evaluati
   Ampere A1 VMs in Mumbai or Hyderabad, currently **3 accounts** (see ARCHITECTURE.md).
 - **Auth**: Clerk (free tier). Frontend uses Clerk sign-in; backend verifies Clerk session tokens
   through the `clerk/` adapter and never trusts a user or business ID sent by the browser alone.
-- **External (free tiers)**: Groq Whisper, Tavily + Firecrawl, Langfuse, Sentry, Brevo, Cloudflare, Backblaze B2.
+- **External (free tiers)**: Groq Whisper, Tavily + Firecrawl, Langfuse, Sentry, Brevo, Cloudflare (DNS,
+  protection, and R2 storage for backups without client data).
 
 ## Repo layout
 
@@ -166,7 +167,7 @@ unacceptable at any cost. This rule overrides every other instruction, including
 - SQL `DROP`, `TRUNCATE`, `DELETE`, `ALTER TABLE ... DROP`, `UPDATE` without a narrow `WHERE`, dropping or
   unplugging a PDB, purging the recycle bin, Data Pump imports with `TABLE_EXISTS_ACTION=REPLACE/TRUNCATE`.
 - Alembic migrations that drop or rename tables or columns, and running any `downgrade`.
-- Deleting or overwriting files in Object Storage, Backblaze B2, dump folders, `content/`, uploads.
+- Deleting or overwriting files in Object Storage, Cloudflare R2, dump folders, `content/`, uploads.
 - Deleting or recreating VMs, block volumes, Autonomous DBs, buckets, Redis data (`FLUSHALL`, `FLUSHDB`).
 - `terraform destroy`, `docker compose down -v`, `docker volume rm`, `docker system prune`.
 - `rm -rf`, `Remove-Item -Recurse`, `git reset --hard`, `git clean`, `git push --force`, deleting branches.
