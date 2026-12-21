@@ -90,6 +90,17 @@ class Settings(BaseSettings):
         default=Decimal(0), ge=0, le=1000, max_digits=7, decimal_places=2
     )
 
+    # Payments (Razorpay), billing feature. All empty: nothing can be bought (503). Development
+    # accepts only test keys (rzp_test_...) and production only live ones (rzp_live_...), so real
+    # money never moves on a developer's PC and a test payment never starts a real plan.
+    razorpay_key_id: str = ""
+    razorpay_key_secret: SecretStr = SecretStr("")
+    razorpay_webhook_secret: SecretStr = SecretStr("")
+    razorpay_api_url: str = "https://api.razorpay.com/v1"
+    razorpay_timeout_s: float = Field(default=10.0, gt=0, le=60)
+    # The founders' website. Razorpay sends them back to a page here after paying.
+    app_url: str = "http://localhost:3000"
+
     # Most businesses one founder may have, so one account can't fill the Alpha DB (API4).
     max_businesses_per_user: int = Field(default=20, ge=1, le=1000)
     # Most sessions one business may have, so empty sessions can't pile up without end (API4).
@@ -107,6 +118,7 @@ class Settings(BaseSettings):
             raise ValueError("GROQ_BASE_URL must start with https://.")
         if not self.clerk_api_url.startswith("https://"):
             raise ValueError("CLERK_API_URL must start with https://.")
+        self._check_payments()
         if not self.is_production:
             return self
         if self.dev_sign_in:
@@ -131,6 +143,26 @@ class Settings(BaseSettings):
         if not self.groq_api_key.get_secret_value():
             raise ValueError("GROQ_API_KEY is required in production.")
         return self
+
+    def _check_payments(self) -> None:
+        """Refuse half-set or wrong-mode Razorpay settings at startup (fail closed)."""
+        if not self.razorpay_api_url.startswith("https://"):
+            raise ValueError("RAZORPAY_API_URL must start with https://.")
+        secret = self.razorpay_key_secret.get_secret_value()
+        if not self.razorpay_key_id and not secret:
+            return  # payments are off
+        if not self.razorpay_key_id or not secret:
+            raise ValueError("Set both RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET, or neither.")
+        if not self.is_production:
+            if not self.razorpay_key_id.startswith("rzp_test_"):
+                raise ValueError("Development needs a Razorpay test key (rzp_test_...).")
+            return
+        if not self.razorpay_key_id.startswith("rzp_live_"):
+            raise ValueError("Production needs a live Razorpay key (rzp_live_...).")
+        if not self.razorpay_webhook_secret.get_secret_value():
+            raise ValueError("RAZORPAY_WEBHOOK_SECRET is required with live payments.")
+        if not self.app_url.startswith("https://"):
+            raise ValueError("APP_URL must be the https:// address of the website.")
 
 
 @lru_cache

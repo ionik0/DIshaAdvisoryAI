@@ -24,13 +24,51 @@ Ask the user before acting on any of these.
     and count, fair-use limits, the session definition, and what Free keeps from "Included in every
     paid plan" (memory, uploads, voice and so on). The PDF says prices include all payment fees.
     The CFO's model on Growth is still to be chosen.
-12. **Payments:** how a Topmate purchase reaches the backend (webhook, manual entry, export), and which
-    provider handles monthly and yearly autopay if Topmate can't.
+12. ~~Payments: provider~~ Answered 2026-12-21: Razorpay for plans (its signed webhook tells the backend
+    about a payment), Topmate for consultant calls. Everything is on sale, Pro monthly with autopay.
 13. **Paid models:** which paid model APIs (premium, standard) are approved, and from when. Each needs the
     user's yes (CLAUDE.md rule 3).
 14. **Team seats:** how 3 or 5 people share one Pro account and its businesses (today one owner per business).
 15. **Deep research and quick tasks:** what each one does.
 16. **Arguers and Deep mode** from the old stage design: keep in some form, or drop?
+
+## 2026-12-21: Times are converted in the Oracle adapter, always UTC
+- **Decision:** Every connection's time zone is set to UTC, times with a zone are turned into UTC before
+  they are sent, and `TIMESTAMP WITH TIME ZONE` values get UTC back when read.
+- **Why:** python-oracledb drops the zone both ways. On a PC on India time, times were saved 5:30 hours
+  off, and comparing one read back with a UTC time crashed: restoring a deleted account, and the
+  deletion job for an account that had businesses.
+- **Consequence:** No feature needs its own conversion. Rows saved earlier on a PC on India time still
+  read back correctly, but SQL compares them 5:30 hours off; only the local test database has such
+  rows. Database servers must run on UTC.
+
+## 2026-12-21: Billing: everything on sale; autopay for Pro monthly, one payment for Pro yearly
+- **Decision:** All plans and tokens can be bought. Pro monthly uses Razorpay Subscriptions. Pro yearly
+  is one payment for 13 months, not autopay. Each paid month of autopay is saved as its own row in
+  `plan_orders`. Turning autopay off cancels it at Razorpay at once; the founder keeps the month
+  they paid for. A founder can't buy another plan while autopay is on.
+- **Why:** The user wants every plan on sale, with autopay for monthly (docs/ANSWERS.md, row 85).
+  Razorpay's docs give ₹15,000 as the most one UPI autopay charge can be, and Pro yearly is ₹29,999.
+  One row per month means access, refills and records work the same for every plan.
+- **Consequence:** A yearly founder renews by paying again. Razorpay must turn on Subscriptions for
+  the account, and its docs call UPI autopay "early access", so check that UPI is offered before
+  launch. A late charge leaves the plan running for 4 days. A new monthly price applies to new
+  buyers only.
+
+## 2026-12-21: Billing: one-time plans through Razorpay Payment Links
+- **Decision:** A new `billing` feature sells Starter and Growth through Razorpay's hosted payment
+  pages (Payment Links API). We save an order first, with the price from the plan table. The plan
+  starts when Razorpay confirms the payment: by its signed webhook, or when our backend asks
+  Razorpay about the order. Both use the same check (page, amount, currency) and a one-row UPDATE
+  that can only happen once. The founder's plan is their latest paid order that has not ended.
+- **Why:** Razorpay for plans was the user's choice (docs/ANSWERS.md, row 82). With a hosted page no
+  card or UPI details reach us, and no new package is needed (`httpx`). Asking Razorpay as well
+  covers a lost webhook, and local testing, where webhooks can't reach the PC.
+- **Consequence:** Razorpay takes a fee from each payment (no fixed monthly cost). Buying a plan while one is running replaces it, after the founder
+  ticks a box. Refunds are made by hand in Razorpay and do not end the plan. Production refuses to
+  sell a plan until its models are approved and `DAILY_SPEND_LIMIT_USD` is above 0. When an account
+  is deleted, its payment rows stay without the person, as records of money received; Disha should
+  confirm with its accountant how long to keep them.
 
 ## 2026-12-21: Privacy: hide at once, remove after 30 days, Clerk account deleted by the job
 - **Decision:** A new `privacy` feature. A founder deletes a business (types its name) or the

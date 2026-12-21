@@ -7,8 +7,9 @@ import pytest
 
 from app.adapters.fake.accounts import FakeAccountDirectory
 from app.adapters.fake.database import FakeDatabase
+from app.adapters.fake.payments import FakePaymentGateway
 from app.core.db import Databases
-from app.core.ports import AccountDirectoryError
+from app.core.ports import AccountDirectoryError, PaymentError
 from app.core.security import ApiError
 from app.features.privacy import service
 from app.features.privacy.models import DeleteAccountInput, DeleteBusinessInput
@@ -108,11 +109,29 @@ async def test_deleted_a_moment_ago_is_404(world):
 # --- delete an account ------------------------------------------------------------------------
 
 
+async def test_delete_account_turns_autopay_off_first(world):
+    running = {"subscription_id": "s" * 32, "provider_id": "sub_1", "status": "active"}
+    gateway = FakePaymentGateway()
+    world.alpha.answers.extend([{"user_id": "user_abc", "created_at": NOW}, [running]])
+    confirm = DeleteAccountInput(confirm="DELETE")
+    await service.delete_account(world.databases, gateway, ME, confirm, now=NOW)
+    assert gateway.cancelled == ["sub_1"]
+
+    # The provider can't confirm it: nothing is deleted, so nobody pays for a deleted account.
+    before = len(world.alpha.calls)
+    gateway.error = PaymentError("razorpay 500")
+    world.alpha.answers.extend([{"user_id": "user_abc", "created_at": NOW}, [running]])
+    with pytest.raises(ApiError) as error:
+        await service.delete_account(world.databases, gateway, ME, confirm, now=NOW)
+    assert error.value.status == 503
+    assert not any("deleted_at = :now" in c.sql for c in world.alpha.calls[before:])
+
+
 async def test_delete_account_hides_all_businesses_then_the_account(world):
     world.alpha.answers.append({"user_id": "user_abc", "created_at": NOW})  # get_me
 
     out = await service.delete_account(
-        world.databases, ME, DeleteAccountInput(confirm="DELETE"), now=NOW
+        world.databases, None, ME, DeleteAccountInput(confirm="DELETE"), now=NOW
     )
 
     assert out.deletes_on == date(2027, 1, 20)
@@ -245,6 +264,7 @@ async def test_an_account_is_removed_with_its_clerk_account(world):
         [{"user_id": "user_old"}],  # account due
         [],  # no businesses left
         5, 1,  # allowance_usage, consent_records
+        1, 2,  # subscriptions, plan_orders: kept, without the person
         1,  # users
     ])
 
@@ -257,6 +277,10 @@ async def test_an_account_is_removed_with_its_clerk_account(world):
         if call.sql.startswith("DELETE"):
             assert "WHERE user_id = :user_id" in call.sql
             assert call.params["user_id"] == "user_old"
+    [unlink] = world.statements(world.alpha, "UPDATE plan_orders")
+    assert "SET user_id = NULL, link_url = NULL WHERE user_id = :user_id" in unlink.sql
+    assert unlink.params == {"user_id": "user_old"}
+    assert report.rows["plan_orders (person removed)"] == 2
     user_delete = world.statements(world.alpha, "DELETE FROM users")[0]
     assert "deleted_at IS NOT NULL AND deleted_at < :cutoff" in user_delete.sql
 
@@ -268,7 +292,8 @@ async def test_an_accounts_businesses_go_with_it(world):
         [{"business_id": BID, "deleted_at": LONG_AGO}],
     ])
     _queue_business_purge(world)
-    world.alpha.answers.extend([0, 1, 1])  # allowance_usage, consent_records, users
+    # allowance_usage, consent_records, subscriptions and plan_orders (unlinked), users
+    world.alpha.answers.extend([0, 1, 0, 0, 1])
 
     report = await service.purge(world.databases, world.accounts, apply=True, now=NOW)
 

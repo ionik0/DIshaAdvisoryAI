@@ -29,12 +29,13 @@ class PlanId(StrEnum):
 
 
 class Billing(StrEnum):
-    """How a plan is paid. Autopay only for monthly and yearly; never for packs or tokens."""
+    """How a plan is paid. Autopay only for monthly; never for packs, yearly or tokens. Yearly is
+    one payment because UPI autopay stops at ₹15,000 a charge (docs/ANSWERS.md, row 85)."""
 
     NONE = "none"
     ONE_TIME = "one_time"
     MONTHLY_AUTOPAY = "monthly_autopay"
-    YEARLY_AUTOPAY = "yearly_autopay"
+    YEARLY = "yearly"
 
 
 class ModelTier(StrEnum):
@@ -85,9 +86,9 @@ class Plan(BaseModel):
     ad_images: int
     seats: int
     carry_over_sessions: int  # unused premium sessions kept at refill
-    expires_after_months: int | None  # one-time packs only
+    expires_after_months: int | None  # plans paid once (packs and yearly); None: no fixed end
     expires_after_extra_days: int = 0  # added to expires_after_months (Growth: 3 months + 15 days)
-    # Months of use added free on top of what is paid for (Pro yearly: 12 paid + 1 free = 13).
+    # Free months already counted in expires_after_months (Pro yearly: 12 paid + 1 free = 13).
     free_months: int = 0
     # Round 2: agents see each other's findings and answer once more. Costs one more model call
     # per agent, so only paid plans have it (docs/ANSWERS.md, row 51).

@@ -273,10 +273,16 @@ def _in_order(results: list[AgentResult], order: list[AgentRole]) -> list[AgentR
 
 
 async def run(
-    board: Board, user: CurrentUser, chat: ChatRef, question: str, reservation: Reservation
+    board: Board,
+    user: CurrentUser,
+    chat: ChatRef,
+    question: str,
+    reservation: Reservation,
+    plan: Plan,
 ) -> AsyncIterator[str]:
-    """One board session as server-sent events. The route reserved one board session from the
-    quota; it goes back unless a verdict is saved (a clarifying question doesn't use it up)."""
+    """One board session on the founder's plan, as server-sent events. The route reserved one
+    board session from the quota; it goes back unless a verdict is saved (a clarifying question
+    doesn't use it up)."""
     started = time.perf_counter()
     keep_quota = False
     llm = usage.Meter(board.llm)  # counts every model call of this session (rule 20)
@@ -291,7 +297,6 @@ async def run(
         profile = "\n".join(part for part in (_profile(business), facts) if part)
         history = _history(recent, summaries)
         context = await agents.prepare_context(board.redactor, question, profile, history)
-        plan = plans.current_plan(user.user_id)
 
         yield sse("status", {"step": "planning"})
         picked, clarify = await _plan(llm, plan, context)

@@ -58,6 +58,7 @@ Disha has no consultant time for the build, so knowledge-base building, evaluati
 | [docs/SECURITY_UPDATES.md](docs/SECURITY_UPDATES.md) | anything security-related; add a row for every security change |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | branches, commits, PRs, local setup |
 | [docs/ANSWERS.md](docs/ANSWERS.md) | every question the user answered; add a row each time they answer one |
+| [docs/QUESTIONS_FOR_LATER.md](docs/QUESTIONS_FOR_LATER.md) | business and legal questions for Disha; add them here instead of asking in chat |
 
 ## Stack
 
@@ -82,6 +83,7 @@ Disha has no consultant time for the build, so knowledge-base building, evaluati
 
 ```
 frontend/   Next.js app (vertical slices under src/features/)
+admin/      admin dashboard website, a separate Vercel project (folders only, not built yet)
 backend/    FastAPI API, orchestrator, agents, Celery workers, Alembic migrations (slices under app/features/)
 kb/         RAG knowledge base service (ingestion, retrieval, KB answers); called by backend over HTTP
 infra/      compose files per role (app, sessions, backup), Caddyfile, terraform, backup jobs
@@ -114,8 +116,8 @@ Features (folders exist in `backend/app/features/`, see `backend/README.md`): `u
 `consent`, `businesses`, `plans` (plan catalogue: agents, models and allowances per plan; replaces `stages`
 and `pricing`), `sessions`, `boardroom` (orchestrator), `agents`, `calculators` (all numbers), `verdicts`,
 `memory`, `quotas` (what a founder has left: plan sessions, tokens, fair-use limits), `voice`, `uploads`,
-`consultant` (calls per plan), `privacy` (DPDP deletion). Later: `billing` (purchases through Topmate),
-team seats.
+`consultant` (calls per plan), `privacy` (DPDP deletion), `billing` (buying plans and tokens through
+Razorpay, Pro monthly on autopay; consultant calls go through Topmate). Later: team seats.
 
 **Frontend (`frontend/`)**:
 ```
@@ -324,7 +326,8 @@ Add the real dev/test/lint/migrate commands here as each part is scaffolded.
   Migrations (locally with `APP_ENV=development`): `uv run alembic --name alpha upgrade head --sql`
   prints the SQL without a database; drop `--sql` to apply (needs `DB_ALPHA_*`). The sessions DB:
   `uv run alembic --name sessions upgrade head`. Never run
-  `downgrade` (Rule 0). Every endpoint needs a Clerk token except `/api/health`.
+  `downgrade` (Rule 0). Every endpoint needs a Clerk token except `/api/health` and the
+  signed Razorpay webhook.
   Manual testing: `backend/README.md` "Manual testing on your PC" (local Oracle in Docker via
   `scripts/local-db.ps1`, `DEV_SIGN_IN=true` so Swagger accepts the token `dev`).
   Production (later, behind Caddy): `uvicorn app.main:app --host 127.0.0.1 --port 8000 --no-server-header

@@ -5,7 +5,7 @@ Every query is keyed by the founder's own user_id (CLAUDE.md rule 9).
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 from typing import LiteralString
 
 from app.core.db import DuplicateRowError
@@ -38,7 +38,14 @@ _FOR_PERIODS: LiteralString = (
 )
 
 
-async def use_one(alpha: Database, user_id: str, kind: str, period_start: date, limit: int) -> bool:
+# When a period started: a date for Free, the moment of purchase (UTC) for one-time plans. The
+# column is an Oracle DATE, which holds the time too.
+PeriodStart = datetime | date
+
+
+async def use_one(
+    alpha: Database, user_id: str, kind: str, period_start: PeriodStart, limit: int
+) -> bool:
     """Take one unit. False when the limit is already reached."""
     params = {"user_id": user_id, "kind": kind, "period_start": period_start, "limit": limit}
     try:
@@ -49,7 +56,7 @@ async def use_one(alpha: Database, user_id: str, kind: str, period_start: date, 
     return changed == 1
 
 
-async def give_back(alpha: Database, user_id: str, kind: str, period_start: date) -> None:
+async def give_back(alpha: Database, user_id: str, kind: str, period_start: PeriodStart) -> None:
     params = {"user_id": user_id, "kind": kind, "period_start": period_start}
     await alpha.execute(_GIVE_BACK, params)
 
@@ -57,9 +64,9 @@ async def give_back(alpha: Database, user_id: str, kind: str, period_start: date
 async def used_in_periods(
     alpha: Database,
     user_id: str,
-    board_session_start: date | None,
-    deep_research_start: date | None,
-    quick_task_start: date | None,
+    board_session_start: PeriodStart | None,
+    deep_research_start: PeriodStart | None,
+    quick_task_start: PeriodStart | None,
 ) -> list[Row]:
     """How many of each kind the founder used in that kind's current period."""
     params = {

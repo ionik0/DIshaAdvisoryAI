@@ -10,6 +10,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any, LiteralString
 
 Row = dict[str, Any]
@@ -184,3 +185,98 @@ class AccountDirectory(ABC):
     @abstractmethod
     async def close(self) -> None:
         """Close the HTTP client."""
+
+
+# --- payments -------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class PaymentLink:
+    """A payment page made by the provider for one order."""
+
+    link_id: str
+    url: str
+
+
+@dataclass(frozen=True)
+class PaymentState:
+    """What the provider says about one payment link. Compare it with our own order before
+    trusting it (CLAUDE.md rule 25)."""
+
+    link_id: str
+    order_id: str  # our own order ID, which we gave the provider when making the link
+    amount_paise: int  # what was really paid
+    currency: str
+    paid: bool
+    payment_id: str | None  # the provider's ID for the payment, once paid
+
+
+@dataclass(frozen=True)
+class SubscriptionState:
+    """What the provider says about one autopay subscription."""
+
+    subscription_id: str  # the provider's ID
+    ended: bool  # it will not charge again (cancelled, finished, or every retry failed)
+    # The latest month paid. All empty when there is no payment to report.
+    payment_id: str | None = None
+    amount_paise: int = 0
+    currency: str = ""
+    paid_until: datetime | None = None
+
+
+class PaymentError(Exception):
+    """The provider refused, could not be reached, or sent something we can't read."""
+
+
+class BadSignatureError(Exception):
+    """A webhook message that was not signed with our secret: it did not come from the provider."""
+
+
+class PaymentGateway(ABC):
+    """Takes payments on the provider's own page (Razorpay today). We never see card or UPI
+    details."""
+
+    @abstractmethod
+    async def create_link(
+        self,
+        order_id: str,
+        amount_paise: int,
+        description: str,
+        return_url: str,
+        expires_at: datetime,
+    ) -> PaymentLink:
+        """Make a payment page for one order, in rupees (INR). Raises PaymentError."""
+
+    @abstractmethod
+    async def get_link(self, link_id: str) -> PaymentState:
+        """Ask the provider whether a link was paid. Raises PaymentError."""
+
+    @abstractmethod
+    async def create_monthly_plan(self, name: str, amount_paise: int) -> str:
+        """Tell the provider about a monthly price. Returns its ID for it. Raises PaymentError."""
+
+    @abstractmethod
+    async def create_subscription(
+        self, provider_plan_id: str, months: int, expires_at: datetime
+    ) -> PaymentLink:
+        """Make a page where the founder pays the first month and allows autopay for the next
+        ones, at most `months` in total. Raises PaymentError."""
+
+    @abstractmethod
+    async def get_subscription(self, subscription_id: str) -> SubscriptionState:
+        """Ask the provider about a subscription and its latest paid month. Raises PaymentError."""
+
+    @abstractmethod
+    async def cancel_subscription(self, subscription_id: str) -> None:
+        """Stop all later charges, at once. What was paid is not refunded. Raises PaymentError."""
+
+    @abstractmethod
+    def read_webhook(
+        self, body: bytes, signature: str
+    ) -> PaymentState | SubscriptionState | None:
+        """Check the signature on a message from the provider and read it. None when it is not
+        about a payment or the end of a subscription. Raises BadSignatureError or PaymentError."""
+
+    @abstractmethod
+    async def close(self) -> None:
+        """Close the HTTP client. Called once, at shutdown."""

@@ -25,8 +25,10 @@ class Reservation(BaseModel):
 
     user_id: str
     kind: Kind
-    period_start: date | None  # None: the plan has no fixed limit for this kind
-    fair_use_key: str | None  # None: no daily fair-use limit for this kind
+    # A date for Free, a moment for paid plans. None: no fixed limit, or a token was used.
+    period_start: datetime | date | None
+    token_order_id: str | None = None  # the token purchase this session was taken from
+    fair_use_key: str | None = None  # None: no daily fair-use limit for this kind
 
 
 class AllowanceOut(BaseModel):
@@ -47,5 +49,6 @@ class UsageOut(BaseModel):
     """GET /api/quotas/me."""
 
     plan: PlanId
+    plan_ends_at: datetime | None  # None on Free
     allowances: list[AllowanceOut]
     fair_use: list[FairUseOut]

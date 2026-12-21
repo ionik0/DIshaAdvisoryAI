@@ -13,7 +13,7 @@ const BILLING: Record<Plan["billing"], string> = {
   none: "",
   one_time: "one-time",
   monthly_autopay: "a month",
-  yearly_autopay: "a year",
+  yearly: "once",
 };
 
 const REFILL: Record<Plan["refill"], string> = {
@@ -29,7 +29,7 @@ function price(plan: Plan): string {
     text += `, valid ${plan.expires_after_months} months`;
     if (plan.expires_after_extra_days) text += ` + ${plan.expires_after_extra_days} days`;
   }
-  if (plan.free_months) text += `, ${plan.free_months} month free`;
+  if (plan.free_months) text += ` (${plan.free_months} month free)`;
   return text;
 }
 

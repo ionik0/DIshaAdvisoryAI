@@ -25,6 +25,10 @@ os.environ["REDIS_URL"] = "redis://127.0.0.1:1/0"
 # Models: a made-up key, so no test can call Groq. Tests use FakeLLM through dependency overrides.
 os.environ["GROQ_API_KEY"] = "gsk_test_not_a_real_key"
 
+# Payments: off, so no test can reach Razorpay. Tests use FakePaymentGateway.
+for _part in ("KEY_ID", "KEY_SECRET", "WEBHOOK_SECRET"):
+    os.environ[f"RAZORPAY_{_part}"] = ""
+
 # Sign-in uses the made-up test Clerk instance, never real keys from the shell or .env.
 os.environ["CLERK_JWT_KEY"] = clerk_test_keys.PUBLIC_PEM
 os.environ["CLERK_ISSUER"] = clerk_test_keys.ISSUER

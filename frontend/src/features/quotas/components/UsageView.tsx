@@ -25,6 +25,7 @@ export function UsageView() {
     <>
       <p>
         Your plan: <strong>{data.plan}</strong>
+        {data.plan_ends_at && ` until ${dateTime(data.plan_ends_at)}`}
       </p>
       <table>
         <thead>

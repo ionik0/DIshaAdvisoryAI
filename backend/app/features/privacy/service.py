@@ -20,8 +20,9 @@ import logging
 from datetime import UTC, datetime, timedelta
 
 from app.core.db import Databases
-from app.core.ports import AccountDirectory, AccountDirectoryError
+from app.core.ports import AccountDirectory, AccountDirectoryError, PaymentGateway
 from app.core.security import ApiError
+from app.features.billing import service as billing
 from app.features.businesses import service as businesses
 from app.features.privacy import repository
 from app.features.privacy.config import GRACE_DAYS, MAX_BUSINESSES_PER_ACCOUNT, MAX_PER_RUN
@@ -93,6 +94,7 @@ async def delete_business(
 
 async def delete_account(
     databases: Databases,
+    gateway: PaymentGateway | None,
     user: CurrentUser,
     data: DeleteAccountInput,
     now: datetime | None = None,
@@ -102,6 +104,9 @@ async def delete_account(
     _ = data  # the model already checked that they typed DELETE
     now = now or datetime.now(UTC)
     await users.get_me(databases, user)  # makes sure the user row exists, so it can be marked
+    # First, so nobody is charged for an account they deleted. If the payment provider can't be
+    # reached this stops with a 503 and nothing is deleted; the founder can try again.
+    await billing.stop_autopay(databases, gateway, user.user_id, now)
     await repository.mark_account_deleted(databases.get("alpha"), user.user_id, now)
     log.info("account deletion requested")
     return _deletion_out(now, "Your account")
@@ -238,6 +243,9 @@ async def _purge_account(
     params: dict[str, object] = {"user_id": user_id}
     for table, sql in repository.ALPHA_ACCOUNT_DELETES:
         report.add_rows(table, await repository.delete_rows(alpha, sql, params))
+
+    unlinked = await repository.unlink_payments(alpha, user_id)
+    report.add_rows("plan_orders (person removed)", unlinked)
 
     # The sign-in account before our user row: if Clerk fails, the user row stays as the
     # reminder and the next run tries again.

@@ -32,8 +32,8 @@ The browser calls `/api/...` on the Next.js server, which forwards it to the bac
 | `CLERK_ISSUER` | the Frontend API URL, `https://<something>.clerk.accounts.dev` |
 | `CLERK_AUTHORIZED_PARTIES` | `["http://localhost:3000"]` |
 
-Signed out, the header shows **Sign in**; `/businesses`, `/sessions/...`, `/usage` and `/account` send you
-to sign in first. Every backend call carries your Clerk session token, which the backend checks.
+Signed out, the header shows **Sign in**; `/businesses`, `/sessions/...`, `/usage`, `/account` and
+`/plans/paid/...` send you to sign in first. Every backend call carries your Clerk session token, which the backend checks.
 Without keys, Clerk runs in its development "keyless" mode, but the backend can't check those
 tokens, so calls answer "Please sign in".
 
@@ -50,7 +50,8 @@ If `pnpm` fails with "Cannot find matching keyid", your corepack is too old. Use
 | Page | What it does | Needs the database |
 |---|---|---|
 | `/` | Links and notes | no |
-| `/plans` | The plan table, services and tokens from `GET /api/plans` | no |
+| `/plans` | Your plan and tokens, buying a plan or tokens, turning autopay off, then the plan table, services and tokens | only for your plan and buying |
+| `/plans/paid/[id]` | Where Razorpay sends you back: checks the payment every 3 seconds, about 10 times | yes, and the Razorpay keys |
 | `/businesses` | Consent screen, your businesses, New Business form | yes |
 | `/businesses/[id]` | One business: its sessions, its facts (confirm or reject), and "Delete this business" (type its name) | yes |
 | `/sessions/[id]` | Messages, ask the board with live progress, the verdict | yes, and `GROQ_API_KEY` |

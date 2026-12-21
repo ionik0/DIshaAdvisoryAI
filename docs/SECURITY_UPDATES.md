@@ -22,12 +22,46 @@ as any security work (CLAUDE.md rules 21-33). File paths are relative to `backen
 | SQL injection | The only way to run SQL is the `Database` port: bind variables, fixed SQL text (`LiteralString`), statement checks before each run, ruff S608. No tables or queries exist yet. |
 | Database safety | Done for the foundation: no DDL at runtime, no UPDATE/DELETE without WHERE, row limits, downgrades off, tests can't reach a real database. |
 | Input validation | Done for every current endpoint: unknown fields rejected, limits on every number. |
-| Sign-in and access control | Done: Clerk tokens checked on every endpoint except `/api/health` (deny by default). Ownership checks by `business_id` come with `businesses`. |
+| Sign-in and access control | Done: Clerk tokens checked on every endpoint except `/api/health` and the signed payment webhook (deny by default). Ownership checks by `business_id` come with `businesses`. |
 | Security headers, body limits, error handling, request log | Done. |
 | Secrets | Database passwords are `SecretStr` settings from env vars; never in code, URLs or logs. `.env.example` still to do. |
 | Rate limiting | Not yet (Cloudflare rules and the `quotas` feature). |
 | Dependency vulnerability scanning | Not yet (a new tool needs the user's OK). |
 | Infra hardening (CIS) | Not yet (no infra built). |
+
+## 2026-12-21: Billing (buying a plan through Razorpay)
+
+No new packages (the Razorpay call uses the existing `httpx` adapter pattern).
+
+| Control | What it does | Files | Standards | Tests |
+|---|---|---|---|---|
+| Price set by the server | The browser sends only the plan's name. A price or any other unknown field is a 422. The amount comes from the plan table. | `features/billing/models.py`, `service.py` | Rule 25; API6; ASVS V2 | `test_bad_input_is_422`, `test_buy_uses_the_servers_price_and_saves_the_order_first` |
+| No card or UPI details | The founder pays on Razorpay's page. We store only Razorpay's payment ID. | `adapters/razorpay/payments.py` | ASVS V14 | n/a (design) |
+| Signed webhook | The only public endpoint besides health. HMAC-SHA256 over the raw body, compared with `hmac.compare_digest` (constant time). Missing or wrong signature, or no secret set: 400, and nothing is read from the database. | `adapters/razorpay/payments.py`, `features/billing/routes.py`, `main.py` | Rule 23, 27; API2 | `test_changed_or_unsigned_messages_are_refused`, `test_without_a_webhook_secret_everything_is_refused`, `test_webhook_needs_no_sign_in_but_a_good_signature`, `test_only_health_and_the_webhook_are_public` |
+| Browser never confirms a payment | The return page's address proves nothing. The backend asks Razorpay itself. | `features/billing/service.py`, `frontend/src/features/billing/` | ASVS V2 | `test_the_page_asks_the_provider_when_no_message_came`, `test_not_paid_yet_is_pending` |
+| Payment must match the order | Payment page, amount and currency must equal our order, or nothing starts and an error is logged. | `features/billing/service.py` | ASVS V2 | `test_a_payment_that_does_not_match_the_order_starts_nothing` |
+| Counted once | The UPDATE changes only an unpaid order, and `payment_id` is unique, so repeated messages or one payment for two orders start one plan. | `features/billing/repository.py`, `plan_orders` migration | Rule 25 (idempotency); API6 | `test_the_same_payment_twice_starts_the_plan_once`, `test_a_payment_already_used_for_another_order_is_logged_not_raised` |
+| Owner only, 404 for others | Orders are looked up by `order_id` and `user_id`. | `features/billing/repository.py` | Rule 9, 23; API1 | `test_someone_elses_order_is_404` (service), `test_someone_elses_order_is_404_and_bad_ids_are_422` |
+| Sign-in and consent | Needed on every billing endpoint except the webhook. | `features/billing/routes.py` | Rule 23 | `test_sign_in_and_consent_required` |
+| Test and live money kept apart | Development accepts only test keys. Production accepts only live keys, and needs the webhook secret and an `https://` `APP_URL`; otherwise the app doesn't start. | `core/config.py` | Rule 28 | `test_unsafe_payment_settings_stop_startup` |
+| No sale without delivery | Production refuses to sell a plan whose models are not approved or while paid models are off. | `features/billing/service.py` | ASVS V2 | `test_real_money_is_refused_while_the_plans_models_are_not_ready`, `test_real_money_is_refused_while_paid_models_are_switched_off` |
+| Outbound calls safe | HTTPS only, timeout, no retries (a retry could create a second payment page), keys as `SecretStr` in the header only, link IDs checked before they go in a URL, replies checked, payment pages must be `https://` (also checked in the browser). | `adapters/razorpay/payments.py`, `frontend/src/features/billing/components/BuyPlans.tsx` | Rule 27, 29 | `test_bad_replies_are_payment_errors`, `test_anything_but_a_link_id_never_reaches_the_url`, `test_only_https` |
+| Logs hold no person | Plan name and our order ID only. | `features/billing/service.py` | Rule 26 | `test_logs_hold_no_person_or_payment_id` |
+| Deleted accounts | Payment rows stay as records, with the user and the payment page removed. | `features/privacy/repository.py`, `service.py` | DPDP | the account test in `tests/features/privacy/test_service.py` |
+
+Autopay and tokens (added the same day):
+
+| Control | What it does | Files | Standards | Tests |
+|---|---|---|---|---|
+| Autopay charges checked | Each charge must match the amount and currency the founder agreed to. A repeated message adds nothing and can't switch autopay back on. | `features/billing/service.py` | Rule 25; ASVS V2 | `test_a_wrong_charge_starts_nothing`, `test_the_same_charge_twice_changes_nothing_after_cancelling` |
+| Autopay can always be stopped | Only the founder's own; reported as done only when Razorpay confirms it. Deleting an account stops it first, or stops the deletion. | `features/billing/service.py`, `features/privacy/service.py` | Rule 23; API1 | `test_cancel_stops_the_charges`, `test_a_failed_cancel_is_never_reported_as_done`, `test_delete_account_turns_autopay_off_first` |
+| Never two plans charging | No new plan while autopay is on. | `features/billing/service.py` | ASVS V2; API6 | `test_no_second_plan_while_autopay_runs` |
+| Tokens can't be spent twice | The UPDATE checks again that one is left; a database rule stops the count passing what was bought. | `features/billing/repository.py`, migration `9a4d2c6f81e7` | API6; ASVS V2 | `test_take_token_tries_again_when_another_request_took_the_last_one` |
+| Tokens spent only on request | `use_token` must be sent with the question; models are checked before the token is taken. | `features/boardroom/routes.py` | ASVS V2 | `test_a_token_is_taken_only_when_asked_for`, `test_a_token_runs_its_own_board_so_its_models_are_checked_first` |
+| Subscription IDs checked | Checked before they go in a URL; malformed messages are refused. | `adapters/razorpay/payments.py` | Rule 29 | `test_anything_but_a_subscription_id_never_reaches_the_url`, `test_broken_autopay_messages_are_refused` |
+
+Not done: a limit on how many payment pages one founder can open (an open page for the same plan is
+reused, which covers repeated clicks); refunds ending a plan; an alert when a payment doesn't match.
 
 ## 2026-12-21: Privacy (DPDP deletion of a business or account)
 
@@ -169,7 +203,7 @@ day, approved by the user, for the coming quotas feature; nothing uses it yet.
 | Control | What it does | Files | Standards | Tests |
 |---|---|---|---|---|
 | Agent allow-list per plan | `check_board` refuses the Strategist itself, a repeated agent, or any agent the founder's plan doesn't include, before any agent runs. Replaces `stages.check_plan`. | `features/plans/service.py` | LLM06 (excessive agency); rule 30 | `test_invalid_boards` |
-| One source of truth for plans | Plans, prices and allowances live only in `plans/config.py` and are served read-only; nothing in a request can change them. Everyone counts as Free until billing records purchases. | `features/plans/` | ASVS V2 (business logic); API6 | `test_everyone_is_on_free_until_billing_exists`, `test_catalogue` |
+| One source of truth for plans | Plans, prices and allowances live only in `plans/config.py` and are served read-only; nothing in a request can change them. Which plan a founder is on comes from paid orders only (`billing`, 2026-12-21). | `features/plans/` | ASVS V2 (business logic); API6 | `test_free_without_a_paid_order` (billing), `test_catalogue` |
 | Sign-in for the plan list | `/api/plans` needs sign-in like every other endpoint (rule 23). | `main.py` | ASVS V8 | `test_sign_in_required` (plans) |
 | Old fields refused | A request still sending `stage` or `messages_db` to create a business gets a 422. | `features/businesses/models.py` | API6 (mass assignment) | `test_bad_input_is_422` (businesses) |
 | Routing only to known sessions DBs | Chats record `messages_db`; code accepts only `sessions`, and a database constraint does too. | `features/sessions/service.py`, chats migration | rule 30 | `test_a_chat_pointing_at_a_non_sessions_database_is_refused` |

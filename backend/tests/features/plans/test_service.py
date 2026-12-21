@@ -91,10 +91,24 @@ def test_full_consulting_fee_is_not_in_the_catalogue():
     assert "10,000" not in text and "1,00,000" not in text and "consulting" not in text.lower()
 
 
-def test_autopay_only_for_monthly_and_yearly():
-    autopay_kinds = (Billing.MONTHLY_AUTOPAY, Billing.YEARLY_AUTOPAY)
-    autopay = {p.id for p in PLANS if p.billing in autopay_kinds}
-    assert autopay == {PlanId.PRO_MONTHLY, PlanId.PRO_YEARLY}
+def test_autopay_only_for_monthly():
+    # UPI autopay stops at ₹15,000 a charge, so yearly is one payment (ANSWERS row 85).
+    autopay = {p.id for p in PLANS if p.billing is Billing.MONTHLY_AUTOPAY}
+    assert autopay == {PlanId.PRO_MONTHLY}
+    assert all(p.price_inr < 15000 for p in PLANS if p.id in autopay)
+
+
+def test_every_plan_paid_once_has_an_end():
+    for plan in PLANS:
+        paid_once = plan.billing in (Billing.ONE_TIME, Billing.YEARLY)
+        assert (plan.expires_after_months is not None) == paid_once
+    assert service.get_plan("pro_yearly").expires_after_months == 13
+
+
+def test_tokens_by_type_and_by_board():
+    token = service.get_token(TokenType.PRO_BOARD)
+    assert token.runs is PlanId.PRO_MONTHLY
+    assert service.token_for_board("pro_monthly") is token
 
 
 def test_one_time_packs_never_refill():
@@ -134,10 +148,6 @@ def test_catalogue_is_marked_draft_until_disha_confirms():
     catalogue = service.catalogue()
     assert catalogue.draft is True
     assert (catalogue.extra_call_inr, catalogue.extra_call_promo_inr) == (99, 9)
-
-
-def test_everyone_is_on_free_until_billing_exists():
-    assert service.current_plan("user_abc").id is PlanId.FREE
 
 
 @pytest.mark.parametrize("bad", ["", "gold", "FREE", "stage1"])

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Path
+from fastapi import APIRouter, Depends, Path, Request
 
 from app.core.db import Databases, get_databases
 from app.features.consent.service import require_consent
@@ -34,10 +34,11 @@ async def delete_business(
 
 @router.post("/account/delete")
 async def delete_account(
+    request: Request,
     data: DeleteAccountInput,
     user: Annotated[CurrentUser, Depends(current_user)],
     databases: Annotated[Databases, Depends(get_databases)],
 ) -> DeletionOut:
     """Delete your account and all your businesses: hidden now, removed for good after 30
-    days, with your sign-in account. Type DELETE in `confirm`."""
-    return await service.delete_account(databases, user, data)
+    days, with your sign-in account. Autopay is turned off first. Type DELETE in `confirm`."""
+    return await service.delete_account(databases, request.app.state.payments, user, data)

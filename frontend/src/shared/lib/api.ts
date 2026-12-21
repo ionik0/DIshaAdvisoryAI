@@ -72,6 +72,7 @@ export async function apiPost<T>(path: string, body: unknown): Promise<T> {
     body: JSON.stringify(body ?? {}),
   });
   if (!response.ok) throw await toError(response);
+  if (response.status === 204) return undefined as T; // done, nothing to read
   return (await response.json()) as T;
 }
 

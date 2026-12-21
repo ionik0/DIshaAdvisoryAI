@@ -17,6 +17,7 @@ const needsSignIn = createRouteMatcher([
   "/sessions(.*)",
   "/usage(.*)",
   "/account(.*)",
+  "/plans/paid(.*)",
 ]);
 
 const withClerk = clerkMiddleware(async (auth, request) => {

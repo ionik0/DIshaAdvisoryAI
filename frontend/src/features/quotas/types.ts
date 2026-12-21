@@ -12,4 +12,9 @@ export type Allowance = {
 
 export type FairUse = { kind: Kind; limit_per_day: number; used_today: number };
 
-export type Usage = { plan: string; allowances: Allowance[]; fair_use: FairUse[] };
+export type Usage = {
+  plan: string;
+  plan_ends_at: string | null; // null on Free
+  allowances: Allowance[];
+  fair_use: FairUse[];
+};

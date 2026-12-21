@@ -1,6 +1,6 @@
 """quotas service, with a fake Alpha database and fake counters."""
 
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 
@@ -9,7 +9,8 @@ from app.adapters.fake.database import FakeDatabase
 from app.core.db import Databases, DuplicateRowError
 from app.core.ports import CountersUnavailableError
 from app.core.security import ApiError
-from app.features.plans.service import get_plan
+from app.features.billing.service import FREE, ActivePlan
+from app.features.plans.service import TokenType, get_plan
 from app.features.quotas import service
 from app.features.quotas.service import Kind
 from app.features.users.service import CurrentUser
@@ -22,11 +23,14 @@ NOW = datetime(2026, 12, 3, 22, 0, tzinfo=UTC)
 MONDAY = date(2026, 11, 30)
 TODAY_IST = date(2026, 12, 4)
 TO_MIDNIGHT_IST_S = 20 * 3600 + 30 * 60  # Friday 03:30 to Saturday 00:00 India time
+BOUGHT = datetime(2026, 12, 2, 14, 5, 9, tzinfo=UTC)
+STARTER = ActivePlan(plan=get_plan("starter"), started_at=BOUGHT,
+                     ends_at=BOUGHT + timedelta(days=90))
 
 
-def _reserve(alpha, counters, kind=Kind.BOARD_SESSION, fair_sessions=10):
+def _reserve(alpha, counters, kind=Kind.BOARD_SESSION, fair_sessions=10, active=FREE):
     return service.reserve(
-        Databases({"alpha": alpha}), counters, ME, kind, fair_sessions, 30, now=NOW
+        Databases({"alpha": alpha}), counters, ME, active, kind, fair_sessions, 30, now=NOW
     )
 
 
@@ -44,15 +48,90 @@ def test_next_refill_is_next_monday_midnight_india_time():
     assert refill.isoformat() == "2026-12-07T00:00:00+05:30"
 
 
-def test_paid_plan_periods_wait_for_billing():
-    for plan_id in ("starter", "growth", "pro_monthly"):
-        for kind in Kind:
-            with pytest.raises(RuntimeError, match="billing"):
-                service._period(get_plan(plan_id), kind, NOW)
+def test_pro_monthly_has_one_period_per_paid_month():
+    ends = datetime(2027, 1, 2, 14, 5, 9, tzinfo=UTC)
+    pro = ActivePlan(plan=get_plan("pro_monthly"), started_at=BOUGHT, ends_at=ends)
+    period = (datetime(2026, 12, 2, 14, 5, 9), ends)
+    assert service._period(pro, Kind.BOARD_SESSION, NOW) == period
+    # The month is over but the next one isn't paid yet: no refill.
+    assert service._period(pro, Kind.BOARD_SESSION, ends + timedelta(days=2)) == period
+
+
+@pytest.mark.parametrize(
+    ("now", "start", "refill"),
+    [
+        ((2027, 1, 31, 10), (2027, 1, 31, 10), (2027, 2, 28, 10)),  # the moment of purchase
+        ((2027, 2, 28, 9), (2027, 1, 31, 10), (2027, 2, 28, 10)),
+        ((2027, 2, 28, 10), (2027, 2, 28, 10), (2027, 3, 31, 10)),  # back to the 31st
+        ((2028, 2, 28, 0), (2028, 1, 31, 10), (2028, 2, 29, 10)),  # month 13
+    ],
+)
+def test_pro_yearly_refills_every_month_on_the_same_day(now, start, refill):
+    bought = datetime(2027, 1, 31, 10, tzinfo=UTC)
+    pro = ActivePlan(plan=get_plan("pro_yearly"), started_at=bought)
+    assert service._period(pro, Kind.BOARD_SESSION, datetime(*now, tzinfo=UTC)) == (
+        datetime(*start), datetime(*refill, tzinfo=UTC)
+    )
+
+
+def test_a_paid_plan_without_a_start_is_a_bug():
+    with pytest.raises(RuntimeError, match="billing"):
+        service._period(ActivePlan(plan=get_plan("starter")), Kind.BOARD_SESSION, NOW)
+
+
+# --- tokens -----------------------------------------------------------------------------------
+
+
+def _reserve_token(alpha, counters, fair_sessions=10):
+    return service.reserve(
+        Databases({"alpha": alpha}), counters, ME, FREE, Kind.BOARD_SESSION, fair_sessions, 30,
+        token=TokenType.STARTER_BOARD, now=NOW,
+    )
+
+
+async def test_a_token_is_used_instead_of_the_plan():
+    alpha = FakeDatabase()
+    alpha.answers.append({"order_id": "o" * 32})
+    reservation = await _reserve_token(alpha, FakeCounters())
+    assert (reservation.token_order_id, reservation.period_start) == ("o" * 32, None)
+    assert not any(c.sql.startswith("MERGE") for c in alpha.calls)  # the plan is untouched
+    assert alpha.calls[0].params["plan"] == "starter"
+
+
+async def test_no_token_left_is_403():
+    alpha, counters = FakeDatabase(), FakeCounters()
+    with pytest.raises(ApiError) as error:
+        await _reserve_token(alpha, counters)
+    assert (error.value.status, error.value.code) == (403, "no_token")
+
+
+async def test_a_failed_session_gives_the_token_back():
+    alpha, counters = FakeDatabase(), FakeCounters()
+    alpha.answers.append({"order_id": "o" * 32})
+    reservation = await _reserve_token(alpha, counters)
+    await service.refund(Databases({"alpha": alpha}), counters, reservation)
+    last = alpha.calls[-1]
+    assert "tokens_used = tokens_used - 1" in last.sql
+    assert last.params == {"order_id": "o" * 32, "user_id": "user_abc"}
+
+
+async def test_fair_use_also_counts_token_sessions_and_gives_the_token_back():
+    alpha = FakeDatabase()
+    alpha.answers.append({"order_id": "o" * 32})
+    with pytest.raises(ApiError) as error:
+        await _reserve_token(alpha, FakeCounters(), fair_sessions=0)
+    assert error.value.code == "fair_use"
+    assert "tokens_used = tokens_used - 1" in alpha.calls[-1].sql
+
+
+def test_one_time_plans_have_one_period_from_the_moment_of_purchase():
+    for kind in Kind:
+        # The time is kept, so a second plan bought the same day gets its own allowance.
+        assert service._period(STARTER, kind, NOW) == (datetime(2026, 12, 2, 14, 5, 9), None)
 
 
 def test_free_periods_sessions_weekly_quick_tasks_daily():
-    free = get_plan("free")
+    free = FREE
     start, refills_at = service._period(free, Kind.BOARD_SESSION, NOW)
     assert (start, refills_at.isoformat()) == (MONDAY, "2026-12-07T00:00:00+05:30")
     start, refills_at = service._period(free, Kind.QUICK_TASK, NOW)
@@ -118,6 +197,24 @@ async def test_quick_tasks_used_up_wait_until_midnight_india_time():
     assert int(error.value.headers["Retry-After"]) == TO_MIDNIGHT_IST_S
 
 
+async def test_starter_counts_seven_sessions_from_the_purchase():
+    alpha = FakeDatabase()
+    reservation = await _reserve(alpha, FakeCounters(), active=STARTER)
+    assert alpha.calls[0].params == {
+        "user_id": "user_abc", "kind": "board_session",
+        "period_start": datetime(2026, 12, 2, 14, 5, 9), "limit": 7,
+    }
+    assert reservation.period_start == datetime(2026, 12, 2, 14, 5, 9)  # time kept for refunds
+
+
+async def test_a_used_up_one_time_plan_is_403_because_waiting_does_not_help():
+    alpha = FakeDatabase()
+    alpha.answers.append(0)
+    with pytest.raises(ApiError) as error:
+        await _reserve(alpha, FakeCounters(), active=STARTER)
+    assert (error.value.status, error.value.code) == (403, "plan_used_up")
+
+
 async def test_two_first_requests_at_once_retry_once():
     alpha = FakeDatabase()
     alpha.answers.extend([DuplicateRowError("alpha"), 1])
@@ -174,7 +271,7 @@ async def test_usage():
     ])
     counters.values["fair:board_session:user_abc:2026-12-04"] = 2
 
-    result = await service.usage(Databases({"alpha": alpha}), counters, ME, 10, 30, now=NOW)
+    result = await service.usage(Databases({"alpha": alpha}), counters, ME, FREE, 10, 30, now=NOW)
 
     assert result.plan == "free"
     board, deep, quick = result.allowances
@@ -198,13 +295,23 @@ async def test_usage():
     }
 
 
-async def test_usage_with_unlimited_quick_tasks(monkeypatch):
-    pro = get_plan("pro_monthly")
-    monkeypatch.setattr(service.plans, "current_plan", lambda user_id: pro)
-    monthly = (MONDAY, datetime(2027, 1, 1, tzinfo=UTC))  # stands in for billing dates
-    monkeypatch.setattr(service, "_period", lambda plan, kind, now: monthly)
+async def test_usage_on_starter():
     alpha = FakeDatabase()
-    result = await service.usage(Databases({"alpha": alpha}), FakeCounters(), ME, 10, 30, now=NOW)
+    alpha.answers.append([{"kind": "board_session", "used": 2}])
+    dbs = Databases({"alpha": alpha})
+    result = await service.usage(dbs, FakeCounters(), ME, STARTER, 10, 30, now=NOW)
+    assert (result.plan, result.plan_ends_at) == ("starter", STARTER.ends_at)
+    board = result.allowances[0]
+    assert (board.limit, board.left, board.refills_at) == (7, 5, None)
+
+
+async def test_usage_with_unlimited_quick_tasks(monkeypatch):
+    pro = ActivePlan(plan=get_plan("pro_monthly"), started_at=BOUGHT)
+    monthly = (MONDAY, datetime(2027, 1, 1, tzinfo=UTC))  # stands in for billing dates
+    monkeypatch.setattr(service, "_period", lambda active, kind, now: monthly)
+    alpha = FakeDatabase()
+    dbs = Databases({"alpha": alpha})
+    result = await service.usage(dbs, FakeCounters(), ME, pro, 10, 30, now=NOW)
     quick = result.allowances[2]
     assert (quick.limit, quick.left, quick.refills_at) == (None, None, None)
     assert alpha.calls[0].params["quick_task_start"] is None  # matches no row

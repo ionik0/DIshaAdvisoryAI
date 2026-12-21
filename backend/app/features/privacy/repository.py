@@ -185,6 +185,14 @@ ALPHA_ACCOUNT_DELETES: tuple[tuple[str, LiteralString], ...] = (
     ("consent_records", "DELETE FROM consent_records WHERE user_id = :user_id"),
 )
 
+# Payment records are kept for the accounts, but no longer say who paid (docs/DECISIONS.md).
+_UNLINK_PAYMENTS: LiteralString = (
+    "UPDATE plan_orders SET user_id = NULL, link_url = NULL WHERE user_id = :user_id"
+)
+_UNLINK_SUBSCRIPTIONS: LiteralString = (
+    "UPDATE subscriptions SET user_id = NULL, link_url = NULL WHERE user_id = :user_id"
+)
+
 _DELETE_USER: LiteralString = (
     "DELETE FROM users WHERE user_id = :user_id "
     "AND deleted_at IS NOT NULL AND deleted_at < :cutoff"
@@ -194,6 +202,12 @@ _DELETE_USER: LiteralString = (
 async def delete_rows(database: Database, sql: LiteralString, params: dict[str, object]) -> int:
     """Run one of the DELETE statements above. Returns the rows removed."""
     return await database.execute(sql, params)
+
+
+async def unlink_payments(alpha: Database, user_id: str) -> int:
+    """Remove the person from their payments and subscriptions. Returns how many payments."""
+    await alpha.execute(_UNLINK_SUBSCRIPTIONS, {"user_id": user_id})
+    return await alpha.execute(_UNLINK_PAYMENTS, {"user_id": user_id})
 
 
 async def delete_user(alpha: Database, user_id: str, cutoff: datetime) -> int:

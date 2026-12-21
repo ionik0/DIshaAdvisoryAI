@@ -15,6 +15,7 @@ from app.adapters.fake.token_verifier import FakeTokenVerifier
 from app.adapters.groq.llm import GroqLLM
 from app.adapters.oracle.database import OracleDatabase
 from app.adapters.presidio.redactor import PresidioRedactor
+from app.adapters.razorpay.payments import RazorpayGateway
 from app.adapters.redis.counters import RedisCounters
 from app.core.config import Settings
 from app.core.db import DB_NAMES, Databases, DatabaseUnavailableError, DbName, configured_targets
@@ -24,6 +25,7 @@ from app.core.ports import (
     Counters,
     CountersUnavailableError,
     Database,
+    PaymentGateway,
     Redactor,
     TokenVerifier,
 )
@@ -50,6 +52,20 @@ def build_account_directory(settings: Settings) -> AccountDirectory | None:
         return None
     return ClerkAccountDirectory(
         key, settings.clerk_api_url, settings.clerk_timeout_s, settings.clerk_max_retries
+    )
+
+
+def build_payment_gateway(settings: Settings) -> PaymentGateway | None:
+    """Razorpay, or None without its keys: buying a plan then answers 503."""
+    if not settings.razorpay_key_id:
+        log.warning("RAZORPAY_KEY_ID is empty: plans can't be bought here")
+        return None
+    return RazorpayGateway(
+        settings.razorpay_key_id,
+        settings.razorpay_key_secret.get_secret_value(),
+        settings.razorpay_webhook_secret.get_secret_value(),
+        settings.razorpay_api_url,
+        settings.razorpay_timeout_s,
     )
 
 

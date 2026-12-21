@@ -5,7 +5,7 @@ export type Plan = {
   name: string;
   label: string | null;
   price_inr: number;
-  billing: "none" | "one_time" | "monthly_autopay" | "yearly_autopay";
+  billing: "none" | "one_time" | "monthly_autopay" | "yearly";
   agents: string[];
   models: "free" | "better" | "premium";
   refill: "daily" | "weekly" | "never" | "monthly";
