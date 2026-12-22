@@ -35,8 +35,8 @@ Ask the user before acting on any of these.
 15. **Deep research and quick tasks:** what each one does.
 16. **Arguers and Deep mode** from the old stage design: keep in some form, or drop?
 17. **How VM-A reaches the KB on VM-B:** the backend requires `KB_URL` to be `https://` in
-    production (rule 29). If the private link between the VMs ends up as plain http over a
-    private tunnel, this check must be revisited with the user.
+    production (rule 29). **Answered 2026-12-22: https** (KB ANSWERS 134), so this check
+    stays. Still to build: the KB's certificate and the backend trusting it.
 18. **Old deletion records:** `deletion_records` grows by one row per removed business or account.
     Rows could be removed once no backup can still hold that business (the longest backup
     retention). Not decided; nothing is removed for now.

@@ -1,4 +1,4 @@
-"""Retrieval: a question in, up to top_k cited passages and exact figures out.
+"""Retrieval: a question in, up to top_k cited passages and rounded figures out.
 
 The only entry point other features may call. No model writes text here: one embedding, two
 searches, a reranker and fixed rules. When no KB passage passes the gate, the web fallback
@@ -11,6 +11,9 @@ import asyncio
 import datetime as dt
 import hashlib
 import logging
+from collections.abc import Coroutine
+from dataclasses import dataclass
+from typing import Any
 
 from app.core.engines import GATE
 from app.core.ports import Embedder, ReadDatabase, Reranker, Row
@@ -24,9 +27,11 @@ from app.features.retrieval.models import (
     RetrieveResponse,
     Source,
 )
+from app.features.retrieval.shared import SharedWork
 from app.features.websearch.service import WebFallback, WebPassage
 
-__all__ = ["Profile", "RetrieveRequest", "RetrieveResponse", "retrieve"]
+__all__ = ["Profile", "RetrieveRequest", "RetrieveResponse", "SharedWork", "retrieve",
+           "score_candidates"]
 
 log = logging.getLogger(__name__)
 
@@ -35,33 +40,37 @@ BENCHMARK_ROWS = 50
 """Rows read for the founder's industry and "all"; the question's words then pick the few."""
 
 
+@dataclass(frozen=True)
+class _Found:
+    """What one search found, before it is ordered for one agent."""
+
+    scored: list[tuple[float, Row]]  # KB passages that passed the gate, with their scores
+    web: list[WebPassage]  # only when no KB passage passed
+    figures: list[Row]
+
+
 async def retrieve(
     reader: ReadDatabase, embedder: Embedder, reranker: Reranker, request: RetrieveRequest,
     request_id: str, today: dt.date, web: WebFallback | None = None,
-    candidates: int = repository.CANDIDATES,
+    candidates: int = repository.CANDIDATES, shared: SharedWork | None = None,
 ) -> RetrieveResponse:
-    """KB passages first; only if none passes the gate, the web fallback (if set up)."""
-    profile = request.profile
-    vector = (await embedder.embed([request.query]))[0]
-    terms = repository.keyword_terms(request.query)
-    want_figures = request.include_benchmarks
+    """KB passages first; only if none passes the gate, the web fallback (if set up).
+    With `shared`, calls that differ only in agent_role or top_k use one search."""
 
-    # Independent round trips run at the same time (Rule 37).
-    by_meaning, by_keyword, figure_rows = await asyncio.gather(
-        repository.meaning_search(
-            reader, vector, request.business_id, request.include_private, today, candidates),
-        repository.keyword_search(
-            reader, terms, request.business_id, request.include_private, today, candidates),
-        repository.benchmarks(reader, profile.industry, profile.country, today, BENCHMARK_ROWS)
-        if want_figures else _nothing(),
-    )
+    def search() -> Coroutine[Any, Any, _Found]:
+        return _search(reader, embedder, reranker, request, request_id, today, web, candidates)
 
-    passages = await _kb_passages(reranker, request, by_meaning, by_keyword, candidates)
-    if not passages and web is not None:
-        found = await web.find(request.query, reranker, today, request_id)
-        passages = _web_passages(found, request.top_k, today)
+    if shared is None:
+        found = await search()
+    else:
+        # Everything the search depends on, the business ID included, so one founder's private
+        # passages can never reach another business.
+        same = request.model_dump_json(exclude={"agent_role", "top_k"})
+        found = await shared.run(f"{today}|{candidates}|{same}", search)
+
+    passages = _kb_passages(found.scored, request) or _web_passages(found.web, request.top_k, today)
     passage_tokens = sum(ranking.estimate_tokens(p.text) for p in passages)
-    figures = _figures(figure_rows, request, ranking.TOKEN_CAP - passage_tokens)
+    figures = _figures(found.figures, request, ranking.TOKEN_CAP - passage_tokens)
     total = passage_tokens + sum(_figure_tokens(f) for f in figures)
 
     # Counts only: the question itself is never logged (it may hold personal data).
@@ -71,25 +80,63 @@ async def retrieve(
                             benchmarks=figures, total_tokens=total)
 
 
+async def _search(
+    reader: ReadDatabase, embedder: Embedder, reranker: Reranker, request: RetrieveRequest,
+    request_id: str, today: dt.date, web: WebFallback | None, candidates: int,
+) -> _Found:
+    """The slow part. It must not use agent_role or top_k: calls that differ in them share it."""
+    profile = request.profile
+    vector = (await embedder.embed([request.query]))[0]
+    terms = repository.keyword_terms(request.query)
+
+    # Independent round trips run at the same time (Rule 37).
+    by_meaning, by_keyword, figure_rows = await asyncio.gather(
+        repository.meaning_search(
+            reader, vector, request.business_id, request.include_private, today, candidates),
+        repository.keyword_search(
+            reader, terms, request.business_id, request.include_private, today, candidates),
+        repository.benchmarks(reader, profile.industry, profile.country, today, BENCHMARK_ROWS)
+        if request.include_benchmarks else _nothing(),
+    )
+
+    scored = await score_candidates(
+        reranker, request.query, profile, by_meaning, by_keyword, candidates)
+    scored = [pair for pair in scored if pair[0] >= GATE]
+    pages: list[WebPassage] = []
+    if web is not None and not ranking.fit(scored, _text, 1):
+        pages = await web.find(request.query, reranker, today, request_id)
+    return _Found(scored=scored, web=pages, figures=figure_rows)
+
+
 async def _nothing() -> list[Row]:
     return []
 
 
-async def _kb_passages(reranker: Reranker, request: RetrieveRequest, by_meaning: list[Row],
-                       by_keyword: list[Row], candidates: int) -> list[Passage]:
+def _text(pair: tuple[float, Row]) -> str:
+    return pair[1]["text"]
+
+
+async def score_candidates(
+    reranker: Reranker, query: str, profile: Profile, by_meaning: list[Row],
+    by_keyword: list[Row], candidates: int = repository.CANDIDATES,
+) -> list[tuple[float, Row]]:
+    """The best candidates of both searches with their reranker scores, before the gate.
+    scripts/eval_offline.py calls this too, so the eval measures the search founders get."""
     rows = {row["chunk_id"]: row for row in (*by_meaning, *by_keyword)}
     fused = ranking.rrf([[r["chunk_id"] for r in by_meaning], [r["chunk_id"] for r in by_keyword]])
-    boosts = {cid: ranking.boost(row, request.profile, request.agent_role)
-              for cid, row in rows.items()}
-    best = sorted(rows, key=lambda cid: fused[cid] * boosts[cid], reverse=True)[:candidates]
+    best = sorted(rows, reverse=True, key=lambda cid: fused[cid] * ranking.boost(
+        rows[cid], profile, None))[:candidates]
     if not best:
         return []
+    scores = await reranker.score(query, [rows[cid]["text"] for cid in best])
+    return [(score, rows[cid]) for score, cid in zip(scores, best, strict=True)]
 
-    scores = await reranker.score(request.query, [rows[cid]["text"] for cid in best])
-    passed = [(score, rows[cid]) for score, cid in zip(scores, best, strict=True)
-              if score >= GATE]
-    passed.sort(key=lambda pair: pair[0] * boosts[pair[1]["chunk_id"]], reverse=True)
-    chosen = ranking.fit(passed, lambda pair: pair[1]["text"], request.top_k)
+
+def _kb_passages(scored: list[tuple[float, Row]], request: RetrieveRequest) -> list[Passage]:
+    """The passages for this agent: ordered by score and fit, within top_k and the token cap."""
+    ordered = sorted(scored, reverse=True, key=lambda pair: pair[0] * ranking.boost(
+        pair[1], request.profile, request.agent_role))
+    chosen = ranking.fit(ordered, _text, request.top_k)
 
     labels = ranking.number_repeats([
         ranking.source_tag(ranking.tag_type(row), ranking.source_name(row), row["published_on"])
@@ -110,15 +157,17 @@ async def _kb_passages(reranker: Reranker, request: RetrieveRequest, by_meaning:
 
 
 def _web_passages(found: list[WebPassage], top_k: int, today: dt.date) -> list[Passage]:
-    """[Web: site, date] tags. Without a publish date the tag says when it was retrieved, so an
-    old page never looks new. A single media site is marked "not confirmed" and indicative."""
+    """[Web: site, date] tags. Without a publish date the tag says "(retrieved)" and that date, so
+    an old page never looks new. The date stays last, alone after the comma, as in every other
+    tag: the backend's number check reads tags that way. A single media site is
+    marked "not confirmed" and indicative."""
     chosen = ranking.fit(found, lambda p: p.text, top_k)
     tags = []
     for item in chosen:
         if item.published:
             tag = ranking.source_tag(TagType.WEB, item.site, item.published)
         else:
-            tag = f"[{TagType.WEB}: {item.site}, retrieved {today:%b %Y}]"
+            tag = ranking.source_tag(TagType.WEB, f"{item.site} (retrieved)", today)
         tags.append(tag if item.confirmed else tag[:-1] + ", not confirmed]")
     return [
         Passage(
@@ -133,18 +182,21 @@ def _web_passages(found: list[WebPassage], top_k: int, today: dt.date) -> list[P
         )
         for label, item in zip(ranking.number_repeats(tags), chosen, strict=True)
     ]
+
+
 def _figures(rows: list[Row], request: RetrieveRequest, budget: int) -> list[BenchmarkFigure]:
     picked = ranking.pick_benchmarks(rows, ranking.query_words(request.query),
                                      request.profile.country, MAX_BENCHMARKS)
     figures = []
     for row in picked:
+        value, unit = ranking.readable(row["value"], row["unit"])
         figure = BenchmarkFigure(
             label=ranking.source_tag(row["tag_type"], row["source_name"], row["published_on"]),
             benchmark_id=row["benchmark_id"],
             industry=row["industry"],
             metric=row["metric"],
-            value=str(row["value"]),
-            unit=row["unit"],
+            value=value,
+            unit=unit,
             year=int(row["year"]),
             source=row["source_name"],
             indicative=bool(row["indicative"]),

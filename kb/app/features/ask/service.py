@@ -25,7 +25,12 @@ from app.core.ports import (
 )
 from app.features.ask import check
 from app.features.ask.models import AskRequest, AskResponse, Citation, Usage
-from app.features.retrieval.service import RetrieveRequest, RetrieveResponse, retrieve
+from app.features.retrieval.service import (
+    RetrieveRequest,
+    RetrieveResponse,
+    SharedWork,
+    retrieve,
+)
 from app.features.websearch.service import WebFallback
 
 __all__ = ["AskLimitError", "AskUnavailableError", "DailyCap", "ask"]
@@ -114,6 +119,7 @@ async def ask(
     reader: ReadDatabase, embedder: Embedder, reranker: Reranker, redactor: PiiRedactor,
     model: AnswerModel | None, cap: DailyCap, request: AskRequest, request_id: str,
     today: dt.date, web: WebFallback | None = None, candidates: int = 20,
+    shared: SharedWork | None = None,
 ) -> AskResponse:
     if model is None:
         raise AskUnavailableError("no answer model (GROQ_API_KEY not set)")
@@ -122,7 +128,7 @@ async def ask(
         RetrieveRequest(query=request.query, agent_role=request.agent_role,
                         business_id=request.business_id, profile=request.profile,
                         include_private=request.include_private),
-        request_id, today, web=web, candidates=candidates,
+        request_id, today, web=web, candidates=candidates, shared=shared,
     )
     # Nothing found in the KB or on trusted sites still gets a model call: general guidance
     # with no numbers, rates or dates (answer layer 5).
@@ -159,6 +165,7 @@ async def ask(
                        citations=[by_label[tag] for tag in check.cited(text, sources)],
                        usage=usage)
 
+
 def _answer(reply: str, sources: dict[str, str]) -> tuple[str, str, str | None]:
     """(kind, text as shown, None) when it may be shown, else ("fixed", "", reason).
     kind "sources": checked against the sources; "general": guidance with no numbers."""
@@ -180,11 +187,15 @@ def _answer(reply: str, sources: dict[str, str]) -> tuple[str, str, str | None]:
         return "fixed", "", reason
     return "general", f"{GENERAL_INTRO} {' '.join(general)}", None
 
+
 def _sources(found: RetrieveResponse) -> dict[str, str]:
-    """Source tag -> text the answer may use: passages and exact figures."""
+    """Source tag -> text the answer may use: passages and figures. Figures
+    of one source share its tag, so their texts are joined under it."""
     sources = {p.label: p.text for p in found.passages}
     for figure in found.benchmarks:
-        sources[figure.label] = f"{figure.metric}: {figure.value} {figure.unit} ({figure.year})"
+        line = f"{figure.metric}: {figure.value} {figure.unit} ({figure.year})"
+        before = sources.get(figure.label)
+        sources[figure.label] = f"{before}\n{line}" if before else line
     return sources
 
 

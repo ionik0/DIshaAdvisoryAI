@@ -3,6 +3,7 @@ Presidio and the small spaCy model, loaded once). No network."""
 
 import io
 import zipfile
+from pathlib import Path
 
 import docx
 import pytest
@@ -183,7 +184,6 @@ def test_a_kept_name_only_protects_whole_words(redactor: PresidioRedactor) -> No
     assert "Ram Prasad" not in result
 
 
-
 def picture(kind: str, size: tuple[int, int] = (200, 100), mode: str = "RGB") -> bytes:
     buffer = io.BytesIO()
     Image.new(mode, size, "white").save(buffer, "PNG" if kind == "png" else "JPEG")
@@ -317,7 +317,6 @@ def test_real_ocr_reads_a_scanned_page_without_downloading(real_ocr) -> None:
     assert "seed kits to 300 farmers" in text and "Rs 450" in text
 
 
-
 def test_ocr_misreads_of_a_capital_i_are_fixed() -> None:
     from app.adapters.documents.ocr import fix_misread_i
 
@@ -328,7 +327,6 @@ def test_ocr_misreads_of_a_capital_i_are_fixed() -> None:
 def test_a_title_after_contact_is_not_taken_for_the_name(redactor: PresidioRedactor) -> None:
     result = redactor.redact("Contact Mr. Ramesh Iyer on 98765 43210.").text
     assert "Ramesh" not in result and "Iyer" not in result and "[PHONE]" in result
-
 
 
 def test_an_unclear_picture_gets_a_plain_reply() -> None:
@@ -379,7 +377,6 @@ def test_real_ocr_finds_no_text_in_plain_or_textless_pictures(real_ocr) -> None:
     assert real_ocr.read(pattern).status == "no_text"
 
 
-
 ENGLISH = ("Our plan is to sell organic seed kits to small farmers in Nashik. We buy seeds from "
            "two suppliers and pack them in our own unit. In the first year we expect about 300 "
            "customers, mostly through WhatsApp groups and village fairs. The main risk is rain.")
@@ -420,7 +417,6 @@ def test_a_file_in_another_language_is_refused_plainly(redactor: PresidioRedacto
         redactor.redact(FRENCH)
 
 
-
 def test_removing_details_never_calls_the_internet(redactor, monkeypatch) -> None:
     import socket
 
@@ -440,3 +436,22 @@ def test_the_same_indian_details_as_the_backend_are_removed(redactor) -> None:
     for detail in ("shop@okhdfc", "HDFC0001234", "27AAPFU0939F1ZV", "MH12AB1234"):
         assert detail not in result
     assert "delivers on Monday" in result
+
+
+@pytest.mark.parametrize("kind", ["jpg", "png"])
+def test_a_tiff_under_another_name_is_never_opened(kind: str, monkeypatch) -> None:
+    """CVE-2026-137940 needs a crafted TIFF; ours is refused before Pillow sees it."""
+    out = io.BytesIO()
+    Image.new("I", (4, 4)).save(out, "TIFF")
+    monkeypatch.setattr(reader_module.Image, "open", lambda *_, **__: pytest.fail("opened"))
+    with pytest.raises(DocumentError):
+        FileReader(ocr=FakeOcr()).read(kind, out.getvalue())
+
+
+def test_the_kb_never_uses_imagemath() -> None:
+    """The part of Pillow with CVE-2026-137940. Remove this test once Pillow is upgraded to a
+    fixed version."""
+    kb = Path(__file__).resolve().parents[2]
+    files = [*(kb / "app").rglob("*.py"), *(kb / "scripts").rglob("*.py")]
+    assert files
+    assert [f.name for f in files if "ImageMath" in f.read_text("utf-8")] == []

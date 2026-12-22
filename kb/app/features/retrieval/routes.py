@@ -16,7 +16,6 @@ from app.features.retrieval.models import RetrieveRequest, RetrieveResponse
 router = APIRouter()
 
 
-
 @router.post("/retrieve")
 async def retrieve(
     body: RetrieveRequest,
@@ -28,4 +27,5 @@ async def retrieve(
         reader, engines.embedder, engines.reranker, body,
         request_id=request.state.request_id, today=india_today(),
         web=request.app.state.web, candidates=request.app.state.settings.rerank_candidates,
+        shared=request.app.state.shared_searches,
     )

@@ -41,3 +41,11 @@ def test_non_standard_items_are_rejected(changes: dict) -> None:
 def test_standard_item_is_accepted() -> None:
     item = _item(city="bengaluru", industries=["fintech"], agent_roles=["cco", "cmo"])
     assert item.city == "bengaluru"
+
+
+@pytest.mark.parametrize("written", ["09/12/2026", "9 Dec 2026", "2026/12/09", "2026-13-01"])
+def test_only_iso_dates_are_accepted(written: str) -> None:
+    with pytest.raises(ValidationError):
+        _item(published_on=written)
+    with pytest.raises(ValidationError):
+        _benchmark(published_on=written)

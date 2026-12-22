@@ -1,5 +1,6 @@
 """retrieve(): searches, gate, token cap, labels and figures, with fakes only (K17)."""
 
+import asyncio
 import datetime as dt
 import logging
 
@@ -12,6 +13,7 @@ from app.adapters.fake.web import FakeWebSearch
 from app.core.ports import WebResult
 from app.features.retrieval import service
 from app.features.retrieval.models import RetrieveRequest
+from app.features.retrieval.shared import SharedWork
 from app.features.websearch.service import WebFallback
 from tests.features.retrieval.rows import benchmark, chunk
 
@@ -116,7 +118,7 @@ async def test_web_fallback_runs_only_when_the_kb_has_nothing() -> None:
     assert result.found
     assert passage.source_type == "web"
     assert passage.indicative
-    assert passage.label == "[Web: inc42.com, retrieved Dec 2026, not confirmed]"
+    assert passage.label == "[Web: inc42.com (retrieved), Dec 2026, not confirmed]"
     assert passage.source.retrieved == TODAY
 
 
@@ -126,3 +128,90 @@ async def test_the_candidate_count_limits_both_searches() -> None:
                            candidates=10)
     assert [c.params["limit"] for c in db.calls if "kb_chunks" in c.sql] == [10, 10]
 
+
+async def together(db: FakeDatabase, web: FakeWebSearch, requests: list[RetrieveRequest]):
+    """The same moment, like the board's one call per executive."""
+    shared, reranker = SharedWork(), FakeReranker()
+    fallback = WebFallback(web, daily_cap=33)
+    results = await asyncio.gather(*(
+        service.retrieve(db, FakeEmbedder(), reranker, req, "r", TODAY, fallback, shared=shared)
+        for req in requests))
+    return results, reranker
+
+
+def for_role(role: str, **fields) -> RetrieveRequest:
+    return request(**fields).model_copy(update={"agent_role": role})
+
+
+async def test_six_executives_asking_together_use_one_search_and_one_web_search() -> None:
+    web = FakeWebSearch([WebResult("https://rbi.org.in/a", "t", "how to price a saas product")])
+    db = FakeDatabase()
+    roles = ("cmo", "cfo", "funding_finder", "ceo", "coo", "cco")
+    results, reranker = await together(db, web, [for_role(role) for role in roles])
+    assert len(web.queries) == 1
+    assert len(db.calls) == 3  # meaning, keyword, figures: once, not six times
+    assert reranker.calls == 1
+    assert all(result.found for result in results)
+
+
+async def test_a_shared_search_is_still_ordered_for_each_executive() -> None:
+    db = FakeDatabase()
+    text = "how to price a saas product"
+    db.answers.extend([[chunk("money", text, agent_roles=",cfo,"),
+                        chunk("ads", text, agent_roles=",cmo,")], []])
+    (cfo, cmo), _ = await together(db, FakeWebSearch([]), [for_role("cfo"), for_role("cmo")])
+    assert cfo.passages[0].chunk_id == "money"
+    assert cmo.passages[0].chunk_id == "ads"
+
+
+@pytest.mark.parametrize("other", [
+    {"business_id": "biz2"}, {"include_private": True}, {"query": "another question"},
+])
+async def test_a_search_is_never_shared_across_businesses_or_access(other: dict) -> None:
+    db = FakeDatabase()
+    second = request().model_copy(update=other)
+    await together(db, FakeWebSearch([]), [request(), second])
+    assert len(db.calls) == 6  # two full searches
+
+
+async def test_a_caller_that_gives_up_does_not_stop_the_search_for_the_others() -> None:
+    shared, release, runs = SharedWork(), asyncio.Event(), []
+
+    async def work() -> str:
+        runs.append(1)
+        await release.wait()
+        return "done"
+
+    first = asyncio.create_task(shared.run("k", work))
+    await asyncio.sleep(0)
+    first.cancel()
+    retry = asyncio.create_task(shared.run("k", work))
+    await asyncio.sleep(0)
+    release.set()
+    assert await retry == "done"
+    assert len(runs) == 1
+    await shared.run("k", work)  # nothing is kept after the search ends
+    assert len(runs) == 2
+
+
+async def test_a_failed_search_fails_every_waiting_call_and_is_tried_again_next_time() -> None:
+    shared, runs = SharedWork(), []
+
+    async def broken() -> None:
+        runs.append(1)
+        raise ValueError("no")
+
+    results = await asyncio.gather(*(shared.run("k", broken) for _ in range(2)),
+                                   return_exceptions=True)
+    assert [type(r) for r in results] == [ValueError, ValueError]
+    assert len(runs) == 1
+    with pytest.raises(ValueError):
+        await shared.run("k", broken)
+    assert len(runs) == 2
+
+
+async def test_figures_are_sent_rounded_as_people_write_them() -> None:
+    db = FakeDatabase()
+    db.answers.extend([[], [], [{**benchmark("inflation"), "value": "2.3988"}]])
+    result = await run(db, request("what is inflation", profile={"country": "IN"}))
+    assert (result.benchmarks[0].value, result.benchmarks[0].unit) == ("2.4", "percent")

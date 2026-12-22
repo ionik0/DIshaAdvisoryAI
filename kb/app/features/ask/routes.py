@@ -16,7 +16,6 @@ from app.features.ask.models import AskRequest, AskResponse
 router = APIRouter()
 
 
-
 @router.post("/ask")
 async def ask(
     body: AskRequest,
@@ -32,4 +31,5 @@ async def ask(
         state.ask_cap, body, request_id=request.state.request_id,
         today=india_today(), web=state.web,
         candidates=state.settings.rerank_candidates,
+        shared=state.shared_searches,
     )

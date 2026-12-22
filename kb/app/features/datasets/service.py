@@ -245,7 +245,6 @@ class Review:
 
 async def review(
     reader: ReadDatabase, source: str, figures: Sequence[Figure], collected: Collected,
-    today: dt.date,
 ) -> Review:
     """Sorts one source's new figures by how far each moved from the last accepted figure of
     the same metric, industry and place."""

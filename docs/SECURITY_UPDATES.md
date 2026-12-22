@@ -60,6 +60,16 @@ No new packages. Delete code (Rule 0): both developers review before merge.
 | Logs | Counts and warnings only; no business or user IDs (tests check). | `features/privacy/service.py` | rule 26 |
 | Local test user only | The local-DB script adds `DISHA_MAINT_TEST` after a read-only check; it creates, never deletes. | `backend/scripts/local-db.ps1` | Rule 0 |
 
+## 2026-12-22: KB shares one search between calls for the same question; file names checked
+
+No new packages.
+
+| Control | What it does | Files | Standards |
+|---|---|---|---|
+| File names checked too | A founder's file name is stored at the top of each passage, so it passes the same check for instructions to the AI as the text; if it fails, nothing is stored. | `kb/app/features/documents/service.py` | LLM01; rule 30 |
+| Never shared across businesses | Calls share a search only when everything it depends on is equal: business ID, private files on or off, question, profile and day. Tests prove that another business or another access setting gets its own search. | `kb/app/features/retrieval/service.py` | rule 9; API1 |
+| Nothing kept | The result is dropped when the search ends (no cache), so no founder text stays in memory. | `kb/app/features/retrieval/shared.py` | DPDP |
+
 ## 2026-12-22: Backend calls the KB (knowledge feature)
 
 No new packages (httpx was already used).
@@ -132,7 +142,7 @@ New dev-only tool, approved by the user (ANSWERS row 126): `pip-audit` 2.10.1 (n
 | Known-vulnerability check | `uv run pip-audit` before every deploy. First run: 1 finding, below. | `pyproject.toml`, `CLAUDE.md` | NIST SSDF RV.1 | the run itself |
 | Server checklist | What to check on VM-B and the KB database before going live. Nothing on it is done yet. | `CLAUDE.md` | CIS; root rule 33 | manual |
 
-**Open finding: Pillow 13.0.0, CVE-2026-137940 (medium, crash only).** Dividing pixels with `ImageMath` can crash on a crafted TIFF. It can't reach us today: uploads open only as JPG or PNG, and neither our code nor any installed package outside Pillow uses `ImageMath`. The fix is in 13.1.0, which was not on PyPI on 2026-12-22. Upgrade when it is; until then `pip-audit` keeps showing it on purpose.
+**Open finding: Pillow 13.0.0, CVE-2026-137940 (medium, crash only).** Dividing pixels with `ImageMath` can crash on a crafted TIFF. It can't reach us today: uploads open only as JPG or PNG, and neither our code nor any installed package outside Pillow uses `ImageMath`. Two tests keep it that way: `test_a_tiff_under_another_name_is_never_opened` and `test_the_kb_never_uses_imagemath`. No fixed version was on PyPI on 2026-12-22 (13.0.0 was the newest). Upgrade when there is one; until then `pip-audit` keeps showing it on purpose.
 
 ## 2026-12-22: KB server files (Docker)
 
@@ -172,7 +182,7 @@ No new packages. Paths are relative to `kb/` unless shown. Approved by the user 
 | Nothing kept past 30 days | Uploads go to `weekly/` (first good copy of the week, India date) or `daily/`; the bucket's lifecycle rules remove `daily/` after 10 days and `weekly/` after 30 (ANSWERS 122), so deleted data leaves KB backups within 30 days. A failed night never costs a week's copy. Upload names must start with one of the two folders. | `app/features/backup/service.py` (`choose_tier`), `scripts/kb_backup.py`, `app/adapters/ocistorage/store.py` | Rule 0, NIST CSF RC.RP | `test_the_first_night_of_each_week_goes_to_weekly`, `test_a_failed_upload_does_not_use_up_the_weeks_copy`, `test_a_damaged_note_means_an_extra_weekly_copy_never_a_missing_one`, `test_only_backup_names_are_uploaded` |
 | Local copies leave the disk safely | After a good upload, local copies older than 10 days are removed only if their upload was confirmed (marker file) and they are not among the 3 newest; only files named like a backup, never links. The only code that deletes a backup file; it never touches Object Storage. | `app/features/backup/service.py` (`prune_local`), `scripts/kb_backup.py` | Rule 0 (user approved, ANSWERS 120) | `test_only_old_uploaded_copies_leave_the_disk`, `test_the_newest_copies_stay_even_when_old`, `test_a_failed_upload_removes_nothing` |
 | Recent copies can't be deleted | A 7-day retention rule on the bucket (console), shorter than the shortest lifecycle rule; unlocked for now (user, ANSWERS 120), so an admin can still remove it. | `kb/CLAUDE.md`, `docs/ARCHITECTURE.md` | NIST CSF PR.DS, CIS OCI Foundations | (console setting) |
-| Deleted founders stay deleted (NOT BUILT YET, backend) | Needed: a deletion record (business ID and date, kept as long as backups, outside the database being restored) that the privacy job replays after any restore and daily, including the KB's `/privacy/delete`. Today the job keeps no record after its 30-day grace. Until built, no real restore from a backup older than the newest deletion. | `kb/CLAUDE.md`, `docs/ARCHITECTURE.md` | DPDP Act 2023 | (backend, not built) |
+| Deleted founders stay deleted (backend, built 2026-12-22) | The privacy job saves a deletion record (ID, kind and date) in the Maint DB, outside the databases being restored. After any restore, run `reapply --apply`, then `run --apply`, by hand: this repeats every recorded deletion, including the KB's `/privacy/delete`. Daily runs wait for `infra/`. | `kb/CLAUDE.md`, `backend/app/features/privacy/` | DPDP Act 2023 | `backend/tests/features/privacy/test_kb_and_records.py` |
 
 ## 2026-12-21: KB nightly backup, encrypted, India only; restore only into KB_TEST
 
@@ -494,7 +504,7 @@ No new packages. Paths are relative to `kb/`.
 | Source register (K1) | A batch using a source not in `content/sources.toml` is refused before anything is saved; register URLs must be https. | `app/features/ingestion/service.py`, `files.py`, `models.py` | NIST SSDF PS; supply-chain hygiene | `test_unknown_source_is_refused`, `test_register_refuses_plain_http` |
 | Review before live (K2) | Loads enter as `pending`; only an approval makes them live; DRAFT files are refused. | `app/features/ingestion/service.py`, migration `0001` | LLM04 (data poisoning) | `test_draft_content_is_refused`, `test_batch_is_saved_for_review_in_one_transaction` |
 | All-or-nothing (K12) | Each load and approval is one transaction; any failure rolls everything back. | `app/core/ports.py`, `app/adapters/oracle/database.py`, fake | Rule 0 | `test_failed_batch_leaves_nothing` |
-| Strict, standard data | Unknown fields, units, industries, plans, roles, countries and cities are refused; dates ISO only; benchmark IDs built by code. | `app/core/vocab.py`, `app/features/ingestion/models.py`, `standardise.py` | ASVS V2; LLM09 | `test_non_standard_units_are_rejected`, `test_non_standard_items_are_rejected`, `test_only_iso_dates_are_accepted` |
+| Strict, standard data | Unknown fields, units, industries, plans, roles, countries and cities are refused; dates ISO only; benchmark IDs built by code. | `app/core/vocab.py`, `app/features/ingestion/models.py` | ASVS V2; LLM09 | `test_non_standard_units_are_rejected`, `test_non_standard_items_are_rejected`, `test_only_iso_dates_are_accepted` |
 | Expiry (K8) | Live rows past `valid_until` move to `expired` (review). | `app/features/ingestion/repository.py` | LLM09 (misinformation) | `test_expiry_moves_only_live_rows_past_their_date` |
 | Least-privilege grants | Read role: SELECT only. Write role: SELECT, INSERT, UPDATE; no DELETE until the documents feature and DPDP job (K13). Passwords typed at run time, never stored. | migration `0001`, `scripts/create_users.sql` | CIS Oracle; rule 21 | `test_migration_sql_is_additive_only` |
 | Scenarios never shown as clients | Illustrative scenarios carry their own tag type and say they are not real clients. | `app/core/vocab.py` (`COLLECTION_TAG`), `content/scenarios/` | Rule 7 | `test_illustrative_scenarios_say_so` |
