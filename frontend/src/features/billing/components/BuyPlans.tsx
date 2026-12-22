@@ -5,7 +5,7 @@
 import { getCatalogue } from "@/features/plans";
 import { dateTime } from "@/shared/lib/format";
 import { useLoad } from "@/shared/lib/useLoad";
-import { ErrorLine, Loading } from "@/shared/ui/Status";
+import { ErrorLine, Loading, Muted } from "@/shared/ui/Status";
 
 import { getMyPlan } from "../api";
 import { CancelAutopay } from "./CancelAutopay";
@@ -25,19 +25,32 @@ export function BuyPlans() {
   const tokensForSale = tokens.filter((token) => current.tokens_on_sale.includes(token.id));
 
   return (
-    <section>
-      <p>
-        Your plan: <strong>{current.plan_name}</strong>
-        {current.ends_at &&
-          (current.autopay
-            ? `, next payment around ${dateTime(current.ends_at)}`
-            : ` until ${dateTime(current.ends_at)}`)}
-      </p>
-      {current.tokens.map((token) => (
-        <p key={token.token}>
-          {token.name} tokens left: {token.left} (first one expires {dateTime(token.first_ends_at)})
-        </p>
-      ))}
+    <section className="mb-12">
+      <div className="grid gap-8 border-t-2 border-rule pt-6 md:grid-cols-12">
+        <div className="md:col-span-5">
+          <p className="eyebrow">Your plan</p>
+          <p className="mt-2 text-3xl font-light tracking-[-0.01em]">{current.plan_name}</p>
+          {current.ends_at && (
+            <p className="mt-1 text-sm text-muted-foreground">
+              {current.autopay
+                ? `Next payment around ${dateTime(current.ends_at)}`
+                : `Until ${dateTime(current.ends_at)}`}
+            </p>
+          )}
+        </div>
+        {current.tokens.length > 0 && (
+          <ul className="grid list-none gap-3 pl-0! md:col-span-7">
+            {current.tokens.map((token) => (
+              <li key={token.token} className="mt-0! border-b pb-3 text-sm">
+                <span className="font-medium">{token.name}</span> tokens left: {token.left}{" "}
+                <span className="text-muted-foreground">
+                  (first one expires {dateTime(token.first_ends_at)})
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
       {current.autopay && <CancelAutopay onDone={mine.reload} />}
       {!current.autopay && plansForSale.length > 0 && (
         <PlanForm plans={plansForSale} current={current} />
@@ -46,7 +59,7 @@ export function BuyPlans() {
         <TokenForm tokens={tokensForSale} bundleSize={token_bundle_size} />
       )}
       {plansForSale.length === 0 && tokensForSale.length === 0 && (
-        <p className="muted">Nothing can be bought right now.</p>
+        <Muted>Nothing can be bought right now.</Muted>
       )}
     </section>
   );

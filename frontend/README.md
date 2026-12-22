@@ -1,7 +1,9 @@
 # frontend
 
-A minimal Next.js frontend (TypeScript, App Router, plain CSS) for trying the backend on your own
-computer. It is not the final design.
+A Next.js frontend (TypeScript, App Router) for trying the backend on your own computer. It uses
+shadcn/ui components with Tailwind CSS v4, styled in the Swiss style (black and white, cream bands,
+Helvetica, square corners), a left sidebar, and a light/dark button in the top bar. Page content is still
+the development version, not the final design.
 
 ## Run it
 
@@ -63,10 +65,17 @@ If `pnpm` fails with "Cannot find matching keyid", your corepack is too old. Use
 Vertical slices, like the backend: `src/features/<feature>/` holds `api.ts` (calls to the backend),
 `types.ts`, `components/` and `index.ts` (the only file other code may import). `src/app/` has thin
 pages only. `src/shared/` has code used by two or more features (`lib/api.ts`, `lib/useLoad.ts`,
-`lib/format.ts`, `ui/Status.tsx`). `src/features/auth/` wraps the app in Clerk and hands its
+`lib/format.ts`, `lib/utils.ts`, `ui/Status.tsx`, `ui/Field.tsx`, and the shadcn components in lower-case
+files such as `ui/button.tsx` and `ui/sidebar.tsx`). `src/features/shell/` is the frame around every page:
+the sidebar, the theme provider and the light/dark button. The colours, fonts and Swiss rules are in
+`src/app/globals.css`. `src/features/auth/` wraps the app in Clerk and hands its
 token to `lib/api.ts`; `src/proxy.ts` (Next.js 16's name for middleware) guards the private pages.
 
 Everything from the backend, including model answers, is shown as text (React escapes it); the
 code never uses `dangerouslySetInnerHTML`.
 
 Commands: `pnpm dev`, `pnpm build`, `pnpm typecheck`.
+
+Adding a shadcn component: `components.json` points shadcn at `src/shared/ui`, `src/shared/lib/utils` and
+`src/shared/hooks`. Tailwind stays at 4.3.3 while this PC runs Node 20.18 (4.3.4 and later need Node 20.19 or
+newer).

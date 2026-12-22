@@ -29,6 +29,20 @@ as any security work (CLAUDE.md rules 21-33). File paths are relative to `backen
 | Dependency vulnerability scanning | Not yet (a new tool needs the user's OK). |
 | Infra hardening (CIS) | Not yet (no infra built). |
 
+## 2026-12-22: Frontend restyle (shadcn/ui, light and dark mode)
+
+New packages (user approved, ANSWERS row 90), exact versions, locked with hashes in `frontend/pnpm-lock.yaml`:
+tailwindcss 4.3.3, @tailwindcss/postcss 4.3.3, postcss 8.5.35, tw-animate-css 1.5.0, class-variance-authority
+0.7.1, clsx 2.1.1, tailwind-merge 3.7.3, lucide-react 1.94.0, radix-ui 1.9.1, next-themes 0.4.6.
+`pnpm audit`: no known vulnerabilities; pnpm's supply-chain policy check passed. shadcn component source was
+downloaded from the official registry (ui.shadcn.com) and copied into `frontend/src/shared/ui/`; it is our code now.
+
+| Control | What it does | Files | Standards |
+|---|---|---|---|
+| Still no HTML from the API | The restyle keeps every API value as React text; no `dangerouslySetInnerHTML` was added. | `frontend/src/features/**` | LLM05; rule 30 |
+| Theme stored locally only | The light/dark choice is kept in the browser's localStorage under `theme`; no personal data. next-themes adds one small inline script to set the theme before paint (no Content-Security-Policy is set yet; when one is added it must allow this script, for example by nonce). | `frontend/src/features/shell/` | ASVS V3 |
+| Visible focus, readable text | 2px solid focus outline on every control; text colours meet WCAG AA in both themes; icon-only buttons have an `aria-label`; motion is off with `prefers-reduced-motion`. | `frontend/src/app/globals.css`, `frontend/src/shared/ui/` | WCAG 2.2 AA |
+
 ## 2026-12-21: Billing (buying a plan through Razorpay)
 
 No new packages (the Razorpay call uses the existing `httpx` adapter pattern).

@@ -9,7 +9,8 @@ Ask the user before acting on any of these.
 1. **Prototype repo** (`protoype2`): reuse parts of it in `frontend/`, or start fresh?
 2. **Clerk data location:** Clerk stores user accounts (name, email) outside India. Confirm this is
    acceptable under rule 10 and the DPDP Act, and say so in the consent screen. Business data stays in Oracle.
-3. **Visual style:** the prototype brief says black background; the current screens are light.
+3. ~~Visual style~~ Answered 2026-12-22: Swiss style (uistyleguide.com "Minimalism & Swiss Style") with
+   a light/dark toggle, built on shadcn/ui (see below).
 4. **Verdict size limit:** the system design says 6 KB; another note says "6008 Kb". Confirm with Disha.
 5. **"LD"** in the old backup list: assumed to mean the Alpha DB copy. Confirm.
 6. **Maintenance DB** structure is not decided.
@@ -31,6 +32,19 @@ Ask the user before acting on any of these.
 14. **Team seats:** how 3 or 5 people share one Pro account and its businesses (today one owner per business).
 15. **Deep research and quick tasks:** what each one does.
 16. **Arguers and Deep mode** from the old stage design: keep in some form, or drop?
+
+## 2026-12-22: Frontend look: Swiss style on shadcn/ui, sidebar layout, light and dark mode
+- **Decision:** The frontend uses shadcn/ui components (Tailwind CSS v4, Radix) styled in the Swiss style from
+  uistyleguide.com: black and white, cream (`#F5F1E8`) bands, tan (`#B38B6D`) only for hover rules, Helvetica,
+  square corners, no shadows or gradients, 2px top rules instead of card borders. A shadcn sidebar block replaces
+  the top bar. A sun/moon button switches light and dark mode (next-themes; starts on the computer's setting).
+- **Why:** The user asked for shadcn blocks and this style (ANSWERS rows 90, 91). It suits a SaaS dashboard.
+- **Consequence:** shadcn components live in `frontend/src/shared/ui/` (lower-case files), the sidebar and theme
+  in the new `frontend/src/features/shell/`. Grey and tan are never used for text (they fail WCAG AA); secondary
+  text is `#4B5563` (light) or `#A3A3A3` (dark). Tailwind is pinned at 4.3.3: 4.3.4 and later need Node 20.19 or
+  newer, and this PC runs Node 20.18.1. Moving to Node 22 later lifts that pin. Clerk's sign-in box gets black,
+  square corners and Helvetica, but stays light in dark mode (a dark Clerk theme needs the `@clerk/themes` package).
+  Page content and behaviour did not change.
 
 ## 2026-12-21: Cloudflare R2 replaces Backblaze B2; client data stays on Oracle in India
 - **Decision:** The storage outside Oracle is Cloudflare R2 (10 GB free), only for backups without client

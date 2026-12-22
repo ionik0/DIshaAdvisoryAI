@@ -3,6 +3,7 @@
 import { useState } from "react";
 
 import { errorText } from "@/shared/lib/api";
+import { Button } from "@/shared/ui/button";
 import { ErrorLine } from "@/shared/ui/Status";
 
 import { cancelAutopay } from "../api";
@@ -26,20 +27,24 @@ export function CancelAutopay({ onDone }: { onDone: () => void }) {
 
   if (!asking) {
     return (
-      <button type="button" onClick={() => setAsking(true)}>
-        Turn off autopay
-      </button>
+      <div className="mt-6">
+        <Button type="button" variant="outline" onClick={() => setAsking(true)}>
+          Turn off autopay
+        </Button>
+      </div>
     );
   }
   return (
-    <div className="box">
+    <div className="panel">
       <p>You will not be charged again. Your plan runs until the month you paid for ends.</p>
-      <button type="button" onClick={cancel} disabled={sending}>
-        {sending ? "Turning off..." : "Yes, turn off autopay"}
-      </button>{" "}
-      <button type="button" onClick={() => setAsking(false)} disabled={sending}>
-        Keep it on
-      </button>
+      <div className="flex flex-wrap gap-3">
+        <Button type="button" variant="destructive" onClick={cancel} disabled={sending}>
+          {sending ? "Turning off..." : "Yes, turn off autopay"}
+        </Button>
+        <Button type="button" variant="outline" onClick={() => setAsking(false)} disabled={sending}>
+          Keep it on
+        </Button>
+      </div>
       {error && <ErrorLine text={error} />}
     </div>
   );

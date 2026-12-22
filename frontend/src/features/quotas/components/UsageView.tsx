@@ -5,6 +5,14 @@
 import { dateTime } from "@/shared/lib/format";
 import { useLoad } from "@/shared/lib/useLoad";
 import { ErrorLine, Loading } from "@/shared/ui/Status";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/shared/ui/table";
 
 import { getMyUsage } from "../api";
 import type { Kind } from "../types";
@@ -23,35 +31,56 @@ export function UsageView() {
 
   return (
     <>
-      <p>
-        Your plan: <strong>{data.plan}</strong>
-        {data.plan_ends_at && ` until ${dateTime(data.plan_ends_at)}`}
-      </p>
-      <table>
-        <thead>
-          <tr>
-            <th />
-            <th>Used</th>
-            <th>Left</th>
-            <th>Refills</th>
-          </tr>
-        </thead>
-        <tbody>
+      <div className="mb-10">
+        <p className="eyebrow">Your plan</p>
+        <p className="mt-2 text-3xl font-light tracking-[-0.01em]">{data.plan}</p>
+        {data.plan_ends_at && (
+          <p className="mt-1 text-sm text-muted-foreground">Until {dateTime(data.plan_ends_at)}</p>
+        )}
+      </div>
+      <div className="grid gap-8 sm:grid-cols-3">
+        {data.allowances.map((a) => (
+          <div key={a.kind} className="swiss-card">
+            <p className="eyebrow">{KIND_TEXT[a.kind]}</p>
+            <p className="mt-3 text-4xl font-light tabular-nums tracking-[-0.01em]">{a.used}</p>
+            <p className="text-sm text-muted-foreground">used</p>
+          </div>
+        ))}
+      </div>
+      <Table className="mt-10">
+        <TableHeader>
+          <TableRow>
+            <TableHead />
+            <TableHead>Used</TableHead>
+            <TableHead>Left</TableHead>
+            <TableHead>Refills</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
           {data.allowances.map((a) => (
-            <tr key={a.kind}>
-              <th scope="row">{KIND_TEXT[a.kind]}</th>
-              <td>{a.used}</td>
-              <td>{a.limit === 0 ? "not in your plan" : (a.left ?? "unlimited (fair use)")}</td>
-              <td>{a.refills_at ? dateTime(a.refills_at) : "-"}</td>
-            </tr>
+            <TableRow key={a.kind}>
+              <TableHead scope="row" className="h-auto py-3 normal-case tracking-normal text-sm text-foreground">
+                {KIND_TEXT[a.kind]}
+              </TableHead>
+              <TableCell className="tabular-nums">{a.used}</TableCell>
+              <TableCell>
+                {a.limit === 0 ? "not in your plan" : (a.left ?? "unlimited (fair use)")}
+              </TableCell>
+              <TableCell className="text-muted-foreground">
+                {a.refills_at ? dateTime(a.refills_at) : "-"}
+              </TableCell>
+            </TableRow>
           ))}
-        </tbody>
-      </table>
+        </TableBody>
+      </Table>
       <h2>Fair use today</h2>
-      <ul>
+      <ul className="grid list-none gap-0 border-t-2 border-rule pl-0!">
         {data.fair_use.map((f) => (
-          <li key={f.kind}>
-            {KIND_TEXT[f.kind]}: {f.used_today} of {f.limit_per_day} a day
+          <li key={f.kind} className="mt-0! flex justify-between border-b py-3 text-sm">
+            <span>{KIND_TEXT[f.kind]}</span>
+            <span className="tabular-nums text-muted-foreground">
+              {f.used_today} of {f.limit_per_day} a day
+            </span>
           </li>
         ))}
       </ul>

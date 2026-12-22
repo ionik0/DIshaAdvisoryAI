@@ -8,7 +8,19 @@ import { type FormEvent, useState } from "react";
 import { errorText } from "@/shared/lib/api";
 import { dateTime } from "@/shared/lib/format";
 import { useLoad } from "@/shared/lib/useLoad";
-import { ErrorLine, Loading } from "@/shared/ui/Status";
+import { Button } from "@/shared/ui/button";
+import { Field } from "@/shared/ui/Field";
+import { Input } from "@/shared/ui/input";
+import { NativeSelect, NativeSelectOption } from "@/shared/ui/native-select";
+import { ErrorLine, Loading, Muted } from "@/shared/ui/Status";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/shared/ui/table";
 
 import { createBusiness, getFormOptions, listBusinesses } from "../api";
 import type { BusinessInput, FormOptions } from "../types";
@@ -19,33 +31,35 @@ export function BusinessesPanel() {
 
   return (
     <>
-      <h2>Your businesses</h2>
+      <h2 className="mt-0">Your businesses</h2>
       {list.loading && !list.data && <Loading />}
       {list.error && <ErrorLine text={list.error} />}
-      {list.data && list.data.length === 0 && <p className="muted">No businesses yet.</p>}
+      {list.data && list.data.length === 0 && <Muted>No businesses yet.</Muted>}
       {list.data && list.data.length > 0 && (
-        <table>
-          <thead>
-            <tr>
-              <th>Name</th>
-              <th>Industry</th>
-              <th>Team</th>
-              <th>Created</th>
-            </tr>
-          </thead>
-          <tbody>
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Name</TableHead>
+              <TableHead>Industry</TableHead>
+              <TableHead>Team</TableHead>
+              <TableHead>Created</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
             {list.data.map((business) => (
-              <tr key={business.business_id}>
-                <td>
+              <TableRow key={business.business_id}>
+                <TableCell className="font-medium">
                   <Link href={`/businesses/${business.business_id}`}>{business.name}</Link>
-                </td>
-                <td>{business.industry}</td>
-                <td>{business.team_size}</td>
-                <td>{dateTime(business.created_at)}</td>
-              </tr>
+                </TableCell>
+                <TableCell>{business.industry}</TableCell>
+                <TableCell>{business.team_size}</TableCell>
+                <TableCell className="text-muted-foreground">
+                  {dateTime(business.created_at)}
+                </TableCell>
+              </TableRow>
             ))}
-          </tbody>
-        </table>
+          </TableBody>
+        </Table>
       )}
 
       <h2>New business</h2>
@@ -98,46 +112,43 @@ function NewBusinessForm({ options, onCreated }: {
   }
 
   return (
-    <form onSubmit={submit} className="box">
-      <label>
-        Name
-        <input value={name} onChange={(e) => setName(e.target.value)} maxLength={80} required />
-      </label>
-      <label>
-        Industry
-        <select value={industry} onChange={(e) => setIndustry(e.target.value)}>
-          {options.industries.map((o) => (
-            <option key={o.value} value={o.value}>{o.label}</option>
-          ))}
-        </select>
-      </label>
-      <label>
-        Size
-        <select value={size} onChange={(e) => setSize(e.target.value)}>
-          {options.sizes.map((o) => (
-            <option key={o.value} value={o.value}>{o.label}</option>
-          ))}
-        </select>
-      </label>
-      <label>
-        Team size (including founders)
-        <input type="number" min={1} value={teamSize}
-          onChange={(e) => setTeamSize(e.target.value)} required />
-      </label>
-      <label>
-        Capital in rupees (optional)
-        <input type="number" min={0} value={capital} onChange={(e) => setCapital(e.target.value)} />
-      </label>
-      <label>
-        Users (optional)
-        <input type="number" min={0} value={users} onChange={(e) => setUsers(e.target.value)} />
-      </label>
-      <label>
-        Paying users (optional)
-        <input type="number" min={0} value={payingUsers}
-          onChange={(e) => setPayingUsers(e.target.value)} />
-      </label>
-      <button type="submit" disabled={sending}>Create business</button>
+    <form onSubmit={submit} className="panel">
+      <div className="grid gap-6 md:grid-cols-2">
+        <Field label="Name">
+          <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={80} required />
+        </Field>
+        <Field label="Industry">
+          <NativeSelect value={industry} onChange={(e) => setIndustry(e.target.value)}>
+            {options.industries.map((o) => (
+              <NativeSelectOption key={o.value} value={o.value}>{o.label}</NativeSelectOption>
+            ))}
+          </NativeSelect>
+        </Field>
+        <Field label="Size">
+          <NativeSelect value={size} onChange={(e) => setSize(e.target.value)}>
+            {options.sizes.map((o) => (
+              <NativeSelectOption key={o.value} value={o.value}>{o.label}</NativeSelectOption>
+            ))}
+          </NativeSelect>
+        </Field>
+        <Field label="Team size (including founders)">
+          <Input type="number" min={1} value={teamSize}
+            onChange={(e) => setTeamSize(e.target.value)} required />
+        </Field>
+        <Field label="Capital in rupees (optional)">
+          <Input type="number" min={0} value={capital} onChange={(e) => setCapital(e.target.value)} />
+        </Field>
+        <Field label="Users (optional)">
+          <Input type="number" min={0} value={users} onChange={(e) => setUsers(e.target.value)} />
+        </Field>
+        <Field label="Paying users (optional)">
+          <Input type="number" min={0} value={payingUsers}
+            onChange={(e) => setPayingUsers(e.target.value)} />
+        </Field>
+      </div>
+      <div>
+        <Button type="submit" disabled={sending}>Create business</Button>
+      </div>
       {error && <ErrorLine text={error} />}
     </form>
   );

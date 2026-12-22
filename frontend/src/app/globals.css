@@ -1,118 +1,277 @@
-/* Plain, minimal styling: black on white, system font. */
+/*
+  Swiss style (Minimalism & Swiss Style, uistyleguide.com) on top of shadcn/ui.
+  Black on white, Helvetica, a 12-column grid, square corners, no shadows or gradients,
+  2px black top rules instead of card borders, 1px light-grey dividers.
+  Grey (#808080) and tan (#B38B6D) are never used for text: they fail contrast. Secondary
+  text uses #4B5563 (light) or #A3A3A3 (dark), both above WCAG AA 4.5:1.
+*/
 
-body {
-  margin: 0 auto;
-  max-width: 1000px;
-  padding: 0 16px;
-  font-family: system-ui, sans-serif;
-  line-height: 1.5;
-  color: #000;
-  background: #fff;
+@import "tailwindcss";
+@import "tw-animate-css";
+
+/* Dark mode: next-themes puts class="dark" on <html>. */
+@custom-variant dark (&:is(.dark *));
+
+:root {
+  /* Swiss palette, light. */
+  --swiss-black: #000000;
+  --swiss-white: #ffffff;
+  --swiss-paper: #f5f1e8; /* alternate section bands */
+  --swiss-grey: #808080; /* dividers and disabled states only, never text */
+  --swiss-tan: #b38b6d; /* accent rules and hovers only, never text */
+  --swiss-text: #4b5563; /* secondary text */
+  --swiss-rule: #e5e7eb; /* 1px section dividers */
+
+  /* shadcn colour names mapped onto the palette. */
+  --background: var(--swiss-white);
+  --foreground: var(--swiss-black);
+  --card: var(--swiss-white);
+  --card-foreground: var(--swiss-black);
+  --popover: var(--swiss-white);
+  --popover-foreground: var(--swiss-black);
+  --primary: var(--swiss-black);
+  --primary-foreground: var(--swiss-white);
+  --primary-hover: #1f2937;
+  --secondary: var(--swiss-paper);
+  --secondary-foreground: var(--swiss-black);
+  --muted: var(--swiss-paper);
+  --muted-foreground: var(--swiss-text);
+  --accent: var(--swiss-paper);
+  --accent-foreground: var(--swiss-black);
+  --destructive: #b91c1c; /* 6.5:1 on white */
+  --destructive-foreground: var(--swiss-white);
+  --border: var(--swiss-rule);
+  --input: var(--swiss-grey); /* form borders need 3:1 against the page; #808080 gives 3.9:1 */
+  --ring: var(--swiss-black);
+  --rule: var(--swiss-black); /* the 2px top rule on cards */
+  --tan: var(--swiss-tan);
+  --band: var(--swiss-paper);
+
+  --sidebar: var(--swiss-paper);
+  --sidebar-foreground: var(--swiss-black);
+  --sidebar-primary: var(--swiss-black);
+  --sidebar-primary-foreground: var(--swiss-white);
+  --sidebar-accent: #ebe4d4;
+  --sidebar-accent-foreground: var(--swiss-black);
+  --sidebar-border: #e2dccd;
+  --sidebar-ring: var(--swiss-black);
+
+  --radius: 0rem;
+  color-scheme: light;
 }
 
-header {
-  display: flex;
-  gap: 24px;
-  align-items: center;
-  padding: 12px 0;
-  border-bottom: 1px solid #000;
+.dark {
+  color-scheme: dark; /* native selects, scrollbars and date pickers follow the theme */
+  /* Same rules inverted: near-black page, white text, warm dark bands, same tan accent. */
+  --background: #0a0a0a;
+  --foreground: #ffffff;
+  --card: #0a0a0a;
+  --card-foreground: #ffffff;
+  --popover: #141414;
+  --popover-foreground: #ffffff;
+  --primary: #ffffff;
+  --primary-foreground: #000000;
+  --primary-hover: #e5e7eb;
+  --secondary: #1a1814;
+  --secondary-foreground: #ffffff;
+  --muted: #1a1814;
+  --muted-foreground: #a3a3a3; /* 7.9:1 on #0a0a0a */
+  --accent: #1a1814;
+  --accent-foreground: #ffffff;
+  --destructive: #f87171; /* 7:1 on #0a0a0a */
+  --destructive-foreground: #000000;
+  --border: #262626;
+  --input: #737373;
+  --ring: #ffffff;
+  --rule: #ffffff;
+  --band: #1a1814;
+
+  --sidebar: #121110;
+  --sidebar-foreground: #ffffff;
+  --sidebar-primary: #ffffff;
+  --sidebar-primary-foreground: #000000;
+  --sidebar-accent: #24211c;
+  --sidebar-accent-foreground: #ffffff;
+  --sidebar-border: #262626;
+  --sidebar-ring: #ffffff;
 }
 
-nav {
-  display: flex;
-  gap: 16px;
+@theme inline {
+  --font-sans: "Helvetica Neue", Helvetica, Arial, sans-serif;
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary-hover: var(--primary-hover);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-rule: var(--rule);
+  --color-tan: var(--tan);
+  --color-band: var(--band);
+
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+
+  /* Square corners everywhere. */
+  --radius-sm: 0rem;
+  --radius-md: 0rem;
+  --radius-lg: 0rem;
+  --radius-xl: 0rem;
+
+  /* No shadows: the shadcn components ask for them, these make them invisible. */
+  --shadow-2xs: 0 0 #0000;
+  --shadow-xs: 0 0 #0000;
+  --shadow-sm: 0 0 #0000;
+  --shadow-md: 0 0 #0000;
+  --shadow-lg: 0 0 #0000;
+  --shadow-xl: 0 0 #0000;
+  --shadow-2xl: 0 0 #0000;
 }
 
-.auth-bar {
-  margin-left: auto;
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+
+  body {
+    @apply bg-background text-foreground font-sans antialiased;
+    line-height: 1.6;
+  }
+
+  h1,
+  h2 {
+    font-weight: 300;
+    letter-spacing: -0.01em;
+    line-height: 1.1;
+  }
+
+  /* Page title, section title, sub-section label. */
+  h1 {
+    font-size: clamp(2.25rem, 6vw, 2.75rem);
+    overflow-wrap: anywhere;
+    margin-bottom: 1.5rem;
+  }
+
+  h2 {
+    font-size: 1.75rem;
+    margin-top: 3.5rem;
+    margin-bottom: 1.25rem;
+  }
+
+  h3 {
+    font-size: 0.75rem;
+    font-weight: 500;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--muted-foreground);
+    margin-top: 1.75rem;
+    margin-bottom: 0.5rem;
+  }
+
+  /* Content lists: square markers, no other decoration. */
+  main ul {
+    list-style: square;
+    padding-left: 1.25rem;
+  }
+
+  main ol {
+    list-style: decimal;
+    padding-left: 1.25rem;
+  }
+
+  main li + li {
+    margin-top: 0.375rem;
+  }
+
+  main p + p {
+    margin-top: 0.75rem;
+  }
+
+  /* Text links: black, thin underline that turns tan on hover. */
+  main a:not([data-slot]) {
+    text-decoration: underline;
+    text-decoration-color: var(--swiss-grey);
+    text-underline-offset: 4px;
+    transition: text-decoration-color 200ms ease;
+  }
+
+  main a:not([data-slot]):hover {
+    text-decoration-color: var(--tan);
+  }
+
+  a:focus-visible,
+  button:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 3px;
+  }
 }
 
-a {
-  color: #000;
+@layer components {
+  /* Small uppercase label above a heading or a value. */
+  .eyebrow {
+    font-size: 0.75rem;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--muted-foreground);
+  }
+
+  /* A thin 2px top rule replaces card borders and shadows. */
+  .swiss-card {
+    border-top: 2px solid var(--rule);
+    padding-top: 1.5rem;
+    transition: border-color 200ms ease;
+  }
+
+  .swiss-card:hover {
+    border-top-color: var(--tan);
+  }
+
+  /* A form or notice on a paper band, with the black top rule. */
+  .panel {
+    display: grid;
+    gap: 1.25rem;
+    margin: 1.5rem 0;
+    padding: 1.75rem;
+    background: var(--band);
+    border-top: 2px solid var(--rule);
+  }
+
+  .panel > h2:first-child {
+    margin-top: 0;
+    margin-bottom: 0;
+  }
+
+  /* Keep the line breaks in questions and answers. */
+  .text-keep {
+    white-space: pre-wrap;
+  }
 }
 
-footer {
-  margin: 32px 0 16px;
-  padding-top: 8px;
-  border-top: 1px solid #000;
-  font-size: 0.85em;
-}
-
-table {
-  border-collapse: collapse;
-  margin: 8px 0 16px;
-}
-
-th,
-td {
-  border: 1px solid #000;
-  padding: 4px 8px;
-  text-align: left;
-  vertical-align: top;
-}
-
-.scroll {
-  overflow-x: auto;
-}
-
-.muted {
-  color: #555;
-}
-
-.error {
-  color: #b00020;
-}
-
-.box {
-  border: 1px solid #000;
-  padding: 12px;
-  margin: 12px 0;
-}
-
-form.box label {
-  display: block;
-  margin-bottom: 8px;
-}
-
-form.box input:not([type="checkbox"]),
-form.box select,
-form.box textarea {
-  display: block;
-  width: 100%;
-  max-width: 480px;
-  box-sizing: border-box;
-  font: inherit;
-}
-
-form.inline {
-  display: flex;
-  gap: 8px;
-}
-
-button {
-  font: inherit;
-  cursor: pointer;
-}
-
-.text {
-  white-space: pre-wrap; /* keep the line breaks in questions and answers */
-}
-
-.messages {
-  list-style: none;
-  padding: 0;
-}
-
-.messages li {
-  border-left: 3px solid #000;
-  padding-left: 8px;
-  margin-bottom: 12px;
-}
-
-.messages li.board {
-  border-left-style: double;
-}
-
-.progress {
-  font-size: 0.9em;
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation: none !important;
+  }
 }

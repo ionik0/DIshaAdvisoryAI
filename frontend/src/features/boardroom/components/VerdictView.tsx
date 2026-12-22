@@ -13,13 +13,14 @@ const VERDICT_TEXT: Record<VerdictKind, string> = {
 export function VerdictView({ event }: { event: VerdictEvent }) {
   const v = event.verdict;
   return (
-    <section className="box">
-      <h2>Verdict: {VERDICT_TEXT[v.verdict]}</h2>
-      <p className="muted">
+    <section className="my-10 border-t-2 border-rule pt-6">
+      <p className="eyebrow">Verdict</p>
+      <h2 className="mt-2 text-4xl">{VERDICT_TEXT[v.verdict]}</h2>
+      <p className="text-sm text-muted-foreground">
         Confidence: {v.confidence}. Board: Strategist
         {event.agents.length > 0 && `, ${event.agents.map(agentName).join(", ")}`}.
       </p>
-      <p className="text">{v.answer}</p>
+      <p className="text-keep mt-6 max-w-3xl text-base leading-relaxed">{v.answer}</p>
       <Items title="Conditions" items={v.conditions} />
       <Items title="Next steps" items={v.next_steps} />
       <Items title="Risks" items={v.risks} />
@@ -32,13 +33,15 @@ export function VerdictView({ event }: { event: VerdictEvent }) {
           <ul>
             {event.calculations.map((calc, index) => (
               <li key={index}>
-                {calc.message} <span className="muted">({calc.formula})</span>
+                {calc.message} <span className="text-muted-foreground">({calc.formula})</span>
               </li>
             ))}
           </ul>
         </>
       )}
-      <p className="muted">Decision support only, not legal, tax or investment advice.</p>
+      <p className="mt-8 border-t pt-4 text-xs text-muted-foreground">
+        Decision support only, not legal, tax or investment advice.
+      </p>
     </section>
   );
 }

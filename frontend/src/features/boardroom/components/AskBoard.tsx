@@ -9,7 +9,13 @@ import { getMyPlan } from "@/features/billing";
 import { errorText } from "@/shared/lib/api";
 import { agentName } from "@/shared/lib/format";
 import { useLoad } from "@/shared/lib/useLoad";
+import { CheckIcon } from "lucide-react";
+
+import { Button } from "@/shared/ui/button";
+import { Field } from "@/shared/ui/Field";
+import { NativeSelect, NativeSelectOption } from "@/shared/ui/native-select";
 import { ErrorLine } from "@/shared/ui/Status";
+import { Textarea } from "@/shared/ui/textarea";
 
 import { askBoard } from "../api";
 import type { VerdictEvent } from "../types";
@@ -83,42 +89,52 @@ export function AskBoard({ chatId, businessId, onFinished }: Props) {
 
   return (
     <>
-      <form onSubmit={submit} className="box">
-        <label>
-          Your question ({question.length} of {MAX_QUESTION_CHARS} characters)
-          <textarea value={question} onChange={(e) => setQuestion(e.target.value)}
-            maxLength={MAX_QUESTION_CHARS} rows={5} required disabled={running} />
-        </label>
-        {tokens.length > 0 && (
-          <label>
-            Use
-            <select value={useToken} onChange={(e) => setUseToken(e.target.value)}
-              disabled={running}>
-              <option value="">a session from my plan</option>
-              {tokens.map((token) => (
-                <option key={token.token} value={token.token}>
-                  one {token.name} token ({token.left} left)
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-        <button type="submit" disabled={running || question.trim() === ""}>
-          {running ? "The board is working..." : "Ask the board"}
-        </button>
+      <form onSubmit={submit} className="panel">
+        <Field label={`Your question (${question.length} of ${MAX_QUESTION_CHARS} characters)`}
+          className="max-w-none">
+          <Textarea value={question} onChange={(e) => setQuestion(e.target.value)}
+            maxLength={MAX_QUESTION_CHARS} rows={5} required disabled={running}
+            className="min-h-32 bg-background" />
+        </Field>
+        <div className="flex flex-wrap items-end gap-4">
+          {tokens.length > 0 && (
+            <Field label="Use" className="w-full sm:w-72">
+              <NativeSelect value={useToken} onChange={(e) => setUseToken(e.target.value)}
+                disabled={running} className="bg-background">
+                <NativeSelectOption value="">a session from my plan</NativeSelectOption>
+                {tokens.map((token) => (
+                  <NativeSelectOption key={token.token} value={token.token}>
+                    one {token.name} token ({token.left} left)
+                  </NativeSelectOption>
+                ))}
+              </NativeSelect>
+            </Field>
+          )}
+          <Button type="submit" disabled={running || question.trim() === ""}>
+            {running ? "The board is working..." : "Ask the board"}
+          </Button>
+        </div>
       </form>
 
       {progress.length > 0 && (
-        <ul className="progress">
+        <ol className="my-6 list-none border-t pl-0! text-sm" aria-live="polite">
           {progress.map((line, index) => (
-            <li key={index}>{line}</li>
+            <li key={index} className="mt-0! flex items-center gap-3 border-b py-2">
+              <span className="w-6 text-xs tabular-nums text-muted-foreground">
+                {String(index + 1).padStart(2, "0")}
+              </span>
+              <CheckIcon className="size-3.5 text-muted-foreground" aria-hidden="true" />
+              {line}
+            </li>
           ))}
-        </ul>
+        </ol>
       )}
       {error && <ErrorLine text={error} />}
       {clarify && (
-        <p className="box">
-          <strong>The Strategist needs to know more:</strong> {clarify}
+        <p className="panel">
+          <span>
+            <strong>The Strategist needs to know more:</strong> {clarify}
+          </span>
         </p>
       )}
       {verdict && <VerdictView event={verdict} />}

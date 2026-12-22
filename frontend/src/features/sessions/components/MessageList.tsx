@@ -6,15 +6,24 @@ import { dateTime } from "@/shared/lib/format";
 import type { Message } from "../types";
 
 export function MessageList({ messages }: { messages: Message[] }) {
-  if (messages.length === 0) return <p className="muted">No messages yet. Ask the board below.</p>;
+  if (messages.length === 0) {
+    return <p className="text-sm text-muted-foreground">No messages yet. Ask the board below.</p>;
+  }
   return (
-    <ol className="messages">
+    <ol className="mt-10 grid list-none gap-8 pl-0!">
       {messages.map((message) => (
-        <li key={message.message_id} className={message.role}>
-          <div className="muted">
+        <li
+          key={message.message_id}
+          className={
+            message.role === "founder"
+              ? "mt-0! border-t-2 border-rule pt-4"
+              : "mt-0! border-t-2 border-tan bg-band px-5 pt-4 pb-5"
+          }
+        >
+          <div className="eyebrow">
             {message.role === "founder" ? "You" : "Board"}, {dateTime(message.created_at)}
           </div>
-          <p className="text">{message.content}</p>
+          <p className="text-keep mt-2 max-w-3xl leading-relaxed">{message.content}</p>
         </li>
       ))}
     </ol>

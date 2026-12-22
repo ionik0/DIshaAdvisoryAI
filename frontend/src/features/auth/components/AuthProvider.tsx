@@ -9,10 +9,20 @@ import { DEV_SIGN_IN } from "@/shared/lib/api";
 
 import { ClerkTokenBridge } from "./ClerkTokenBridge";
 
+// Clerk's sign-in box in the same Swiss look: black, square corners, Helvetica.
+// Its own light colours stay in dark mode (theming it dark needs the extra @clerk/themes package).
+const CLERK_LOOK = {
+  variables: {
+    colorPrimary: "#000000",
+    borderRadius: "0rem",
+    fontFamily: '"Helvetica Neue", Helvetica, Arial, sans-serif',
+  },
+};
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   if (DEV_SIGN_IN) return <>{children}</>;
   return (
-    <ClerkProvider>
+    <ClerkProvider appearance={CLERK_LOOK}>
       <ClerkTokenBridge>{children}</ClerkTokenBridge>
     </ClerkProvider>
   );

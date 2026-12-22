@@ -15,14 +15,15 @@ export function BusinessHeader({ businessId }: { businessId: string }) {
   if (!data) return null;
 
   return (
-    <>
-      <h1>{data.name}</h1>
-      <p className="muted">
+    <header className="mb-4">
+      <p className="eyebrow mb-4">Business</p>
+      <h1 className="text-4xl md:text-5xl">{data.name}</h1>
+      <p className="text-muted-foreground">
         {data.industry}, {data.size}, team of {data.team_size}
         {data.capital_inr !== null && `, capital ${rupees(data.capital_inr)}`}
         {data.users !== null && `, ${data.users} users`}
         {data.paying_users !== null && `, ${data.paying_users} paying`}
       </p>
-    </>
+    </header>
   );
 }

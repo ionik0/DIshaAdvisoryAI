@@ -4,6 +4,10 @@ Source: "Disha Platform — Interface Walkthrough" (6 screens). Top nav on every
 Pricing, Personalised Call, avatar. Visual style: light warm background, serif display headings, black pill
 buttons, small illustrated agent avatars.
 
+**Current build (2026-12-22):** the development frontend uses the Swiss style instead (DECISIONS.md,
+2026-12-22): a left sidebar (Home, Businesses, Plans, My usage, Account) that folds to icons, a top bar with
+the light/dark button and the account button, black and white with cream bands, Helvetica, square corners.
+
 ## 1. Dashboard
 - Greeting ("Good evening, {first name}.").
 - Profile card: avatar initial, name, email, counts of Businesses and Sessions.

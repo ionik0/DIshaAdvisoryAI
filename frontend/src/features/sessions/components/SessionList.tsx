@@ -9,7 +9,11 @@ import { type FormEvent, useState } from "react";
 import { errorText } from "@/shared/lib/api";
 import { dateTime } from "@/shared/lib/format";
 import { useLoad } from "@/shared/lib/useLoad";
-import { ErrorLine, Loading } from "@/shared/ui/Status";
+import { ArrowRightIcon } from "lucide-react";
+
+import { Button } from "@/shared/ui/button";
+import { Input } from "@/shared/ui/input";
+import { ErrorLine, Loading, Muted } from "@/shared/ui/Status";
 
 import { listSessions, startSession } from "../api";
 
@@ -38,23 +42,35 @@ export function SessionList({ businessId }: { businessId: string }) {
   return (
     <>
       <h2>Sessions</h2>
-      <form onSubmit={start} className="inline">
-        <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={80}
-          placeholder="Title (optional)" />
-        <button type="submit" disabled={sending}>Start a new session</button>
+      <form onSubmit={start} className="flex max-w-xl flex-col gap-3 sm:flex-row">
+        <Input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={80}
+          placeholder="Title (optional)" aria-label="Session title (optional)" />
+        <Button type="submit" disabled={sending}>Start a new session</Button>
       </form>
       {startError && <ErrorLine text={startError} />}
       {loading && !data && <Loading />}
       {error && <ErrorLine text={error} />}
-      {data && data.length === 0 && <p className="muted">No sessions yet.</p>}
-      <ul>
-        {data?.map((session) => (
-          <li key={session.chat_id}>
-            <Link href={`/sessions/${session.chat_id}`}>{session.title}</Link>{" "}
-            <span className="muted">{dateTime(session.last_active_at)}</span>
-          </li>
-        ))}
-      </ul>
+      {data && data.length === 0 && <div className="mt-6"><Muted>No sessions yet.</Muted></div>}
+      {data && data.length > 0 && (
+        <ul className="mt-6 list-none border-t-2 border-rule pl-0!">
+          {data.map((session) => (
+            <li key={session.chat_id} className="mt-0! border-b">
+              <Link
+                href={`/sessions/${session.chat_id}`}
+                data-slot="session-link"
+                className="group flex items-center justify-between gap-4 py-4 transition-colors duration-200 hover:bg-muted/60"
+              >
+                <span className="font-medium">{session.title}</span>
+                <span className="flex items-center gap-3 text-sm text-muted-foreground">
+                  {dateTime(session.last_active_at)}
+                  <ArrowRightIcon className="size-4 transition-colors duration-200 group-hover:text-foreground"
+                    aria-hidden="true" />
+                </span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
     </>
   );
 }

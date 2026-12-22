@@ -5,7 +5,12 @@ import { type FormEvent, useState } from "react";
 import type { Plan } from "@/features/plans";
 import { errorText } from "@/shared/lib/api";
 import { rupees } from "@/shared/lib/format";
-import { ErrorLine } from "@/shared/ui/Status";
+import { Button } from "@/shared/ui/button";
+import { Checkbox } from "@/shared/ui/checkbox";
+import { ChoiceRow, Field } from "@/shared/ui/Field";
+import { Input } from "@/shared/ui/input";
+import { RadioGroup, RadioGroupItem } from "@/shared/ui/radio-group";
+import { ErrorLine, Muted } from "@/shared/ui/Status";
 
 import { buyPlan, openPayment } from "../api";
 import type { MyPlan } from "../types";
@@ -39,36 +44,39 @@ export function PlanForm({ plans, current }: { plans: Plan[]; current: MyPlan })
   }
 
   return (
-    <form onSubmit={buy} className="box">
+    <form onSubmit={buy} className="panel">
       <h2>Buy a plan</h2>
-      {plans.map((plan) => (
-        <label key={plan.id}>
-          <input
-            type="radio"
-            name="plan"
-            value={plan.id}
-            checked={chosen === plan.id}
-            onChange={() => setChosen(plan.id)}
-          />{" "}
-          {plan.name}: {priceText(plan)}, {plan.board_sessions} board sessions
-          {plan.refill === "monthly" && " a month"}
-        </label>
-      ))}
-      <label>
-        College code (optional)
-        <input
+      <RadioGroup name="plan" value={chosen} onValueChange={setChosen}
+        className="grid gap-0 border-t" aria-label="Plan">
+        {plans.map((plan) => (
+          <label key={plan.id}
+            className="flex cursor-pointer items-center gap-4 border-b py-4 transition-colors duration-200 hover:bg-background/60 has-[[data-state=checked]]:bg-background">
+            <RadioGroupItem value={plan.id} className="ml-3" />
+            <span className="grid gap-0.5 text-sm">
+              <span className="font-medium">{plan.name}</span>
+              <span className="text-muted-foreground">
+                {priceText(plan)}, {plan.board_sessions} board sessions
+                {plan.refill === "monthly" && " a month"}
+              </span>
+            </span>
+          </label>
+        ))}
+      </RadioGroup>
+      <Field label="College code (optional)">
+        <Input
           value={college}
           onChange={(e) => setCollege(e.target.value)}
           maxLength={20}
           pattern="[A-Za-z0-9\-]{2,20}"
           title="2 to 20 letters, numbers or hyphens"
         />
-      </label>
+      </Field>
       {hasPaidPlan && (
-        <label>
-          <input type="checkbox" checked={replace} onChange={(e) => setReplace(e.target.checked)} />{" "}
-          Replace my {current.plan_name} plan now. What is left on it is lost.
-        </label>
+        <ChoiceRow>
+          <Checkbox className="mt-1" checked={replace}
+            onCheckedChange={(value) => setReplace(value === true)} />
+          <span>Replace my {current.plan_name} plan now. What is left on it is lost.</span>
+        </ChoiceRow>
       )}
       {autopay && (
         <p>
@@ -76,12 +84,12 @@ export function PlanForm({ plans, current }: { plans: Plan[]; current: MyPlan })
           can turn autopay off here at any time.
         </p>
       )}
-      <button type="submit" disabled={sending || chosen === "" || (hasPaidPlan && !replace)}>
-        {sending ? "Opening the payment page..." : "Pay with Razorpay"}
-      </button>
-      <p className="muted">
-        You pay on Razorpay&apos;s page. We never see your UPI PIN or card.
-      </p>
+      <div>
+        <Button type="submit" disabled={sending || chosen === "" || (hasPaidPlan && !replace)}>
+          {sending ? "Opening the payment page..." : "Pay with Razorpay"}
+        </Button>
+      </div>
+      <Muted>You pay on Razorpay&apos;s page. We never see your UPI PIN or card.</Muted>
       {error && <ErrorLine text={error} />}
     </form>
   );

@@ -4,7 +4,16 @@
 
 import { agentName, rupees, rupeesExact } from "@/shared/lib/format";
 import { useLoad } from "@/shared/lib/useLoad";
-import { ErrorLine, Loading } from "@/shared/ui/Status";
+import { Badge } from "@/shared/ui/badge";
+import { ErrorLine, Loading, Muted } from "@/shared/ui/Status";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/shared/ui/table";
 
 import { getCatalogue } from "../api";
 import type { Plan } from "../types";
@@ -47,21 +56,27 @@ export function PlanTable() {
 
   return (
     <>
-      {data.draft && <p className="muted">Draft: prices and counts can still change.</p>}
-      <div className="scroll">
-        <table>
-          <thead>
-            <tr>
-              <th />
+      <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
+        <h2 className="my-0">Compare plans</h2>
+        {data.draft && <Badge variant="outline">Draft: prices and counts can still change</Badge>}
+      </div>
+      <Table className="min-w-[56rem] text-sm">
+          <TableHeader>
+            <TableRow className="hover:bg-transparent">
+              <TableHead className="w-44" />
               {data.plans.map((plan) => (
-                <th key={plan.id}>
-                  {plan.name}
-                  {plan.label && <div className="muted">{plan.label}</div>}
-                </th>
+                <TableHead key={plan.id} className="h-auto py-4 align-bottom normal-case tracking-normal">
+                  <span className="block text-lg font-light tracking-[-0.01em] text-foreground">
+                    {plan.name}
+                  </span>
+                  {plan.label && (
+                    <span className="eyebrow mt-1 block text-[0.6875rem]">{plan.label}</span>
+                  )}
+                </TableHead>
               ))}
-            </tr>
-          </thead>
-          <tbody>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
             <Row label="Price" plans={data.plans} cell={price} />
             <Row label="Board" plans={data.plans}
               cell={(p) => p.agents.map(agentName).join(", ")} />
@@ -83,47 +98,50 @@ export function PlanTable() {
             <Row label="Discussion round" plans={data.plans}
               cell={(p) => (p.discussion_round ? "yes" : "no")} />
             <Row label="Extras" plans={data.plans} cell={(p) => p.extras.join("; ") || "-"} />
-          </tbody>
-        </table>
-      </div>
+          </TableBody>
+      </Table>
 
       <h2>Services each plan adds</h2>
-      {data.plans.map((plan) => (
-        <section key={plan.id}>
-          <h3>{plan.name}</h3>
-          <ul>
-            {plan.services.map((service) => (
-              <li key={service}>{service}</li>
-            ))}
-          </ul>
-        </section>
-      ))}
+      <div className="grid gap-8 sm:grid-cols-2 lg:grid-cols-3">
+        {data.plans.map((plan) => (
+          <section key={plan.id} className="swiss-card">
+            <h3 className="mt-0 text-foreground">{plan.name}</h3>
+            <ul className="text-sm text-muted-foreground">
+              {plan.services.map((service) => (
+                <li key={service}>{service}</li>
+              ))}
+            </ul>
+          </section>
+        ))}
+      </div>
 
-      <h2>Session tokens</h2>
-      <p className="muted">
-        One more board session, any time. Buy {data.token_bundle_size} of one type for the price
-        of 4.5.
-      </p>
-      <table>
-        <thead>
-          <tr>
-            <th>Token</th>
-            <th>Price</th>
-            <th>Bundle of {data.token_bundle_size}</th>
-            <th>Valid</th>
-          </tr>
-        </thead>
-        <tbody>
-          {data.tokens.map((token) => (
-            <tr key={token.id}>
-              <td>{token.name}</td>
-              <td>{rupees(token.price_inr)}</td>
-              <td>{rupeesExact(token.bundle_price_inr)}</td>
-              <td>{token.valid_months} months</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      <section className="-mx-6 mt-16 bg-band px-6 py-10 md:-mx-10 md:px-10">
+        <h2 className="mt-0">Session tokens</h2>
+        <Muted>
+          One more board session, any time. Buy {data.token_bundle_size} of one type for the price
+          of 4.5.
+        </Muted>
+        <Table className="mt-6">
+          <TableHeader>
+            <TableRow>
+              <TableHead>Token</TableHead>
+              <TableHead>Price</TableHead>
+              <TableHead>Bundle of {data.token_bundle_size}</TableHead>
+              <TableHead>Valid</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {data.tokens.map((token) => (
+              <TableRow key={token.id}>
+                <TableCell className="font-medium">{token.name}</TableCell>
+                <TableCell className="tabular-nums">{rupees(token.price_inr)}</TableCell>
+                <TableCell className="tabular-nums">{rupeesExact(token.bundle_price_inr)}</TableCell>
+                <TableCell>{token.valid_months} months</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </section>
     </>
   );
 }
@@ -134,11 +152,11 @@ function Row({ label, plans, cell }: {
   cell: (plan: Plan) => string;
 }) {
   return (
-    <tr>
-      <th scope="row">{label}</th>
+    <TableRow>
+      <TableHead scope="row" className="h-auto py-3 align-top">{label}</TableHead>
       {plans.map((plan) => (
-        <td key={plan.id}>{cell(plan)}</td>
+        <TableCell key={plan.id}>{cell(plan)}</TableCell>
       ))}
-    </tr>
+    </TableRow>
   );
 }

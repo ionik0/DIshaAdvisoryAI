@@ -6,6 +6,8 @@ the user answers a question or gives a decision in chat.
 
 | # | Date | Question | Answer | Applied in |
 |---|---|---|---|---|
+| 91 | 2026-12-22 | Frontend layout: keep the top bar or use a shadcn sidebar dashboard block? | **Sidebar dashboard block**; page content stays the same | `frontend/src/app/layout.tsx`, SCREENS.md |
+| 90 | 2026-12-22 | Restyle the frontend in Swiss style with shadcn and a light/dark toggle. Install tailwindcss, @tailwindcss/postcss, postcss, tw-animate-css, class-variance-authority, clsx, tailwind-merge, lucide-react, radix-ui, next-themes? | **Yes, install all** | `frontend/package.json` |
 | 89 | 2026-12-21 | Replace Backblaze with Cloudflare R2, and keep client-data backups on Oracle in India for now? | **Yes, change the plan to Cloudflare** | ARCHITECTURE.md, DECISIONS.md, CLAUDE.md |
 | 88 | 2026-12-21 | Fix the privacy date bug? Commit and push the payment work? | **Yes, fix it, then commit and push.** Fixed in the Oracle adapter, for every feature | `adapters/oracle/database.py`, git `dev01` |
 | 87 | 2026-12-21 | (user asked) Which databases do we need now? | Reminder given: only Alpha and Sessions now; the KB is the teammate's; Maintenance can wait. No decision changed | ARCHITECTURE.md |

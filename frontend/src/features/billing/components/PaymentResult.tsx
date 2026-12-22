@@ -9,7 +9,8 @@ import { useEffect, useState } from "react";
 
 import { errorText } from "@/shared/lib/api";
 import { dateTime } from "@/shared/lib/format";
-import { ErrorLine } from "@/shared/ui/Status";
+import { Button } from "@/shared/ui/button";
+import { ErrorLine, Loading } from "@/shared/ui/Status";
 
 import { checkOrder } from "../api";
 import type { Order } from "../types";
@@ -59,7 +60,8 @@ export function PaymentResult({ orderId }: { orderId: string }) {
 
   if (order && paid) {
     return (
-      <section role="status">
+      <section role="status" className="panel max-w-2xl">
+        <p className="eyebrow">Paid</p>
         <h2>Payment received</h2>
         <p>
           {order.tokens > 0
@@ -68,13 +70,17 @@ export function PaymentResult({ orderId }: { orderId: string }) {
           {order.ends_at && ` and valid until ${dateTime(order.ends_at)}`}.
           {order.autopay && " The next month is charged by itself until you turn autopay off."}
         </p>
-        <Link href="/businesses">Go to my businesses</Link>
+        <div>
+          <Button asChild>
+            <Link href="/businesses">Go to my businesses</Link>
+          </Button>
+        </div>
       </section>
     );
   }
 
   return (
-    <section>
+    <section className="grid max-w-2xl gap-4">
       {order?.autopay && order.payment_url?.startsWith("https://") && (
         <p>
           <a href={order.payment_url} target="_blank" rel="noopener noreferrer">
@@ -84,16 +90,18 @@ export function PaymentResult({ orderId }: { orderId: string }) {
         </p>
       )}
       {waiting ? (
-        <p role="status">Checking your payment...</p>
+        <Loading text="Checking your payment..." />
       ) : (
         <>
           <p role="status">
             We have not received this payment yet. If money left your account, wait a few minutes
             and check again. Do not pay twice.
           </p>
-          <button type="button" onClick={() => setChecks(0)}>
-            Check again
-          </button>
+          <div>
+            <Button type="button" variant="outline" onClick={() => setChecks(0)}>
+              Check again
+            </Button>
+          </div>
         </>
       )}
       {error && <ErrorLine text={error} />}
