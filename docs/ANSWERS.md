@@ -6,6 +6,9 @@ the user answers a question or gives a decision in chat.
 
 | # | Date | Question | Answer | Applied in |
 |---|---|---|---|---|
+| 94 | 2026-12-22 | Start the backend's KB work with feature 1 (signed KB connection, KB passages for the board, Strategist writes a standalone question)? | **Yes, plan feature 1 first** | backend (planned) |
+| 93 | 2026-12-22 | Push the dev02 merge now or after the KB tests pass? | **After the KB tests pass** | git `dev01` |
+| 92 | 2026-12-22 | Merge dev02 into dev01 keeping both sides; install the KB's packages (`uv sync` in kb/) to run its tests for the delete review? | **Yes to both.** The one conflict (SECURITY_UPDATES.md) keeps both sections. KB delete review (kb/CLAUDE.md, points 1-5) done: every DELETE filtered by `business_id`, `"confirm": "delete permanently"` required, delete and log in one batch, `business_id=` passed to the database; KB tests 616 passed, 1 skipped, ruff clean | merge `711be5d`, `kb/.venv` |
 | 91 | 2026-12-22 | Frontend layout: keep the top bar or use a shadcn sidebar dashboard block? | **Sidebar dashboard block**; page content stays the same | `frontend/src/app/layout.tsx`, SCREENS.md |
 | 90 | 2026-12-22 | Restyle the frontend in Swiss style with shadcn and a light/dark toggle. Install tailwindcss, @tailwindcss/postcss, postcss, tw-animate-css, class-variance-authority, clsx, tailwind-merge, lucide-react, radix-ui, next-themes? | **Yes, install all** | `frontend/package.json` |
 | 89 | 2026-12-21 | Replace Backblaze with Cloudflare R2, and keep client-data backups on Oracle in India for now? | **Yes, change the plan to Cloudflare** | ARCHITECTURE.md, DECISIONS.md, CLAUDE.md |
