@@ -18,7 +18,7 @@ app/
               documents/ (pypdf, python-docx, pypdfium2: file text; RapidOCR: scanned pages and photos), presidio/ (personal-detail removal,
               large spaCy model), http.py (shared call: one retry, 200 only), fake/ (tests)
   features/
-    ingestion/  register and content files, standardising, chunking, load/approve/expire
+    ingestion/  register and content files, chunking, load/approve/expire
     retrieval/  POST /retrieve: meaning + keyword search, RRF, profile boosts, reranker,
                 gate (0.1), token cap (1,000), source tags, benchmark figures. Calls that differ only
                 in agent_role or top_k and arrive together share one search (shared.py)

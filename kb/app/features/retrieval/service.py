@@ -1,4 +1,4 @@
-"""Retrieval: a question in, up to top_k cited passages and exact figures out.
+"""Retrieval: a question in, up to top_k cited passages and rounded figures out.
 
 The only entry point other features may call. No model writes text here: one embedding, two
 searches, a reranker and fixed rules. When no KB passage passes the gate, the web fallback
