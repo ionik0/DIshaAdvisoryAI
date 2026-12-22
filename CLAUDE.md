@@ -325,7 +325,7 @@ Add the real dev/test/lint/migrate commands here as each part is scaffolded.
   (or put `APP_ENV=development` in `backend/.env`). Routes are under `/api`.
   Migrations (locally with `APP_ENV=development`): `uv run alembic --name alpha upgrade head --sql`
   prints the SQL without a database; drop `--sql` to apply (needs `DB_ALPHA_*`). The sessions DB:
-  `uv run alembic --name sessions upgrade head`. Never run
+  `uv run alembic --name sessions upgrade head`; the Maint DB: `uv run alembic --name maint upgrade head`. Never run
   `downgrade` (Rule 0). Every endpoint needs a Clerk token except `/api/health` and the
   signed Razorpay webhook.
   Manual testing: `backend/README.md` "Manual testing on your PC" (local Oracle in Docker via

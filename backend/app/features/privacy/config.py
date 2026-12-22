@@ -13,5 +13,8 @@ MAX_PER_RUN = 100
 # Most businesses one account can have that the job reads at once (the API allows 20).
 MAX_BUSINESSES_PER_ACCOUNT = 1000
 
+# Deletion records "reapply" reads from the Maint DB at once; it reads them all, page by page.
+REAPPLY_PAGE = 500
+
 # Typed by the founder to confirm deleting their account.
 ACCOUNT_CONFIRM_WORD = "DELETE"

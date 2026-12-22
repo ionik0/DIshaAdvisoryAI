@@ -180,3 +180,76 @@ async def test_close_closes_the_http_client():
     kb = KbClient("https://kb.test", KEY, 5, http)
     await kb.close()
     assert http.is_closed
+
+
+# --- the privacy calls (the DPDP deletion job) -----------------------------------------------
+
+BID = "b" * 32
+
+
+def _privacy_reply(request: httpx.Request, **change) -> httpx.Response:
+    """What the KB answers (kb privacy/models.py PrivacyResult), for the action in the path."""
+    action = request.url.path.rsplit("/", 1)[-1]
+    body = {"business_id": json.loads(request.content)["business_id"], "action": action,
+            "passages": 4, "feedback": 1, **change}
+    return httpx.Response(200, json=body)
+
+
+@pytest.mark.parametrize("action", ["hide", "restore"])
+async def test_hide_and_restore_send_only_the_business_id(action):
+    seen = []
+
+    def handler(request):
+        seen.append(request)
+        return _privacy_reply(request)
+
+    kb = _client(handler)
+    method = kb.hide_business if action == "hide" else kb.restore_business
+    assert await method(BID) == 4
+
+    request = seen[0]
+    assert request.url.path == f"/privacy/{action}"
+    assert _signature_ok(request)
+    # No "confirm": a hide or restore can never be read as a delete by the KB.
+    assert json.loads(request.content) == {"business_id": BID}
+
+
+async def test_delete_sends_the_confirm_words_the_kb_needs():
+    seen = []
+
+    def handler(request):
+        seen.append(request)
+        return _privacy_reply(request)
+
+    assert await _client(handler).delete_business(BID) == 4
+    request = seen[0]
+    assert request.url.path == "/privacy/delete" and _signature_ok(request)
+    assert json.loads(request.content) == {"business_id": BID, "confirm": "delete permanently"}
+
+
+@pytest.mark.parametrize("change", [
+    {"business_id": "d" * 32},  # another business
+    {"action": "hide"},  # another action
+    {"passages": -1},
+    {"action": "drop"},
+])
+async def test_a_privacy_reply_that_does_not_match_is_refused(change):
+    kb = _client(lambda request: _privacy_reply(request, **change))
+    with pytest.raises(KnowledgeBaseError):
+        await kb.delete_business(BID)
+
+
+async def test_a_privacy_call_is_retried_once_after_a_5xx():
+    replies = iter([httpx.Response(503), None])
+
+    def handler(request):
+        reply = next(replies)
+        return reply if reply is not None else _privacy_reply(request)
+
+    assert await _client(handler).delete_business(BID) == 4  # safe: deleting twice is a no-op
+
+
+async def test_a_refused_privacy_call_is_a_kb_error():
+    kb = _client(lambda request: httpx.Response(422, json={"detail": "bad"}))
+    with pytest.raises(KnowledgeBaseError):
+        await kb.hide_business(BID)

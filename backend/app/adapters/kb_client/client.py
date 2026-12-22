@@ -1,4 +1,5 @@
-"""KB adapter for the KnowledgeBase port: the kb/ service's POST /retrieve, with httpx.
+"""KB adapter for the KnowledgeBase port, with httpx: the kb/ service's POST /retrieve, and
+POST /privacy/hide, /privacy/restore and /privacy/delete for the DPDP deletion job.
 
 Every request is signed the way the KB checks it (kb/app/core/auth.py, `sign`): headers
 X-Timestamp (Unix seconds), X-Nonce (new for every request and every retry) and
@@ -18,7 +19,7 @@ import json
 import logging
 import secrets
 import time
-from typing import Any
+from typing import Any, Literal
 
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -35,6 +36,8 @@ from app.core.ports import (
 log = logging.getLogger(__name__)
 
 RETRIEVE_PATH = "/retrieve"
+PRIVACY_PATH = "/privacy"  # + /hide, /restore or /delete
+DELETE_CONFIRM = "delete permanently"
 MAX_RETRIES = 1  # one more try after a network error or a 5xx
 
 
@@ -70,6 +73,14 @@ class _Figure(_Reply):
 class _RetrieveReply(_Reply):
     passages: list[_Passage] = Field(max_length=5)
     benchmarks: list[_Figure] = Field(default_factory=list, max_length=5)
+
+
+class _PrivacyReply(_Reply):
+    """The KB's answer to /privacy/hide, /restore and /delete (kb privacy/models.py)."""
+
+    business_id: str = Field(max_length=36)
+    action: Literal["hide", "restore", "delete"]
+    passages: int = Field(ge=0)
 
 
 class KbClient(KnowledgeBase):
@@ -124,6 +135,32 @@ class KbClient(KnowledgeBase):
                 for f in reply.benchmarks
             ),
         )
+
+    async def hide_business(self, business_id: str) -> int:
+        return await self._privacy("hide", {"business_id": business_id})
+
+    async def restore_business(self, business_id: str) -> int:
+        return await self._privacy("restore", {"business_id": business_id})
+
+    async def delete_business(self, business_id: str) -> int:
+        # The KB refuses a delete without these exact words, so a hide or restore request
+        # sent to the wrong path can never delete anything (kb/CLAUDE.md, "Delete code").
+        payload = {"business_id": business_id, "confirm": DELETE_CONFIRM}
+        return await self._privacy("delete", payload)
+
+    async def _privacy(
+        self, action: Literal["hide", "restore", "delete"], payload: dict[str, str]
+    ) -> int:
+        """One /privacy/<action> call. The reply must name the same business and action, so a
+        mixed-up reply is never taken as a success. All three are safe to retry."""
+        data = await self._post(f"{PRIVACY_PATH}/{action}", payload)
+        try:
+            reply = _PrivacyReply.model_validate(data)
+        except ValidationError as exc:
+            raise KnowledgeBaseError("unreadable reply") from exc
+        if reply.business_id != payload["business_id"] or reply.action != action:
+            raise KnowledgeBaseError("reply does not match the request")
+        return reply.passages
 
     async def _post(self, path: str, payload: dict[str, Any]) -> Any:
         """One signed POST, with one retry. Each try is signed again, with a new nonce."""

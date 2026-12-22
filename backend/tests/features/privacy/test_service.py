@@ -7,6 +7,7 @@ import pytest
 
 from app.adapters.fake.accounts import FakeAccountDirectory
 from app.adapters.fake.database import FakeDatabase
+from app.adapters.fake.knowledge import FakeKnowledgeBase
 from app.adapters.fake.payments import FakePaymentGateway
 from app.core.db import Databases
 from app.core.ports import AccountDirectoryError, PaymentError
@@ -34,8 +35,14 @@ class World:
     def __init__(self):
         self.alpha = FakeDatabase()
         self.sessions_db = FakeDatabase()
+        self.maint = FakeDatabase()
         self.accounts = FakeAccountDirectory()
-        self.databases = Databases({"alpha": self.alpha, "sessions": self.sessions_db})
+        self.kb = FakeKnowledgeBase()
+        self.databases = Databases(
+            {"alpha": self.alpha, "sessions": self.sessions_db, "maint": self.maint}
+        )
+        # What the command line passes in production: the KB, and the rule that it is needed.
+        self.with_kb = {"kb": self.kb, "kb_required": True}
 
     def statements(self, db: FakeDatabase, start: str) -> list:
         return [c for c in db.calls if c.sql.startswith(start)]
@@ -57,7 +64,8 @@ async def test_delete_business_hides_it_and_says_when_it_goes(world):
     world.alpha.answers.extend([BUSINESS_ROW, 1])
 
     out = await service.delete_business(
-        world.databases, ME, BID, DeleteBusinessInput(confirm_name="Kulhad Co."), now=NOW
+        world.databases, ME, BID, DeleteBusinessInput(confirm_name="Kulhad Co."),
+            kb=world.kb, now=NOW,
     )
 
     assert out.deletes_on == date(2027, 1, 20)
@@ -74,7 +82,8 @@ async def test_the_typed_name_must_match(world):
     world.alpha.answers.append(BUSINESS_ROW)
     with pytest.raises(ApiError) as caught:
         await service.delete_business(
-            world.databases, ME, BID, DeleteBusinessInput(confirm_name="kulhad co"), now=NOW
+            world.databases, ME, BID, DeleteBusinessInput(confirm_name="kulhad co"),
+            kb=world.kb, now=NOW,
         )
     assert (caught.value.status, caught.value.code) == (422, "confirm_mismatch")
     assert len(world.alpha.calls) == 1  # no UPDATE
@@ -83,7 +92,8 @@ async def test_the_typed_name_must_match(world):
 async def test_spaces_around_the_name_are_ignored(world):
     world.alpha.answers.extend([BUSINESS_ROW, 1])
     await service.delete_business(
-        world.databases, ME, BID, DeleteBusinessInput(confirm_name="  Kulhad Co. "), now=NOW
+        world.databases, ME, BID, DeleteBusinessInput(confirm_name="  Kulhad Co. "),
+        kb=world.kb, now=NOW,
     )
 
 
@@ -91,7 +101,8 @@ async def test_someone_elses_business_is_404(world):
     world.alpha.answers.append(None)
     with pytest.raises(ApiError) as caught:
         await service.delete_business(
-            world.databases, ME, BID, DeleteBusinessInput(confirm_name="Kulhad Co."), now=NOW
+            world.databases, ME, BID, DeleteBusinessInput(confirm_name="Kulhad Co."),
+            kb=world.kb, now=NOW,
         )
     assert caught.value.status == 404
     assert len(world.alpha.calls) == 1
@@ -101,7 +112,8 @@ async def test_deleted_a_moment_ago_is_404(world):
     world.alpha.answers.extend([BUSINESS_ROW, 0])
     with pytest.raises(ApiError) as caught:
         await service.delete_business(
-            world.databases, ME, BID, DeleteBusinessInput(confirm_name="Kulhad Co."), now=NOW
+            world.databases, ME, BID, DeleteBusinessInput(confirm_name="Kulhad Co."),
+            kb=world.kb, now=NOW,
         )
     assert caught.value.status == 404
 
@@ -114,7 +126,7 @@ async def test_delete_account_turns_autopay_off_first(world):
     gateway = FakePaymentGateway()
     world.alpha.answers.extend([{"user_id": "user_abc", "created_at": NOW}, [running]])
     confirm = DeleteAccountInput(confirm="DELETE")
-    await service.delete_account(world.databases, gateway, ME, confirm, now=NOW)
+    await service.delete_account(world.databases, gateway, ME, confirm, kb=world.kb, now=NOW)
     assert gateway.cancelled == ["sub_1"]
 
     # The provider can't confirm it: nothing is deleted, so nobody pays for a deleted account.
@@ -122,7 +134,7 @@ async def test_delete_account_turns_autopay_off_first(world):
     gateway.error = PaymentError("razorpay 500")
     world.alpha.answers.extend([{"user_id": "user_abc", "created_at": NOW}, [running]])
     with pytest.raises(ApiError) as error:
-        await service.delete_account(world.databases, gateway, ME, confirm, now=NOW)
+        await service.delete_account(world.databases, gateway, ME, confirm, kb=world.kb, now=NOW)
     assert error.value.status == 503
     assert not any("deleted_at = :now" in c.sql for c in world.alpha.calls[before:])
 
@@ -131,7 +143,7 @@ async def test_delete_account_hides_all_businesses_then_the_account(world):
     world.alpha.answers.append({"user_id": "user_abc", "created_at": NOW})  # get_me
 
     out = await service.delete_account(
-        world.databases, None, ME, DeleteAccountInput(confirm="DELETE"), now=NOW
+        world.databases, None, ME, DeleteAccountInput(confirm="DELETE"), kb=world.kb, now=NOW
     )
 
     assert out.deletes_on == date(2027, 1, 20)
@@ -153,9 +165,17 @@ def test_account_deletion_needs_the_word_delete():
 # --- restore ----------------------------------------------------------------------------------
 
 
+async def _restore_business(world):
+    return await service.restore_business(world.databases, BID, now=NOW, **world.with_kb)
+
+
+async def _restore_account(world):
+    return await service.restore_account(world.databases, "user_abc", now=NOW, **world.with_kb)
+
+
 async def test_restore_business_inside_the_grace_period(world):
     world.alpha.answers.extend([{"deleted_at": RECENTLY, "owner_deleted_at": None}, 1])
-    assert await service.restore_business(world.databases, BID, now=NOW) == "Restored."
+    assert await _restore_business(world) == "Restored."
     update = world.alpha.calls[1]
     assert update.sql.startswith("UPDATE businesses SET deleted_at = NULL")
     assert update.params["cutoff"] == CUTOFF
@@ -163,34 +183,38 @@ async def test_restore_business_inside_the_grace_period(world):
 
 async def test_restore_business_too_late(world):
     world.alpha.answers.extend([{"deleted_at": LONG_AGO, "owner_deleted_at": None}, 0])
-    assert "Too late" in await service.restore_business(world.databases, BID, now=NOW)
+    assert "Too late" in await _restore_business(world)
 
 
 async def test_restore_business_of_a_deleted_account_says_restore_the_account(world):
     world.alpha.answers.append({"deleted_at": RECENTLY, "owner_deleted_at": RECENTLY})
-    assert "restore the account" in await service.restore_business(world.databases, BID, now=NOW)
+    assert "restore the account" in await _restore_business(world)
     assert len(world.alpha.calls) == 1
 
 
 async def test_restore_account_brings_back_its_businesses(world):
-    world.alpha.answers.extend([{"deleted_at": RECENTLY}, 1, 2])
-    result = await service.restore_account(world.databases, "user_abc", now=NOW)
+    hidden_with_it = [{"business_id": BID}, {"business_id": BID2}]
+    world.alpha.answers.extend([{"deleted_at": RECENTLY}, hidden_with_it, 1, 2])
+    result = await _restore_account(world)
     assert result == "Restored, with 2 businesses."
-    user_update, business_update = world.alpha.calls[1], world.alpha.calls[2]
+    # Only the businesses hidden at the account's exact time; their KB files come back first.
+    assert world.alpha.calls[1].params["deleted_at"] == RECENTLY
+    assert world.kb.privacy_calls == [("restore", BID), ("restore", BID2)]
+    user_update, business_update = world.alpha.calls[2], world.alpha.calls[3]
     assert user_update.sql.startswith("UPDATE users SET deleted_at = NULL")
     assert business_update.params["deleted_at"] == RECENTLY  # only those deleted with it
 
 
 async def test_restore_account_too_late_changes_nothing(world):
     world.alpha.answers.append({"deleted_at": LONG_AGO})
-    assert "Too late" in await service.restore_account(world.databases, "user_abc", now=NOW)
+    assert "Too late" in await _restore_account(world)
     assert len(world.alpha.calls) == 1
 
 
 async def test_restore_what_isnt_deleted(world):
     world.alpha.answers.extend([None, None])
-    assert "Not found" in await service.restore_business(world.databases, BID, now=NOW)
-    assert "Not found" in await service.restore_account(world.databases, "user_abc", now=NOW)
+    assert "Not found" in await _restore_business(world)
+    assert "Not found" in await _restore_account(world)
 
 
 # --- the deletion job -------------------------------------------------------------------------
@@ -213,7 +237,9 @@ async def test_dry_run_counts_and_removes_nothing(world):
         [{"business_id": BID, "deleted_at": LONG_AGO}],  # its businesses
     ])
 
-    report = await service.purge(world.databases, world.accounts, apply=False, now=NOW)
+    report = await service.purge(
+        world.databases, world.accounts, apply=False, now=NOW, **world.with_kb
+    )
 
     assert (report.applied, report.businesses, report.accounts) == (False, 2, 1)
     assert world.deletes(world.alpha) == [] and world.deletes(world.sessions_db) == []
@@ -226,7 +252,9 @@ async def test_a_business_is_removed_everywhere_children_first(world):
     _queue_business_purge(world)
     world.alpha.answers.append([])  # no accounts due
 
-    report = await service.purge(world.databases, world.accounts, apply=True, now=NOW)
+    report = await service.purge(
+        world.databases, world.accounts, apply=True, now=NOW, **world.with_kb
+    )
 
     assert report.businesses == 1
     assert world.deletes(world.sessions_db) == ["agent_outputs", "verdicts", "messages"]
@@ -245,7 +273,9 @@ async def test_a_business_is_removed_everywhere_children_first(world):
 
 async def test_a_business_restored_meanwhile_is_left_alone(world):
     world.alpha.answers.extend([[{"business_id": BID}], None, []])  # due, then not due anymore
-    report = await service.purge(world.databases, world.accounts, apply=True, now=NOW)
+    report = await service.purge(
+        world.databases, world.accounts, apply=True, now=NOW, **world.with_kb
+    )
     assert report.businesses == 0
     assert world.deletes(world.alpha) == [] and world.deletes(world.sessions_db) == []
 
@@ -254,7 +284,9 @@ async def test_an_unknown_sessions_db_stops_the_job(world):
     world.alpha.answers.extend([[{"business_id": BID}], {"business_id": BID},
                                 [{"messages_db": "alpha"}]])
     with pytest.raises(RuntimeError):
-        await service.purge(world.databases, world.accounts, apply=True, now=NOW)
+        await service.purge(
+            world.databases, world.accounts, apply=True, now=NOW, **world.with_kb
+        )
     assert world.deletes(world.alpha) == []
 
 
@@ -268,7 +300,9 @@ async def test_an_account_is_removed_with_its_clerk_account(world):
         1,  # users
     ])
 
-    report = await service.purge(world.databases, world.accounts, apply=True, now=NOW)
+    report = await service.purge(
+        world.databases, world.accounts, apply=True, now=NOW, **world.with_kb
+    )
 
     assert report.accounts == 1
     assert world.accounts.deleted == ["user_old"]
@@ -295,7 +329,9 @@ async def test_an_accounts_businesses_go_with_it(world):
     # allowance_usage, consent_records, subscriptions and plan_orders (unlinked), users
     world.alpha.answers.extend([0, 1, 0, 0, 1])
 
-    report = await service.purge(world.databases, world.accounts, apply=True, now=NOW)
+    report = await service.purge(
+        world.databases, world.accounts, apply=True, now=NOW, **world.with_kb
+    )
 
     assert report.accounts == 1
     assert world.deletes(world.alpha) == ["model_usage", "business_facts", "chats", "businesses",
@@ -306,7 +342,9 @@ async def test_clerk_failing_keeps_the_user_row_for_the_next_run(world):
     world.accounts.errors.append(AccountDirectoryError("clerk 500"))
     world.alpha.answers.extend([[], [{"user_id": "user_old"}], [], 0, 1])
 
-    report = await service.purge(world.databases, world.accounts, apply=True, now=NOW)
+    report = await service.purge(
+        world.databases, world.accounts, apply=True, now=NOW, **world.with_kb
+    )
 
     assert (report.accounts, report.accounts_waiting) == (0, 1)
     assert "users" not in world.deletes(world.alpha)
@@ -314,7 +352,9 @@ async def test_clerk_failing_keeps_the_user_row_for_the_next_run(world):
 
 async def test_without_the_clerk_key_accounts_wait(world):
     world.alpha.answers.extend([[], [{"user_id": "user_old"}], []])
-    report = await service.purge(world.databases, None, apply=True, now=NOW)
+    report = await service.purge(
+        world.databases, None, apply=True, now=NOW, **world.with_kb
+    )
     assert (report.accounts, report.accounts_waiting) == (0, 1)
     assert world.deletes(world.alpha) == []
 
@@ -324,7 +364,9 @@ async def test_an_account_with_a_live_business_is_skipped(world):
         [], [{"user_id": "user_old"}],
         [{"business_id": BID, "deleted_at": None}],  # should not happen: fail closed
     ])
-    report = await service.purge(world.databases, world.accounts, apply=True, now=NOW)
+    report = await service.purge(
+        world.databases, world.accounts, apply=True, now=NOW, **world.with_kb
+    )
     assert report.accounts_waiting == 1
     assert world.deletes(world.alpha) == [] and world.accounts.deleted == []
 
@@ -333,13 +375,17 @@ async def test_an_accounts_business_inside_the_grace_period_blocks_it(world):
     world.alpha.answers.extend([
         [], [{"user_id": "user_old"}], [{"business_id": BID, "deleted_at": RECENTLY}],
     ])
-    report = await service.purge(world.databases, world.accounts, apply=True, now=NOW)
+    report = await service.purge(
+        world.databases, world.accounts, apply=True, now=NOW, **world.with_kb
+    )
     assert report.accounts_waiting == 1 and world.accounts.deleted == []
 
 
 async def test_each_run_is_capped(world):
     world.alpha.answers.extend([[], []])
-    await service.purge(world.databases, world.accounts, apply=False, now=NOW, limit=7)
+    await service.purge(
+        world.databases, world.accounts, apply=False, now=NOW, limit=7, **world.with_kb
+    )
     assert world.alpha.calls[0].params["limit"] == 7
     assert world.alpha.calls[1].params["limit"] == 7
 
@@ -349,6 +395,8 @@ async def test_the_log_holds_counts_only(world, caplog):
     world.alpha.answers.append([{"business_id": BID}])
     _queue_business_purge(world)
     world.alpha.answers.append([])
-    await service.purge(world.databases, world.accounts, apply=True, now=NOW)
+    await service.purge(
+        world.databases, world.accounts, apply=True, now=NOW, **world.with_kb
+    )
     assert "deletion job done" in caplog.text
     assert BID not in caplog.text and "Kulhad" not in caplog.text

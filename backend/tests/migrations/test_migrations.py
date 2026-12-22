@@ -47,9 +47,9 @@ def test_downgrade_is_turned_off(path):
         _load(path).downgrade()
 
 
-@pytest.fixture(params=["alpha", "sessions"])
+@pytest.fixture(params=["alpha", "sessions", "maint"])
 def scripts_copy(request) -> Iterator[Config]:
-    """An Alembic config for a throwaway copy of migrations/alpha or migrations/sessions, so the
+    """An Alembic config for a throwaway copy of one database's migrations, so the
     repo is not changed. Uses tempfile, not pytest's tmp_path, which was slow on Windows."""
     with tempfile.TemporaryDirectory() as folder:
         scripts = Path(folder) / request.param
@@ -83,6 +83,18 @@ def test_full_schema_sql():
     for table in ("users", "consent_records", "businesses", "chats"):
         assert f"CREATE TABLE {table} (" in alpha
     assert "CREATE TABLE messages (" in _sql("sessions")
+    assert "CREATE TABLE deletion_records (" in _sql("maint")
+
+
+def test_deletion_records_hold_an_id_a_kind_and_a_date_only():
+    """The Maint DB's deletion records (privacy feature) keep nothing about the person."""
+    sql = _sql("maint")
+    table = sql[sql.index("CREATE TABLE deletion_records ("):]
+    table = table[: table.index("/")]
+    assert "subject_id VARCHAR2(64 CHAR) NOT NULL" in table
+    assert "kind VARCHAR2(10 CHAR) NOT NULL" in table
+    assert "removed_at TIMESTAMP WITH TIME ZONE NOT NULL" in table
+    assert table.count(" NOT NULL") == 3  # three columns, nothing else
 
 
 def _sql(section: str) -> str:
@@ -93,7 +105,10 @@ def _sql(section: str) -> str:
     return buffer.getvalue()
 
 
-@pytest.mark.parametrize(("section", "env"), [("alpha", "DB_ALPHA"), ("sessions", "DB_SESSIONS")])
+@pytest.mark.parametrize(
+    ("section", "env"),
+    [("alpha", "DB_ALPHA"), ("sessions", "DB_SESSIONS"), ("maint", "DB_MAINT")],
+)
 def test_online_migration_without_database_settings_stops(section, env):
     config = Config(str(BACKEND / "alembic.ini"), ini_section=section)
     with pytest.raises(SystemExit, match=f"Set {env}_DSN"):
@@ -102,7 +117,7 @@ def test_online_migration_without_database_settings_stops(section, env):
 
 def test_no_stage_columns_are_left():
     """Stages were removed (2026-12-03); the rewritten migrations must not bring them back."""
-    sql = _sql("alpha") + _sql("sessions")
+    sql = _sql("alpha") + _sql("sessions") + _sql("maint")
     assert "stage" not in sql.lower()
 
 

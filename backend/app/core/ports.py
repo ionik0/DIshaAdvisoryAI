@@ -176,7 +176,7 @@ class KbResult:
 
 class KnowledgeBaseError(Exception):
     """The KB could not be reached, refused the request, or sent something we can't read.
-    The board goes on without it."""
+    The board goes on without it; the deletion job tries that business again on its next run."""
 
 
 class KnowledgeBase(ABC):
@@ -195,6 +195,22 @@ class KnowledgeBase(ABC):
         """Up to `top_k` passages for one standalone question, ranked for one agent (or for no
         agent when None). With include_private the business's own uploaded files are searched
         too. Raises KnowledgeBaseError."""
+
+    # The DPDP deletion job (privacy feature) is the only caller of the three below. Each one
+    # works on one business, returns how many private passages it changed, and is safe to
+    # call again (the second call changes nothing). Each raises KnowledgeBaseError.
+
+    @abstractmethod
+    async def hide_business(self, business_id: str) -> int:
+        """The founder deleted the business: its uploaded files stop being used."""
+
+    @abstractmethod
+    async def restore_business(self, business_id: str) -> int:
+        """Disha restored the business within 30 days: its files are used again."""
+
+    @abstractmethod
+    async def delete_business(self, business_id: str) -> int:
+        """Remove the business's files and feedback from the KB for good. Cannot be undone."""
 
     @abstractmethod
     async def close(self) -> None:

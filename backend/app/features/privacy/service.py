@@ -10,27 +10,49 @@ A founder can delete one business or their whole account (docs/ANSWERS.md, rows 
    account also quotas, consent records and the user row). It also deletes the Clerk sign-in
    account. Without apply=True it only counts what is due (a dry run).
 
+The KB (kb/ service) holds each business's uploaded files. It follows the same steps: hidden at
+the founder's delete, shown again on a restore, deleted for good by the job (kb/CLAUDE.md).
+Before removing anything, the job saves a deletion record (ID and date only) in the Maint DB.
+After any restore of Alpha or the KB from a backup, reapply() marks every recorded business and
+account that came back as due again, and asks the KB to delete their files again.
+
 This is the only code that removes client data for good (CLAUDE.md Rule 0). Both developers
 review every change to it before merge. It never runs from an HTTP request.
 """
 
 from __future__ import annotations
 
+import asyncio
 import logging
+from collections.abc import Iterable
 from datetime import UTC, datetime, timedelta
 
-from app.core.db import Databases
-from app.core.ports import AccountDirectory, AccountDirectoryError, PaymentGateway
+from app.core.db import Databases, DatabaseUnavailableError
+from app.core.ports import (
+    AccountDirectory,
+    AccountDirectoryError,
+    Database,
+    KnowledgeBase,
+    KnowledgeBaseError,
+    PaymentGateway,
+)
 from app.core.security import ApiError
 from app.features.billing import service as billing
 from app.features.businesses import service as businesses
 from app.features.privacy import repository
-from app.features.privacy.config import GRACE_DAYS, MAX_BUSINESSES_PER_ACCOUNT, MAX_PER_RUN
+from app.features.privacy.config import (
+    GRACE_DAYS,
+    MAX_BUSINESSES_PER_ACCOUNT,
+    MAX_PER_RUN,
+    REAPPLY_PAGE,
+)
 from app.features.privacy.models import (
     DeleteAccountInput,
     DeleteBusinessInput,
     DeletionOut,
+    PurgeRefusedError,
     PurgeReport,
+    ReapplyReport,
 )
 from app.features.sessions import service as sessions
 from app.features.users import service as users
@@ -40,15 +62,24 @@ __all__ = [
     "DeleteAccountInput",
     "DeleteBusinessInput",
     "DeletionOut",
+    "PurgeRefusedError",
     "PurgeReport",
+    "ReapplyReport",
     "delete_account",
     "delete_business",
     "purge",
+    "reapply",
     "restore_account",
     "restore_business",
 ]
 
 log = logging.getLogger(__name__)
+
+# Answers for the person running a restore. The restore stops before changing anything, so the
+# KB and Alpha never disagree about whether a business is deleted.
+_NO_KB = "The KB is not set up here (KB_URL), so its files can't be restored. Nothing changed."
+_KB_DOWN = "The KB did not answer, so nothing changed. Try again later."
+_KB_SKIPPED = " The KB is not set up here, so it was not asked (development only)."
 
 
 def _cutoff(now: datetime) -> datetime:
@@ -75,10 +106,13 @@ async def delete_business(
     user: CurrentUser,
     business_id: str,
     data: DeleteBusinessInput,
+    *,
+    kb: KnowledgeBase | None,
     now: datetime | None = None,
 ) -> DeletionOut:
     """Hide one of the founder's businesses and everything in it; removed for good later.
-    404 if it isn't theirs. The typed name must match, so one stray click can't delete it."""
+    404 if it isn't theirs. The typed name must match, so one stray click can't delete it.
+    kb is None when the KB is not set up here."""
     business = await businesses.get(databases, user, business_id)  # 404 if not theirs
     if data.confirm_name.strip() != business.name.strip():
         raise ApiError(422, "confirm_mismatch", "Type the business name exactly to confirm.")
@@ -89,6 +123,7 @@ async def delete_business(
     if changed == 0:  # deleted a moment ago by another request
         raise ApiError(404, "not_found", "Business not found.")
     log.info("business deletion requested")
+    await _hide_in_kb(kb, [business_id])
     return _deletion_out(now, "The business")
 
 
@@ -97,6 +132,8 @@ async def delete_account(
     gateway: PaymentGateway | None,
     user: CurrentUser,
     data: DeleteAccountInput,
+    *,
+    kb: KnowledgeBase | None,
     now: datetime | None = None,
 ) -> DeletionOut:
     """Hide the founder's account and all their businesses; removed for good later, with their
@@ -107,18 +144,53 @@ async def delete_account(
     # First, so nobody is charged for an account they deleted. If the payment provider can't be
     # reached this stops with a 503 and nothing is deleted; the founder can try again.
     await billing.stop_autopay(databases, gateway, user.user_id, now)
-    await repository.mark_account_deleted(databases.get("alpha"), user.user_id, now)
+    alpha = databases.get("alpha")
+    await repository.mark_account_deleted(alpha, user.user_id, now)
     log.info("account deletion requested")
+    if kb is not None:
+        owned = await repository.businesses_of_user(alpha, user.user_id, MAX_BUSINESSES_PER_ACCOUNT)
+        await _hide_in_kb(kb, [str(row["business_id"]) for row in owned])
     return _deletion_out(now, "Your account")
+
+
+async def _hide_in_kb(kb: KnowledgeBase | None, business_ids: list[str]) -> None:
+    """Ask the KB to stop using these businesses' files, all at once (rule 37).
+
+    The founder's deletion has already happened in Alpha, and nobody can ask the board about a
+    deleted business, so a KB that doesn't answer only logs a warning: the deletion job deletes
+    the files for good after the grace period anyway. Hiding twice changes nothing.
+    """
+    if kb is None or not business_ids:
+        return
+    calls = [kb.hide_business(business_id) for business_id in business_ids]
+    results = await asyncio.gather(*calls, return_exceptions=True)
+    _raise_unexpected(results)
+    failed = sum(1 for result in results if isinstance(result, KnowledgeBaseError))
+    if failed:
+        log.warning("kb did not hide some businesses; the deletion job deletes them later",
+                    extra={"failed": failed})
+
+
+def _raise_unexpected(results: Iterable[object]) -> None:
+    """KnowledgeBaseError is expected (the KB is down). Anything else is a bug: raise it."""
+    for result in results:
+        if isinstance(result, BaseException) and not isinstance(result, KnowledgeBaseError):
+            raise result
 
 
 # --- restoring (Disha, on request, within the grace period) ----------------------------------
 
 
 async def restore_business(
-    databases: Databases, business_id: str, now: datetime | None = None
+    databases: Databases,
+    business_id: str,
+    *,
+    kb: KnowledgeBase | None,
+    kb_required: bool,
+    now: datetime | None = None,
 ) -> str:
-    """Bring back a deleted business. Returns a short result for the person running it."""
+    """Bring back a deleted business, in the KB first, then in Alpha. Returns a short result for
+    the person running it. kb_required (production) refuses to restore without the KB."""
     now = now or datetime.now(UTC)
     alpha = databases.get("alpha")
     row = await repository.get_deleted_business(alpha, business_id)
@@ -126,14 +198,34 @@ async def restore_business(
         return "Not found, or not deleted."
     if row["owner_deleted_at"] is not None:
         return "The owner's account is deleted too: restore the account instead."
+    too_late = f"Too late: it was deleted more than {GRACE_DAYS} days ago."
+    if row["deleted_at"] < _cutoff(now):
+        return too_late
+    if kb is None and kb_required:
+        return _NO_KB
+    if kb is not None:
+        try:
+            await kb.restore_business(business_id)
+        except KnowledgeBaseError:
+            log.warning("restore stopped: the kb did not answer")
+            return _KB_DOWN
     if await repository.restore_business(alpha, business_id, _cutoff(now), now) == 0:
-        return f"Too late: it was deleted more than {GRACE_DAYS} days ago."
+        await _hide_in_kb(kb, [business_id])  # the grace period ended just now: hide it again
+        return too_late
     log.info("business restored")
-    return "Restored."
+    return "Restored." if kb is not None else "Restored." + _KB_SKIPPED
 
 
-async def restore_account(databases: Databases, user_id: str, now: datetime | None = None) -> str:
-    """Bring back a deleted account and the businesses deleted with it."""
+async def restore_account(
+    databases: Databases,
+    user_id: str,
+    *,
+    kb: KnowledgeBase | None,
+    kb_required: bool,
+    now: datetime | None = None,
+) -> str:
+    """Bring back a deleted account and the businesses deleted with it: their KB files first,
+    then Alpha. If the KB fails for any of them, Alpha is not changed and Disha tries again."""
     now = now or datetime.now(UTC)
     alpha = databases.get("alpha")
     row = await repository.get_deleted_user(alpha, user_id)
@@ -142,9 +234,22 @@ async def restore_account(databases: Databases, user_id: str, now: datetime | No
     deleted_at = row["deleted_at"]
     if deleted_at < _cutoff(now):
         return f"Too late: it was deleted more than {GRACE_DAYS} days ago."
+    if kb is None and kb_required:
+        return _NO_KB
+    if kb is not None:
+        business_ids = await repository.businesses_deleted_with(
+            alpha, user_id, deleted_at, MAX_BUSINESSES_PER_ACCOUNT
+        )
+        calls = [kb.restore_business(business_id) for business_id in business_ids]
+        results = await asyncio.gather(*calls, return_exceptions=True)
+        _raise_unexpected(results)
+        if any(isinstance(result, KnowledgeBaseError) for result in results):
+            log.warning("restore stopped: the kb did not answer")
+            return _KB_DOWN
     count = await repository.restore_account(alpha, user_id, deleted_at, _cutoff(now), now)
     log.info("account restored", extra={"businesses": count})
-    return f"Restored, with {count} businesses."
+    result = f"Restored, with {count} businesses."
+    return result if kb is not None else result + _KB_SKIPPED
 
 
 # --- the deletion job -------------------------------------------------------------------------
@@ -154,21 +259,29 @@ async def purge(
     databases: Databases,
     accounts: AccountDirectory | None,
     apply: bool,
+    *,
+    kb: KnowledgeBase | None,
+    kb_required: bool,
     now: datetime | None = None,
     limit: int = MAX_PER_RUN,
 ) -> PurgeReport:
-    """Remove for good what was deleted more than GRACE_DAYS ago. Dry run unless apply=True."""
+    """Remove for good what was deleted more than GRACE_DAYS ago. Dry run unless apply=True.
+
+    With apply=True it refuses to start (PurgeRefusedError) without the Maint DB, where each
+    deletion is recorded first, and, when kb_required (production), without the KB.
+    """
     now = now or datetime.now(UTC)
     cutoff = _cutoff(now)
     alpha = databases.get("alpha")
     report = PurgeReport(applied=apply)
+    maint = _ready_to_remove(databases, kb, kb_required) if apply else None
 
     # 1. Businesses deleted on their own (or with an account).
     for business_id in await repository.businesses_due(alpha, cutoff, limit):
-        if not apply:
+        if maint is None:  # dry run
             report.businesses += 1
             continue
-        if await _purge_business(databases, business_id, cutoff, report):
+        if await _purge_business(databases, maint, kb, business_id, cutoff, now, report):
             report.businesses += 1
 
     # 2. Accounts: only once none of their businesses is left.
@@ -183,10 +296,11 @@ async def purge(
             log.warning("account deletion waits: CLERK_SECRET_KEY is not set")
             report.accounts_waiting += 1
             continue
-        if not apply:
+        if maint is None:  # dry run
             report.accounts += 1
             continue
-        if await _purge_account(databases, accounts, user_id, owned, cutoff, report):
+        if await _purge_account(databases, maint, kb, accounts, user_id, owned, cutoff, now,
+                                report):
             report.accounts += 1
         else:
             report.accounts_waiting += 1
@@ -196,6 +310,7 @@ async def purge(
         extra={
             "applied": apply,
             "businesses": report.businesses,
+            "businesses_waiting": report.businesses_waiting,
             "accounts": report.accounts,
             "accounts_waiting": report.accounts_waiting,
             "rows": sum(report.rows.values()),
@@ -204,13 +319,51 @@ async def purge(
     return report
 
 
+def _ready_to_remove(
+    databases: Databases, kb: KnowledgeBase | None, kb_required: bool
+) -> Database:
+    """The Maint DB, if everything the job needs to remove data is set up. Fails closed."""
+    try:
+        maint = databases.get("maint")
+    except DatabaseUnavailableError as exc:
+        raise PurgeRefusedError(
+            "The Maint DB is not set up (DB_MAINT_DSN, _USER, _PASSWORD), so deletions can't be "
+            "recorded. Nothing was removed."
+        ) from exc
+    if kb is None:
+        if kb_required:
+            raise PurgeRefusedError(
+                "The KB is not set up (KB_URL, KB_API_KEY), so its files can't be deleted. "
+                "Nothing was removed."
+            )
+        log.warning("KB_URL is empty: the kb is not asked to delete (development only)")
+    return maint
+
+
 async def _purge_business(
-    databases: Databases, business_id: str, cutoff: datetime, report: PurgeReport
+    databases: Databases,
+    maint: Database,
+    kb: KnowledgeBase | None,
+    business_id: str,
+    cutoff: datetime,
+    now: datetime,
+    report: PurgeReport,
 ) -> bool:
-    """Remove one business everywhere. False if it was restored in the meantime."""
+    """Remove one business everywhere. False if it was restored in the meantime, or if the KB
+    did not delete its files (it then waits for the next run, with everything still in place)."""
     alpha = databases.get("alpha")
     if not await repository.is_business_due(alpha, business_id, cutoff):
         return False
+    # The record first: if anything below stops half way, it is already remembered.
+    await repository.record_deletion(maint, business_id, repository.KIND_BUSINESS, now)
+    # Then the KB, before our own rows: if it fails, the business row stays as the reminder.
+    if kb is not None:
+        try:
+            await kb.delete_business(business_id)
+        except KnowledgeBaseError:
+            log.warning("business deletion waits: the kb did not delete its files")
+            report.businesses_waiting += 1
+            return False
     params: dict[str, object] = {"business_id": business_id}
 
     # Its messages first, in every sessions DB its sessions used (rule 15: never guessed).
@@ -230,16 +383,22 @@ async def _purge_business(
 
 async def _purge_account(
     databases: Databases,
+    maint: Database,
+    kb: KnowledgeBase | None,
     accounts: AccountDirectory,
     user_id: str,
     owned: list[dict[str, object]],
     cutoff: datetime,
+    now: datetime,
     report: PurgeReport,
 ) -> bool:
     """Remove one account everywhere, Clerk included. False if it must wait for a later run."""
     alpha = databases.get("alpha")
     for row in owned:  # its businesses (all past the cutoff, checked by the caller)
-        await _purge_business(databases, str(row["business_id"]), cutoff, report)
+        business_id = str(row["business_id"])
+        if not await _purge_business(databases, maint, kb, business_id, cutoff, now, report):
+            return False  # the KB kept one: the account waits, so nothing points at a gap
+    await repository.record_deletion(maint, user_id, repository.KIND_ACCOUNT, now)
     params: dict[str, object] = {"user_id": user_id}
     for table, sql in repository.ALPHA_ACCOUNT_DELETES:
         report.add_rows(table, await repository.delete_rows(alpha, sql, params))
@@ -256,3 +415,90 @@ async def _purge_account(
         return False
     report.add_rows("users", await repository.delete_user(alpha, user_id, cutoff))
     return True
+
+
+# --- after a restore from a backup ------------------------------------------------------------
+
+
+async def reapply(
+    databases: Databases,
+    apply: bool,
+    *,
+    kb: KnowledgeBase | None,
+    kb_required: bool,
+    now: datetime | None = None,
+) -> ReapplyReport:
+    """Remove again what was removed for good before a backup was restored.
+
+    For every deletion record in the Maint DB: a business or account found in Alpha again is
+    marked deleted with a time past the grace period, so the next purge removes it through the
+    same reviewed statements; and the KB is asked to delete each business's files again (a KB
+    backup may hold them). Dry run unless apply=True: it then only counts what came back.
+    """
+    now = now or datetime.now(UTC)
+    try:
+        maint = databases.get("maint")
+    except DatabaseUnavailableError as exc:
+        raise PurgeRefusedError(
+            "The Maint DB is not set up (DB_MAINT_DSN, _USER, _PASSWORD): it holds the deletion "
+            "records. Nothing changed."
+        ) from exc
+    if apply and kb is None and kb_required:
+        raise PurgeRefusedError("The KB is not set up (KB_URL, KB_API_KEY). Nothing changed.")
+    alpha = databases.get("alpha")
+    due = _cutoff(now) - timedelta(days=1)  # past the grace period, so the next purge takes it
+    report = ReapplyReport(applied=apply)
+
+    after = repository.FIRST_PAGE_AFTER
+    while True:
+        page = await repository.deletion_records_page(maint, after, REAPPLY_PAGE)
+        for row in page:
+            report.records += 1
+            subject_id, kind = str(row["subject_id"]), str(row["kind"])
+            if kind == repository.KIND_BUSINESS:
+                await _reapply_business(alpha, kb, subject_id, apply, due, now, report)
+            elif kind == repository.KIND_ACCOUNT:
+                if await repository.user_present(alpha, subject_id):
+                    report.accounts_back += 1
+                    if apply:
+                        await repository.mark_user_due(alpha, subject_id, due)
+            else:
+                raise RuntimeError("A deletion record has an unknown kind.")
+        if len(page) < REAPPLY_PAGE:
+            break
+        after = str(page[-1]["subject_id"])
+
+    log.info(
+        "reapply done",
+        extra={
+            "applied": apply,
+            "records": report.records,
+            "businesses_back": report.businesses_back,
+            "accounts_back": report.accounts_back,
+            "kb_deleted": report.kb_deleted,
+            "kb_failed": report.kb_failed,
+        },
+    )
+    return report
+
+
+async def _reapply_business(
+    alpha: Database,
+    kb: KnowledgeBase | None,
+    business_id: str,
+    apply: bool,
+    due: datetime,
+    now: datetime,
+    report: ReapplyReport,
+) -> None:
+    if await repository.business_present(alpha, business_id):
+        report.businesses_back += 1
+        if apply:
+            await repository.mark_business_due(alpha, business_id, due, now)
+    if apply and kb is not None:
+        try:
+            await kb.delete_business(business_id)
+            report.kb_deleted += 1
+        except KnowledgeBaseError:
+            log.warning("reapply: the kb did not delete a business's files")
+            report.kb_failed += 1

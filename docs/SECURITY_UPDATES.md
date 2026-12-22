@@ -29,6 +29,22 @@ as any security work (CLAUDE.md rules 21-33). File paths are relative to `backen
 | Dependency vulnerability scanning | Not yet (a new tool needs the user's OK). |
 | Infra hardening (CIS) | Not yet (no infra built). |
 
+## 2026-12-22: Privacy job reaches the KB; deletion records; reapply after a restore
+
+No new packages. Delete code (Rule 0): both developers review before merge.
+
+| Control | What it does | Files | Standards |
+|---|---|---|---|
+| A delete can't be sent by mistake | Only `delete_business` sends `"confirm": "delete permanently"`; hide and restore send the business ID alone, so the KB refuses them as deletes. Every call is signed like `/retrieve`. | `adapters/kb_client/client.py` | Rule 0; ASVS V4 |
+| KB reply checked | The reply must name the same business and action, with a count of 0 or more; anything else is a failure, never a success. One retry on a network error or 5xx (all three calls are safe to repeat). | `adapters/kb_client/client.py` | rule 29, 30; API10 |
+| Record before removing | The job saves the deletion record in the Maint DB before the KB delete and before any DELETE; if the record can't be saved, nothing is removed. | `features/privacy/service.py`, `features/privacy/repository.py` | DPDP; NIST CSF RC |
+| Fail closed | `run --apply` refuses without the Maint DB, and in production without the KB; restores refuse without the KB in production; a KB failure leaves the business (and its account) untouched for the next run. | `features/privacy/service.py`, `features/privacy/purge.py` | rule 28; CISA Secure by Design |
+| Restored data stays deleted | `reapply` marks recorded businesses and accounts that came back with a restore as due again (UPDATE keyed by one ID, never more) and re-runs the KB delete; it never deletes rows itself. | `features/privacy/service.py`, `features/privacy/repository.py` | DPDP; Rule 0 |
+| Minimal record | `deletion_records` holds the ID, its kind and the date only (a test checks there are exactly three columns). | `migrations/maint/versions/2026_12_22_4f2a9c7e1b63_create_deletion_records.py`, `tests/migrations/test_migrations.py` | DPDP data minimisation |
+| SQL | Bind variables only; the record is a MERGE that keeps the first date; record pages use `FETCH FIRST :limit ROWS ONLY`. | `features/privacy/repository.py` | rule 21, 36; ASVS V5 |
+| Logs | Counts and warnings only; no business or user IDs (tests check). | `features/privacy/service.py` | rule 26 |
+| Local test user only | The local-DB script adds `DISHA_MAINT_TEST` after a read-only check; it creates, never deletes. | `backend/scripts/local-db.ps1` | Rule 0 |
+
 ## 2026-12-22: KB shares one search between calls for the same question; file names checked
 
 No new packages.
@@ -151,7 +167,7 @@ No new packages. Paths are relative to `kb/` unless shown. Approved by the user 
 | Nothing kept past 30 days | Uploads go to `weekly/` (first good copy of the week, India date) or `daily/`; the bucket's lifecycle rules remove `daily/` after 10 days and `weekly/` after 30 (ANSWERS 122), so deleted data leaves KB backups within 30 days. A failed night never costs a week's copy. Upload names must start with one of the two folders. | `app/features/backup/service.py` (`choose_tier`), `scripts/kb_backup.py`, `app/adapters/ocistorage/store.py` | Rule 0, NIST CSF RC.RP | `test_the_first_night_of_each_week_goes_to_weekly`, `test_a_failed_upload_does_not_use_up_the_weeks_copy`, `test_a_damaged_note_means_an_extra_weekly_copy_never_a_missing_one`, `test_only_backup_names_are_uploaded` |
 | Local copies leave the disk safely | After a good upload, local copies older than 10 days are removed only if their upload was confirmed (marker file) and they are not among the 3 newest; only files named like a backup, never links. The only code that deletes a backup file; it never touches Object Storage. | `app/features/backup/service.py` (`prune_local`), `scripts/kb_backup.py` | Rule 0 (user approved, ANSWERS 120) | `test_only_old_uploaded_copies_leave_the_disk`, `test_the_newest_copies_stay_even_when_old`, `test_a_failed_upload_removes_nothing` |
 | Recent copies can't be deleted | A 7-day retention rule on the bucket (console), shorter than the shortest lifecycle rule; unlocked for now (user, ANSWERS 120), so an admin can still remove it. | `kb/CLAUDE.md`, `docs/ARCHITECTURE.md` | NIST CSF PR.DS, CIS OCI Foundations | (console setting) |
-| Deleted founders stay deleted (NOT BUILT YET, backend) | Needed: a deletion record (business ID and date, kept as long as backups, outside the database being restored) that the privacy job replays after any restore and daily, including the KB's `/privacy/delete`. Today the job keeps no record after its 30-day grace. Until built, no real restore from a backup older than the newest deletion. | `kb/CLAUDE.md`, `docs/ARCHITECTURE.md` | DPDP Act 2023 | (backend, not built) |
+| Deleted founders stay deleted (backend, built 2026-12-22) | The privacy job saves a deletion record (ID, kind and date) in the Maint DB, outside the databases being restored. After any restore, run `reapply --apply`, then `run --apply`, by hand: this repeats every recorded deletion, including the KB's `/privacy/delete`. Daily runs wait for `infra/`. | `kb/CLAUDE.md`, `backend/app/features/privacy/` | DPDP Act 2023 | `backend/tests/features/privacy/test_kb_and_records.py` |
 
 ## 2026-12-21: KB nightly backup, encrypted, India only; restore only into KB_TEST
 

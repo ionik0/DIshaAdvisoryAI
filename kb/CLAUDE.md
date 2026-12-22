@@ -151,7 +151,7 @@ Requests older or newer than `SIGNATURE_MAX_AGE_S` (60) are refused, and a nonce
 - **Deleting a business or account (ANSWERS 121, follows dev01's built `privacy` job):** the backend's
   `privacy` feature is the single DPDP deletion job. No choice is asked: when a founder deletes a
   business or their account, the data is hidden at once; Disha can restore it on request for 30 days;
-  then it is deleted for good. The job does not call the KB yet (dev01 backend README). When it does:
+  then it is deleted for good. The job calls the KB (built 2026-12-22, dev01 backend README):
   at the founder's delete -> `POST /privacy/hide` for each business (hidden passages are never used);
   Disha restores within 30 days -> `POST /privacy/restore`; after 30 days -> `POST /privacy/delete`
   (once per business) with `{"business_id", "confirm": "delete permanently"}`. Each answers with the
@@ -318,13 +318,12 @@ Never query text in logs: log only a hash, time and counts.
     Bucket setup (account owner, once): a bucket of its own; lifecycle `daily/` 10 days, `weekly/`
     30 days; a 7-day bucket lock; an "Object Read & Write" token for this bucket only. R2 has no
     write-only token, so the lock is what protects recent copies from a stolen key.
-  - **Real recovery (not a test) must re-apply deletions, NOT BUILT YET (backend):** a backup still
-    holds businesses deleted after it was made. dev01's privacy job removes a business row for good
-    after its 30-day grace, so today nothing remembers a deletion and nothing can re-apply it. Needed
-    in the backend (teammate): a deletion record (business ID and date only, kept as long as
-    backups, outside the database being restored); after any restore, and daily, re-run deletion
-    for every business in it, calling the KB's `/privacy/delete` (already safe to call twice). Until
-    that exists, never restore a real database from a backup older than the newest deletion.
+  - **Real recovery (not a test) must re-apply deletions (backend, built 2026-12-22):** a backup
+    still holds businesses deleted after it was made. The backend's privacy job saves a deletion
+    record (ID, kind and date only) in the Maint DB before removing a business or account. After any
+    restore, run from `backend/`: `python -m app.features.privacy.purge reapply --apply` (calls the
+    KB's `/privacy/delete` again for every recorded business and marks restored Alpha rows due),
+    then `run --apply`. Daily runs wait for `infra/`; until then run it by hand after every restore.
 - Figures: `uv run python scripts/kb_datasets.py check` (offline), `preview` (fetches, saves nothing),
   `load --actor NAME` (into the review queue; approve with `kb_content.py approve`).
 - Quality without a DB: `uv run python scripts/eval_offline.py` (real models, ~2 GB RAM; it runs the

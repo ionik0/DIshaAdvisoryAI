@@ -6,6 +6,9 @@ the user answers a question or gives a decision in chat.
 
 | # | Date | Question | Answer | Applied in |
 |---|---|---|---|---|
+| 101 | 2026-12-22 | Approve feature 2 (privacy job calls the KB, deletion records for businesses and accounts, reapply) and commit it? | **Approved. Commit and push.** The "My usage" error is fixed after the restart. Still needs the teammate's delete-code review before merge to main (Rule 0) | git `dev01` |
+| 100 | 2026-12-22 | What about errors found while testing on port 3000? | **Queue them and fix them while building.** The user sends each error as it shows up; Claude looks into it straight away and lists it in the next report. First one ("My usage": Service temporarily unavailable) was the port 8000 server running since the morning with the old `REDIS_URL`; fixed by restarting it | working method |
+| 99 | 2026-12-22 | Keys added: start feature 2 (privacy job calls the KB: hide, restore, delete; deletion records in the Maint DB; reapply after a restore) with the proposed plan? | **Yes: keys added (Razorpay test keys, Groq, Redis address), continue building** | `backend/app/features/privacy/`, `backend/migrations/maint/`, `backend/scripts/local-db.ps1` |
 | 98 | 2026-12-22 | How do we work from here? | **Finish the project soon, calmly and precisely.** The user tests on the local frontend (port 3000) while Claude builds; first list the keys still missing, then go on building | working method |
 | 97 | 2026-12-22 | Approve feature 1 (knowledge: KB connection) and commit it? | **Approved. Commit and push** | git `dev01` |
 | 96 | 2026-12-22 | Build feature 1: signed KB connection, KB passages for each executive, Strategist writes the standalone KB question, benchmark numbers pass only with their tag, board keeps working when the KB is down? | **Yes, build it** | `backend/app/adapters/kb_client/`, `backend/app/features/knowledge/`, boardroom |

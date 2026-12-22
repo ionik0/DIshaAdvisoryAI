@@ -37,8 +37,26 @@ class PurgeReport:
     applied: bool
     businesses: int = 0  # businesses removed (or due, in a dry run)
     accounts: int = 0  # accounts removed (or due)
+    businesses_waiting: int = 0  # due, but the KB did not delete its files this run
     accounts_waiting: int = 0  # due, but not removed this run (see the log for why)
     rows: dict[str, int] = field(default_factory=dict)  # rows removed per table
 
     def add_rows(self, table: str, count: int) -> None:
         self.rows[table] = self.rows.get(table, 0) + count
+
+
+@dataclass
+class ReapplyReport:
+    """What one "reapply" did (or, in a dry run, found). Counts only."""
+
+    applied: bool
+    records: int = 0  # deletion records read
+    businesses_back: int = 0  # recorded businesses found in Alpha again (marked due if applied)
+    accounts_back: int = 0  # recorded accounts found in Alpha again (marked due if applied)
+    kb_deleted: int = 0  # businesses whose KB files were deleted again
+    kb_failed: int = 0  # businesses the KB did not answer for (run reapply again)
+
+
+class PurgeRefusedError(Exception):
+    """The deletion job won't remove anything, because something it needs is missing (the
+    Maint DB for deletion records, or the KB in production). The message says what to set."""
