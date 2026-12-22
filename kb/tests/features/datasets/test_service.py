@@ -27,7 +27,7 @@ REGISTER = {
 
 def figure(**changes: object) -> Figure:
     values = {"source": "world-bank", "series": "FP.CPI.TOTL.ZG", "metric": "inflation",
-              "unit": "percent", "industry": "all", "geography": "IN"}
+              "unit": "percent", "industry": "all", "geography": "IN", "low": -100, "high": 100}
     return Figure(**{**values, **changes})
 
 
@@ -88,7 +88,7 @@ def test_two_figures_with_one_id_are_refused() -> None:
 
 def test_duplicate_entries_in_the_list_are_refused(tmp_path: Path) -> None:
     entry = ('[[figure]]\nsource = "world-bank"\nseries = "A.B"\nmetric = "aa"\nunit = "percent"\n'
-             'industry = "all"\ngeography = "IN"\n')
+             'industry = "all"\ngeography = "IN"\nlow = 0\nhigh = 9\n')
     path = tmp_path / "datasets.toml"
     path.write_text(entry + "\n" + entry, encoding="utf-8")
     with pytest.raises(service.DatasetError, match="twice"):
@@ -125,3 +125,44 @@ def test_a_row_must_be_field_equals_exact_text() -> None:
 
 def test_a_yearly_figure_stays_live_for_400_days() -> None:
     assert service.VALID_DAYS[Refresh.YEARLY] == 400
+
+
+@pytest.mark.parametrize("new, size", [
+    ("120", "small"), ("80", "small"), ("121", "big"), ("300", "big"), ("34", "big"),
+    ("301", "extreme"), ("33", "extreme"), ("1000", "extreme"), ("0", "extreme"),
+    ("-100", "extreme"),
+])
+def test_how_far_counts_and_amounts_may_move(new: str, size: str) -> None:
+    assert service.change_size("count", Decimal(100), "count", Decimal(new)) == size
+
+
+async def test_a_figure_the_source_dropped_is_noticed() -> None:
+    from app.adapters.fake.database import FakeDatabase
+
+    fake = FakeSeriesSource({("FP.CPI.TOTL.ZG", "IN"): None})
+    collected = await service.collect([figure()], {"world-bank": fake}, REGISTER, TODAY)
+    db = FakeDatabase()
+    db.answers.append([{"industry": "all", "geography": "IN", "metric": "inflation",
+                        "value": "5", "unit": "percent", "year": 2024,
+                        "status": "approved"}])
+    result = await service.review(db, "world-bank", [figure()], collected, TODAY)
+    assert result.lost == ["inflation, all, IN: the source has no value"]
+    assert result.same == result.week == result.waiting == []
+
+
+async def test_a_value_outside_its_normal_range_needs_a_person() -> None:
+    fake = FakeSeriesSource({("FP.CPI.TOTL.ZG", "IN"): seen(value="20")})
+    collected = await service.collect([figure()], {"world-bank": fake}, REGISTER, TODAY)
+    [new] = collected.benchmarks
+    old = {"value": "5", "unit": "percent", "year": 2024}
+    assert service.compare(old, new, figure(low=0, high=20))[0] == "big"
+    size, words = service.compare(old, new, figure(low=0, high=17))
+    assert size == "person" and "outside its normal range 0 to 17" in words
+    # a value a person already approved is not asked about again
+    assert service.compare({**old, "value": "20", "year": 2025}, new, figure(low=0, high=17))[
+        0] == "same"
+
+
+def test_a_range_must_be_a_range() -> None:
+    with pytest.raises(ValidationError, match="low must be below high"):
+        figure(low=5, high=5)

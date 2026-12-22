@@ -5,13 +5,16 @@ provider, the source and the dataset's web address, and no suggestion that the g
 endorses Disha (checked 2026-12-18 in the GODL gazette notification on data.gov.in).
 
 A series here is a table (resource ID) with one column per year (`_2023`, `_2024`, ...); the
-figure's row ("field=value") picks one line. One GET per figure, filtered to that line. The API
-key goes in the query string, so httpx request logs are switched off (app/core/logging.py) and
-error messages never hold the URL. The answer is untrusted: its shape is validated.
+figure's row ("field=value") picks one line. The whole table is downloaded once per run, so its
+lines can be added up and compared with its own Total line (ANSWERS 131): a mistyped number
+breaks the sum. The API key goes in the query string, so httpx request logs are switched off
+(app/core/logging.py) and error messages never hold the URL. The answer is untrusted: its shape
+is validated.
 """
 
 from __future__ import annotations
 
+import asyncio
 import datetime as dt
 import re
 from decimal import Decimal, InvalidOperation
@@ -27,7 +30,8 @@ BASE = "https://api.data.gov.in/resource"
 RESOURCE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 YEAR_COLUMN = re.compile(r"^_(\d{4})$")  # how data.gov.in names year columns
 USER_AGENT = "dataset-loader/1.0"
-MAX_ROWS = 5  # a filter on one exact line should match one row; more means a bad row choice
+MAX_ROWS = 500  # a full page means the table may be cut off, so it is refused
+TOTAL = "Total"  # the line that holds the sum of all the others
 
 
 class _Answer(BaseModel):
@@ -46,6 +50,8 @@ class DataGovInSource(SeriesSource):
         self._client = httpx.AsyncClient(timeout=settings.dataset_timeout_s,
                                          follow_redirects=False, transport=transport,
                                          headers={"User-Agent": USER_AGENT})
+        self._lock = asyncio.Lock()  # figures are fetched at the same time; download once
+        self._tables: dict[str, _Answer] = {}
 
     async def latest(
         self, series: str, geography: str, row: str | None = None,
@@ -57,38 +63,70 @@ class DataGovInSource(SeriesSource):
         if row is None or "=" not in row:
             raise SeriesError("a data.gov.in figure needs a row (field=value)")
         field, value = row.split("=", 1)
-        params = {"api-key": self._key.get_secret_value(), "format": "json",
-                  "limit": MAX_ROWS, f"filters[{field}]": value}
+        async with self._lock:
+            if series not in self._tables:
+                self._tables[series] = await self._download(series)
+        table = self._tables[series]
+        lines = [line for line in table.records if _name(line, field) == value]
+        if len(lines) != 1:
+            raise SeriesError(f"data.gov.in {series}: {len(lines)} rows match {row!r}")
+        found = _newest(lines[0])
+        if found is None:
+            return None
+        year, number = found
+        return Observation(year=year, value=number, published_on=table.updated_date.date(),
+                           doubt=_doubt(table.records, field, year))
+
+    async def _download(self, series: str) -> _Answer:
+        params = {"api-key": self._key.get_secret_value(), "format": "json", "limit": MAX_ROWS}
         try:
             response = await send(self._client, "GET", f"{BASE}/{series}", params=params)
-            answer = _Answer.model_validate(response.json())
+            table = _Answer.model_validate(response.json())
         except HttpError as exc:  # "status 403", "ReadTimeout": no URL or key in it
             raise SeriesError(f"data.gov.in {series}: {exc}") from exc
         except (ValueError, TypeError, ValidationError) as exc:
             raise SeriesError(f"data.gov.in {series}: unexpected answer") from exc
-
-        # The filter may match loosely; keep only the exact line.
-        lines = [line for line in answer.records if str(line.get(field, "")).strip() == value]
-        if len(lines) != 1:
-            raise SeriesError(f"data.gov.in {series}: {len(lines)} rows match {row!r}")
-        return _newest(lines[0], answer.updated_date.date())
+        if len(table.records) >= MAX_ROWS:
+            raise SeriesError(f"data.gov.in {series}: more than {MAX_ROWS} rows")
+        return table
 
     async def close(self) -> None:
         await self._client.aclose()
 
 
-def _newest(line: dict[str, object], published_on: dt.date) -> Observation | None:
-    """The value in the latest year column that holds a number ("NA" and blanks are skipped)."""
-    for year, cell in sorted(_year_cells(line), reverse=True):
-        if isinstance(cell, bool):  # bool is an int in Python; never a figure
-            continue
-        if isinstance(cell, int | float | str):
-            try:
-                value = Decimal(str(cell).replace(",", "").strip())
-            except InvalidOperation:
-                continue  # "NA", "-", "" and so on
-            if value.is_finite():
-                return Observation(year=year, value=value, published_on=published_on)
+def _name(line: dict[str, object], field: str) -> str:
+    return str(line.get(field, "")).strip()
+
+
+def _number(cell: object) -> Decimal | None:
+    """None for "NA", blanks and anything else that is not a number."""
+    if isinstance(cell, bool) or not isinstance(cell, int | float | str):
+        return None  # bool is an int in Python; never a figure
+    try:
+        value = Decimal(str(cell).replace(",", "").strip())
+    except InvalidOperation:
+        return None
+    return value if value.is_finite() else None
+
+
+def _newest(line: dict[str, object]) -> tuple[int, Decimal] | None:
+    """The latest year that holds a number, and that number."""
+    for year, cell in sorted(_year_cells(line), key=lambda pair: pair[0], reverse=True):
+        value = _number(cell)
+        if value is not None:
+            return year, value
+    return None
+
+
+def _doubt(lines: list[dict[str, object]], field: str, year: int) -> str | None:
+    """Why that year's numbers can't be trusted yet; None when the lines add up to the total."""
+    totals = [_number(line.get(f"_{year}")) for line in lines if _name(line, field) == TOTAL]
+    if len(totals) != 1 or totals[0] is None:
+        return "the table has no total to check it against"
+    others = [_number(line.get(f"_{year}")) for line in lines if _name(line, field) != TOTAL]
+    added = sum((n for n in others if n is not None), Decimal(0))
+    if added != totals[0]:
+        return f"the table does not add up: its lines give {added}, its total says {totals[0]}"
     return None
 
 

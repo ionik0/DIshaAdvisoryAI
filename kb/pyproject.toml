@@ -20,11 +20,13 @@ dependencies = [
     "en-core-web-lg",
     "rapidocr>=3.10.1",
     "pypdfium2>=5.15.2",
+    "cryptography==51.0.1",
 ]
 
 [dependency-groups]
 dev = [
     "hypothesis>=6.100",
+    "pip-audit>=2.10.1",
     "pytest>=8.0",
     "ruff>=0.6",
 ]

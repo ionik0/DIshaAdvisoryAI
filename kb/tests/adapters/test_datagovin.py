@@ -1,5 +1,6 @@
 """data.gov.in adapter against a fake HTTP server (httpx.MockTransport): no network, no real key."""
 
+import asyncio
 from datetime import date
 from decimal import Decimal
 
@@ -26,7 +27,7 @@ def source(handler) -> DataGovInSource:
     return DataGovInSource(SETTINGS, transport=httpx.MockTransport(handler))
 
 
-async def test_asks_for_one_line_and_reads_the_latest_year() -> None:
+async def test_downloads_the_table_once_and_reads_the_latest_year() -> None:
     seen, seen_agents = [], []
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -34,9 +35,11 @@ async def test_asks_for_one_line_and_reads_the_latest_year() -> None:
         seen_agents.append(request.headers["user-agent"])
         return httpx.Response(200, json=answer(AI))
 
-    result = await source(handler).latest(TABLE, "IN", "industry_=AI")
+    loader = source(handler)
+    result, _ = await asyncio.gather(*(loader.latest(TABLE, "IN", "industry_=AI")
+                                       for _ in range(2)))
+    assert len(seen) == 1  # figures of the same table share one download
     assert seen[0].host == "api.data.gov.in" and seen[0].path == f"/resource/{TABLE}"
-    assert seen[0].params["filters[industry_]"] == "AI"
     assert seen[0].params["api-key"] == "test-key-not-real"
     assert seen_agents == ["dataset-loader/1.0"]
     assert result is not None
@@ -91,4 +94,25 @@ async def test_errors_name_the_status_but_never_the_key_or_address() -> None:
 async def test_an_answer_of_the_wrong_shape_is_an_error() -> None:
     with pytest.raises(SeriesError, match="unexpected answer"):
         await source(lambda r: httpx.Response(200, json={"records": "x"})).latest(
+            TABLE, "IN", "industry_=AI")
+
+
+@pytest.mark.parametrize(("total", "doubt"), [
+    ([{"industry_": "Total", "_2023": 1, "_2024": "1,000"}], None),  # 922 + 78
+    ([{"industry_": "Total", "_2024": 1001}], "its lines give 1000, its total says 1001"),
+    ([], "no total"),
+    ([{"industry_": "Total", "_2024": "NA"}], "no total"),
+])
+async def test_a_table_that_does_not_add_up_is_doubted(total: list[dict], doubt: str) -> None:
+    other = {"industry_": "Toys", "_2024": 78}
+    blank = {"industry_": "Robotics", "_2024": "NA"}
+    result = await source(lambda r: httpx.Response(200, json=answer(AI, other, blank, *total))
+                          ).latest(TABLE, "IN", "industry_=AI")
+    assert result is not None and result.value == 922
+    assert result.doubt is None if doubt is None else doubt in result.doubt
+
+
+async def test_a_table_that_may_be_cut_off_is_refused() -> None:
+    with pytest.raises(SeriesError, match="more than"):
+        await source(lambda r: httpx.Response(200, json=answer(*[AI] * 500))).latest(
             TABLE, "IN", "industry_=AI")

@@ -9,11 +9,12 @@ Root `CLAUDE.md` rules (Rule 0, rules 1-40, vertical slices, feature loop) apply
 ```
 app/
   core/       config (fails closed), auth (HMAC request signing), security (middleware, errors),
-              db (logical name "kb", roles read/write/owner, SQL rules), engines (loaded models),
+              db (logical name "kb", roles read/write/owner/test, SQL rules), engines (loaded models),
               ports, models, logging
   adapters/   oracle/ (python-oracledb thin), onnx/ (int8 bge-m3 and reranker, pinned),
               tavily/ (web search), groq/ (/ask answers, gpt-oss-20b), worldbank/, datagovin/,
-              secformd/ (statistics),
+              secformd/ (statistics), ocistorage/ (backup upload, write-only India link),
+              r2/ (public copy upload, Cloudflare), brevo/ (alert emails),
               documents/ (pypdf, python-docx, pypdfium2: file text; RapidOCR: scanned pages and photos), presidio/ (personal-detail removal,
               large spaCy model), http.py (shared call: one retry, 200 only), fake/ (tests)
   features/
@@ -48,6 +49,9 @@ app/
                 details removed) on the KB passages one answer cited; one answer per business
                 per passage, a new click replaces it. GET /feedback/summary: shared passages in
                 use, most Wrong first, counts only (kb_feedback_totals), for the maintenance pages
+    backup/     no endpoint: the nightly encrypted backup of every KB table, its read-back check,
+                the public-only copy for R2, and restore into KB_TEST only (scripts/kb_backup.py;
+                ANSWERS 116, 127)
     datasets/   loaders: latest value of each figure in content/datasets.toml from its official
                 source (World Bank; data.gov.in, whose tables need a `row`, needs
                 DATA_GOV_IN_API_KEY; SEC Form D, US only, needs SEC_CONTACT_EMAIL and
@@ -66,9 +70,13 @@ eval/         questions.toml: 60-100 test questions, each naming the file that a
 migrations/   Alembic for the kb database; runs as the owner role only (or KB_TEST)
 scripts/      create_users.sql (users and roles, run once as ADMIN), download_models.py,
               kb_content.py (load, review, approve, hold, expire), kb_datasets.py (check,
-              preview, load), eval_offline.py
+              preview, load), kb_jobs.py (daily job), kb_backup.py, alerts.py (emails when a job
+              fails), quality.py, eval_offline.py
+Dockerfile, .dockerignore, deploy/compose.kb.yml   the server setup (Slice 7c)
 tests/        mirrors app/
 ```
+
+"ANSWERS" plus a number in this folder means the KB table in docs/ANSWERS.md, not the platform table.
 
 ## Content flow
 
@@ -81,8 +89,8 @@ tests/        mirrors app/
 5. Content past `valid_until` moves to `expired` and back to review (K8).
 6. To take a page offline, run `retire <folder>/<name> --reviewer NAME` (marked retired, never
    deleted, logged). When you delete or rename a content file, retire its old key too; the file
-   name is the page's ID. From Slice 7, `check` with the database also lists live pages whose file
-   is gone.
+   name is the page's ID. The daily job (below) also retires pages whose file is gone, at most 3
+   a day; more than 3 changes nothing and fails the run, because it means a deploy went wrong.
 
 ## Request signing
 
@@ -130,16 +138,14 @@ Requests older or newer than `SIGNATURE_MAX_AGE_S` (60) are refused, and a nonce
 - **Reading files is done here, not in the backend:** text, scanned pages and photos (OCR) are read by
   this service. The backend's `uploads` feature only keeps the original in Object Storage and calls
   `POST /documents`; it needs no OCR of its own.
-- **Deleting a business or account:** the backend's `privacy` feature is the single DPDP deletion job.
-  It owns what the user decided on 2026-12-19 (docs/ANSWERS.md rows 94 and 96): when a founder deletes a
-  business, a checkbox asks whether to keep or delete its data and files; kept data stays hidden for
-  1 year and the founder can bring the business back in that time; a reminder email goes out 7 days
-  before the year ends; after the year everything is deleted; deleting the whole account always deletes
-  everything. None of this is built in the backend yet (its `privacy` feature is planned). It calls the
-  KB: keep -> `POST /privacy/hide`; brought back within the year -> `POST /privacy/restore`; delete
-  chosen, year over, or whole account deleted -> `POST /privacy/delete` (once per business) with
-  `{"business_id", "confirm": "delete permanently"}`. Each answers with the rows changed; calling one
-  again is safe. The KB has no timer or email of its own.
+- **Deleting a business or account (ANSWERS 121, follows dev01's built `privacy` job):** the backend's
+  `privacy` feature is the single DPDP deletion job. No choice is asked: when a founder deletes a
+  business or their account, the data is hidden at once; Disha can restore it on request for 30 days;
+  then it is deleted for good. The job does not call the KB yet (dev01 backend README). When it does:
+  at the founder's delete -> `POST /privacy/hide` for each business (hidden passages are never used);
+  Disha restores within 30 days -> `POST /privacy/restore`; after 30 days -> `POST /privacy/delete`
+  (once per business) with `{"business_id", "confirm": "delete permanently"}`. Each answers with the
+  rows changed; calling one again is safe. The KB has no timer of its own.
 - **Quick questions (`POST /ask`, ANSWERS 104):** each call is one "quick task" from the founder's plan
   (the backend's `quotas` already has the allowance: Free 3 a day, Starter 5, Growth 10, Pro fair use);
   check it before calling. The KB keeps no per-founder count, only one shared daily cap. Body:
@@ -186,15 +192,15 @@ and an update to this table and to K13.
 |---|---|---|
 | read | KB_READ | /retrieve, /ask, /feedback/summary (`ReadDatabase` port: no write methods) |
 | write | KB_WRITE | ingestion, founder uploads, privacy endpoints, feedback (`WriteDatabase` port); DELETE only on kb_chunks and kb_feedback |
-| owner | KB_OWNER | migrations only; never opened by the service |
-| test | KB_TEST | tests and restores (from Slice 7); the only place they may write |
+| owner | KB_OWNER | migrations and the nightly backup (the privacy lock shows the owner every row); never opened by the service |
+| test | KB_TEST | restores (`kb_backup.py restore`, refused for any name not ending in _TEST) and the live tests (Slice 7d); the only place they may write |
 
 ## KB rules K1 to K17
 
 | Rule | What it says | Enforced by |
 |---|---|---|
 | K1 | No content without an entry in the source register | Ingestion refuses unknown sources |
-| K2 | Disha content is reviewed before it goes live; our drafts are marked DRAFT and go live only after the lead confirms them | `approved` flag; retrieval ignores unapproved rows |
+| K2 | Disha content is reviewed before it goes live; our drafts are marked DRAFT and go live only after the lead confirms them. Changed official figures go live without a person only after 7 days without a refusal, and never when the change is extreme, outside the figure's normal range, from a table that does not add up, or first-time (ANSWERS 130, 131) | `approved` flag; retrieval ignores unapproved rows |
 | K3 | Every private query filters by `business_id` in SQL | Repository code and tests; the VPD privacy lock (migration 0002) checks it again in the database |
 | K4 | No model calls in retrieval; `/ask` is the KB's only model call and its answer is shown only after the code check | `test_retrieval_imports_no_model_or_http_library`; `ask/check.py` and its tests |
 | K5 | Minimum reranker score of 0.1 (set from the offline eval, 2026-12-18) | Fixed `GATE` in `app/core/engines.py`; changed only after `scripts/eval_offline.py` |
@@ -209,7 +215,7 @@ and an update to this table and to K13.
 | K14 | No change ships if eval scores fall below their lines (hit@3 0.80, MRR 0.60, no off-topic answer; citations 100%) | Quality gate `scripts/eval_offline.py` (PASS/FAIL, exit code; rule in `scripts/quality.py`, tested in `tests/test_quality.py`) run before merging any content or search change; citations enforced per answer by `/ask`'s check; live-DB run in Slice 7 |
 | K15 | Stay inside free-tier limits; no billing on any account | Caps in config, daily counters (web search 33, `/ask` 20) |
 | K16 | Every security change is logged in `docs/SECURITY_UPDATES.md` | Review checklist |
-| K17 | Restores and test writes only into KB_TEST | Tests use fakes (now); restore scripts refuse other targets, from Slice 7 |
+| K17 | Restores and test writes only into KB_TEST | Tests use fakes; restore refuses any schema not ending in _TEST and any table that is not empty |
 
 Never query text in logs: log only a hash, time and counts.
 
@@ -224,7 +230,91 @@ Never query text in logs: log only a hash, time and counts.
   Files are pinned by commit and SHA-256 in `app/adapters/onnx/manifest.py`; startup re-checks them.
 - Content: `uv run python scripts/kb_content.py check` (no DB) | `load --actor NAME` | `queue` |
   `approve BATCH_ID --reviewer NAME` | `hold BATCH_ID --reviewer NAME` | `expire` |
-  `retire <folder>/<name> --reviewer NAME`. Loads go to review; nothing is live until approve.
+  `retire <folder>/<name> --reviewer NAME`. Loads go to review; nothing is live until approve (the daily job approves most figure changes itself, see below). `hold BATCH_ID --figure FIGURE_ID --reviewer NAME` refuses one figure of a batch; `retire-figure FIGURE_ID --reviewer NAME` takes one live figure offline.
+- Daily job (the server's timer runs it once a day; ANSWERS 116): `uv run python scripts/kb_jobs.py daily`.
+  Keep-alive (an Always Free Autonomous DB stops after 7 idle days), expire (K8), retire pages
+  whose file is gone, and fetch official figures again (ANSWERS 123). Each step runs on its own;
+  exit code 1 if any step failed.
+  Figures: a source is fetched when its newest figures enter the last quarter of their life (World
+  Bank and SEC: 30 days before they expire; data.gov.in: 100 days), so no monthly timer is needed and
+  a failed fetch is tried again the next day.
+  Approval (user, ANSWERS 130), figure by figure, compared with the last accepted value
+  (live, or expired if its time ran out during the wait; never one taken offline):
+  - **Every change waits 7 days** and is emailed the same night; the old figure stays live. The user
+    can approve it at once, or refuse the batch or one figure of it. If nobody answers, it goes live
+    and the old figure (whatever its year) is retired at that moment (ANSWERS 131). The Monday email
+    lists what is waiting, so every change is in at least one more email before it goes live.
+  - **Every night** the waiting and refused figures are compared with the source. If the source
+    changed one, the old waiting value is retired and the new one is emailed and gets its own 7 days.
+  - **Never live by itself:** extreme changes (over 30 points for percentages, over 3 times for the
+    rest), another unit, an older year, first-time figures, and values outside the figure's normal
+    range (`low` and `high` in `content/datasets.toml`). If such a value is right, approve it and
+    widen the range there.
+  - **Add-up check (ANSWERS 131):** the 12 startup counts come from one data.gov.in table. Its lines
+    must add up to its own total for that year; if not, its changed figures wait for a person. The
+    World Bank and SEC figures have no second check: the IMF has 5 of the same measures, but its
+    terms ask for permission before commercial use (checked 2026-12-22).
+  - Unchanged figures are renewed at once, without an email.
+  All of a source's figures are saved in one transaction. Limits: `SMALL_*`, `BIG_*`, `WAIT_DAYS` in
+  `app/features/datasets/service.py`. Tested on 299 past changes (2026-12-22): 227 small, 71 big, 1
+  extreme. The ranges come from past values (percentages: 5 points or half the past spread, whichever
+  is more, on both sides; the rest: the past spread or a quarter of the highest value, not below half
+  the lowest). The same rule on 230 later values it had not seen: 4 fell outside.
+- Emails (ANSWERS 124; Brevo free plan, 300 a day) go to one address in `kb/.env`, never to a founder:
+  every change of the figures (old and new values, and the commands to approve or refuse), a failed daily
+  job or backup, and "running" every Monday. A missing Monday email means the job has stopped. The
+  daily job also fails when the last uploaded backup is over 2 days old. Set BREVO_API_KEY,
+  ALERT_EMAIL_FROM (confirmed in Brevo) and ALERT_EMAIL_TO, all three or none; with none, no email is
+  sent. Whatever a job says is emailed on failure, so it may say only names, counts, batch IDs and
+  error types.
+- **KB database account: home region Mumbai, not Hyderabad.** Vectors need version 26ai, and Oracle's list of
+  regions with a free 26ai Autonomous Database has Mumbai but not Hyderabad (checked 2026-12-22,
+  docs.oracle.com, "Always Free Autonomous AI Database"). The home region can never be changed.
+  Oracle's sign-up needs a Visa, Mastercard or similar card in the owner's name, for verification only;
+  RuPay is reported as declined. Never upgrade to Pay As You Go.
+- Server (Slice 7c, VM-B): `Dockerfile` and `deploy/compose.kb.yml`; the setup steps and the two cron
+  lines (daily job 2:00, backup 2:30, India time) are at the top of the compose file. Commands there
+  run as `docker compose -f deploy/compose.kb.yml run --rm daily python scripts/...`. The web service
+  reads `kb/.env`; only `backup` and `migrate` read `kb/.env.owner` (owner password, backup key and
+  link). Port 8100 listens on VM-B itself until `KB_BIND_IP` is set to the private tunnel address;
+  how VM-A reaches VM-B is still open. Not built or run on a real server yet.
+- Backups (ANSWERS 116, 117, 119, 120): `uv run python scripts/kb_backup.py create` nightly, after
+  the daily job. Every KB table is read as the owner, written as one encrypted file (AES-256-GCM) in
+  `KB_BACKUP_DIR`, read back, then uploaded through a write-only link to Oracle Object Storage on
+  Account B in India (another account from the KB database on C), as docs/ARCHITECTURE.md plans.
+  Founder data never goes to Cloudflare R2: it can't guarantee storage in India. `verify FILE`
+  checks a backup (either kind) without a database; `restore FILE` copies one into an empty KB_TEST only.
+  `new-key` makes KB_BACKUP_KEY: keep a copy outside the servers, or no backup can be read.
+  - **Folders, nothing older than 30 days (user, ANSWERS 120):** the first good backup of each
+    week (Monday to Sunday, India date) goes to `weekly/`, the rest to `daily/`. A note in
+    `KB_BACKUP_DIR` (`tiers.json`) remembers what was uploaded, so a failed Monday still leaves
+    that week a copy. The bucket's lifecycle rules remove `weekly/` after 30 days and `daily/`
+    after 10 days (ANSWERS 122): about 14 files at a time. Deleted data leaves all KB backups within 30 days.
+  - **Local copies on VM-B (user, ANSWERS 120):** after a good upload, copies older than 10 days
+    whose upload was confirmed are removed; the 3 newest always stay. A failed backup
+    removes only its own unfinished file (ANSWERS 128). No code deletes anything in Object Storage or R2. The public copy's own temporary file is removed after upload;
+    the full backup keeps the same rows.
+  - **Bucket setup (account owner, Oracle console, once):** bucket on Account B in Mumbai or
+    Hyderabad; lifecycle rules (Delete: prefix `weekly/` after 30 days, `daily/` after 10 days); a 7-day retention rule, **unlocked for now** (an admin can still remove it; locking is
+    permanent); a pre-authenticated request for the bucket with "Permit object writes" only.
+    Oracle shows its link once, at creation: put it in `KB_BACKUP_PAR_URL`. Keep the bucket under
+    its 20 GB free allowance (per account).
+  - **Public copy on Cloudflare R2 (ANSWERS 127), same command, second step:** shared pages, figures
+    and sources only, encrypted with the same key, so the public KB survives losing the Oracle
+    accounts. Founder rows are kept out three times: the read role (the database shows it public rows
+    only), the SQL, and a check on every row that stops the copy. Either step runs even if the other
+    fails. With KB_R2_* empty it is skipped. Names: KB_R2_ACCOUNT_ID, KB_R2_BUCKET,
+    KB_R2_ACCESS_KEY_ID, KB_R2_SECRET_ACCESS_KEY, in `kb/.env.owner` only.
+    Bucket setup (account owner, once): a bucket of its own; lifecycle `daily/` 10 days, `weekly/`
+    30 days; a 7-day bucket lock; an "Object Read & Write" token for this bucket only. R2 has no
+    write-only token, so the lock is what protects recent copies from a stolen key.
+  - **Real recovery (not a test) must re-apply deletions, NOT BUILT YET (backend):** a backup still
+    holds businesses deleted after it was made. dev01's privacy job removes a business row for good
+    after its 30-day grace, so today nothing remembers a deletion and nothing can re-apply it. Needed
+    in the backend (teammate): a deletion record (business ID and date only, kept as long as
+    backups, outside the database being restored); after any restore, and daily, re-run deletion
+    for every business in it, calling the KB's `/privacy/delete` (already safe to call twice). Until
+    that exists, never restore a real database from a backup older than the newest deletion.
 - Figures: `uv run python scripts/kb_datasets.py check` (offline), `preview` (fetches, saves nothing),
   `load --actor NAME` (into the review queue; approve with `kb_content.py approve`).
 - Quality without a DB: `uv run python scripts/eval_offline.py` (real models, ~2 GB RAM): hit@3 and
@@ -241,3 +331,28 @@ Never query text in logs: log only a hash, time and counts.
   (docs at http://localhost:8100/docs). Claude's own checks use port 8101.
 - Migrations: `uv run alembic upgrade head --sql` prints the SQL without a database; drop `--sql`
   to apply (needs `DB_KB_DSN` and `DB_KB_OWNER_*`). Never run `downgrade` (Rule 0).
+
+## Security checklist for the KB server (Slice 7e, root rule 33)
+
+Before every deploy:
+- `uv run pip-audit` (dev tool; about 30 seconds, needs internet). A finding is upgraded, or written in
+  docs/SECURITY_UPDATES.md with the reason it can't reach us. It does not cover `en-core-web-lg` (not on
+  PyPI; pinned by hash in uv.lock) or the Linux packages inside the Docker images: for those, move the
+  image tags and digests in `Dockerfile` to the newest patch version.
+- `uv run ruff check .`, `uv run pytest`, `uv lock --check`.
+
+Once, when VM-B and the KB database exist (nothing here is done yet). Tick each in the deploy PR:
+- [ ] From the internet, port 8100 on VM-B does not answer; VM-A reaches it only over the private link.
+- [ ] `kb/.env` and `kb/.env.owner`: owner 10001, mode 600; `.env` holds no owner, test or backup secret.
+- [ ] `docker compose -f deploy/compose.kb.yml ps` shows `kb` healthy; `docker inspect` shows no secrets.
+- [ ] SSH by key only, no root login; automatic security updates on; server clock synchronised (signed
+      requests older than 60 seconds are refused).
+- [ ] Only the KB's own address may reach the KB database; the connection is encrypted; the read, write,
+      owner and test users have different passwords.
+- [ ] Backup bucket: private, India region, write-only link, 7-day retention rule, 10 and 30 day
+      clean-up. One backup restored into KB_TEST and its row counts compared.
+- [ ] R2 bucket (public copy): lifecycle rules, 7-day lock, token for that bucket only. One copy
+      downloaded and checked with `verify`.
+- [ ] KB_BACKUP_KEY is also saved outside the servers.
+- [ ] MFA on the Oracle, Cloudflare, Brevo, Groq, Tavily and GitHub accounts.
+- [ ] Alerts work from the server: run `daily` once before the first backup exists; it fails and emails.

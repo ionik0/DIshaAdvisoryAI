@@ -32,7 +32,7 @@ from app.features.ingestion.files import read_register  # noqa: E402
 CONTENT = KB / "content"
 
 
-def _sources(settings: Settings) -> dict[str, SeriesSource]:
+def open_sources(settings: Settings) -> dict[str, SeriesSource]:
     """source id (sources.toml) -> its loader. data.gov.in needs a key and SEC a contact email;
     without one that source is left out, and any of its figures stops the run with "No loader
     set up"."""
@@ -57,7 +57,7 @@ async def run(args: argparse.Namespace) -> None:
     reader, writer = open_databases(settings) if args.command == "load" else (None, None)
     if args.command == "load" and writer is None:  # fail before any network call
         raise SystemExit("load needs DB_KB_DSN and DB_KB_WRITE_USER in kb/.env")
-    sources = _sources(settings)
+    sources = open_sources(settings)
     try:
         collected = await service.collect(figures, sources, register, today,
                                           preview=args.command == "preview")

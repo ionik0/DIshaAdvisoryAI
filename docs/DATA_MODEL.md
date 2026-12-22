@@ -100,7 +100,8 @@ chat_summaries  (chat_id PK, business_id, summary, embedding VECTOR, updated_at)
   founder's private upload (collection `uploads`, `batch_id` = the backend's document ID, live at once, personal
   details already removed) and is returned only to that business. Enforced inside the query and again by the
   database (VPD on `kb_chunks` and `kb_feedback`, keyed by the connection's client identifier, migration 0002).
-  `hidden_at` is set when a founder deletes a business but keeps its data; hidden rows are never retrieved.
+  `hidden_at` is set at once when a founder deletes a business or account (removed for good after 30 days,
+  ANSWERS 121); hidden rows are never retrieved.
 - **KB feedback:** `kb_feedback` holds one Helpful or Wrong per business per KB passage (note with personal
   details removed; VPD as above). `kb_feedback_totals` holds only two counts per shared Disha passage (no
   business ID, no note), which the maintenance pages read through `GET /feedback/summary` (migration 0003).
@@ -137,8 +138,8 @@ chat_summaries  (chat_id PK, business_id, summary, embedding VECTOR, updated_at)
 DPDP deletion: deleting a user must remove their rows from Alpha, every sessions DB, KB (document chunks),
 Maintenance, Object Storage and the copies/dumps lifecycle. Keep a single deletion job that knows every location.
 For the KB it calls `POST /privacy/hide`, `/privacy/restore` and `/privacy/delete` (kb/CLAUDE.md); the job, not the
-KB, owns the keep-or-delete choice, the 1-year timer and the reminder email. Nightly KB dumps still hold deleted rows
-until they roll over; that lifecycle is part of the job.
+KB, owns the 30-day timer (hidden at once, Disha can restore within 30 days, then deleted; ANSWERS 121). KB backups
+still hold deleted rows until they roll over (30 days at most, ANSWERS 120).
 
 Built (2026-12-21, `privacy` feature): the founder's request sets `deleted_at` on the business (or the
 user and all their businesses) at once. After 30 days the job in `app/features/privacy/` removes:

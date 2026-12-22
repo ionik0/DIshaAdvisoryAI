@@ -11,6 +11,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
+from pathlib import Path
 from typing import Any, LiteralString
 
 Row = dict[str, Any]
@@ -124,6 +125,7 @@ class Observation:
     year: int
     value: Decimal
     published_on: dt.date
+    doubt: str | None = None  # why the provider's own data contradicts this value
 
 
 class SeriesError(Exception):
@@ -203,3 +205,28 @@ class AnswerModel(ABC):
     @abstractmethod
     async def close(self) -> None:
         """Close the HTTP client. Called once, at shutdown."""
+
+
+class StoreError(Exception):
+    """An upload failed. The message holds no link, key or address."""
+
+
+class BackupStore(ABC):
+    """Where finished backup files go: Oracle Object Storage (India) for the full backup,
+    Cloudflare R2 for the public content only."""
+
+    @abstractmethod
+    async def put(self, name: str, path: Path) -> None:
+        """Upload one file under `name`. Raises StoreError if it was not stored."""
+
+
+class MailError(Exception):
+    """An alert email was not sent. The message holds no address or key."""
+
+
+class Mailer(ABC):
+    """Sends alert emails to the one address in the settings, never to a founder."""
+
+    @abstractmethod
+    async def send(self, subject: str, text: str) -> None:
+        """Send one plain-text email. Raises MailError."""

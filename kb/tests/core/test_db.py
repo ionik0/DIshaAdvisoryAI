@@ -58,3 +58,17 @@ def test_missing_database_answers_503(client: TestClient) -> None:
     response = client.get("/needs-db")
     assert response.status_code == 503
     assert "kb" not in response.json()["detail"]
+
+
+def test_the_test_schema_has_its_own_user_and_needs_a_password() -> None:
+    targets = configured_targets(_settings(db_kb_dsn="h:1/kb", db_kb_test_user="KB_TEST",
+                                           db_kb_test_password="pw"))
+    assert targets["test"].user == "KB_TEST"
+    with pytest.raises(ValueError, match="DB_KB_TEST_USER"):
+        configured_targets(_settings(db_kb_dsn="h:1/kb", db_kb_test_user="KB_TEST"))
+
+
+def test_an_empty_backup_folder_means_not_set_and_a_relative_one_is_refused() -> None:
+    assert _settings(kb_backup_dir="").kb_backup_dir is None
+    with pytest.raises(ValueError, match="absolute"):
+        _settings(kb_backup_dir="backups")

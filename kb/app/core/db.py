@@ -17,7 +17,7 @@ from pydantic import SecretStr
 from app.core.config import Settings
 from app.core.ports import ReadDatabase, WriteDatabase
 
-Role = Literal["read", "write", "owner"]
+Role = Literal["read", "write", "owner", "test"]
 
 
 class DatabaseUnavailableError(Exception):
@@ -48,6 +48,7 @@ def configured_targets(settings: Settings) -> dict[Role, DbTarget]:
         "read": (s.db_kb_read_user, s.db_kb_read_password),
         "write": (s.db_kb_write_user, s.db_kb_write_password),
         "owner": (s.db_kb_owner_user, s.db_kb_owner_password),
+        "test": (s.db_kb_test_user, s.db_kb_test_password),
     }
     targets: dict[Role, DbTarget] = {}
     for role, (user, password) in every.items():
@@ -128,3 +129,13 @@ def check_write(sql: str) -> None:
         raise UnsafeSqlError("A write must start with INSERT, UPDATE, DELETE or MERGE.")
     if word in {"UPDATE", "DELETE"} and not _WHERE.search(sql):
         raise UnsafeSqlError(f"{word} without WHERE could change every row.")
+
+
+# The daily keep-alive: an Always Free Autonomous Database stops after 7 days without use.
+KEEP_ALIVE = "SELECT 1 AS ok FROM dual"
+
+
+async def ping(reader: ReadDatabase) -> bool:
+    """True when the database answers one tiny query."""
+    row = await reader.fetch_one(KEEP_ALIVE, {})
+    return row is not None and row.get("ok") == 1

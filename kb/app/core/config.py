@@ -10,7 +10,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, SecretStr, model_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 MIN_KEY_LENGTH = 32
@@ -45,9 +45,31 @@ class Settings(BaseSettings):
     db_kb_owner_user: str = ""
     db_kb_owner_password: SecretStr = SecretStr("")
     db_kb_schema: str = Field(default="KB_OWNER", pattern=r"^[A-Z][A-Z0-9_]{0,29}$")
+    # KB_TEST: the only schema a restore may write to (Rule 0). Same database, own tables.
+    db_kb_test_user: str = ""
+    db_kb_test_password: SecretStr = SecretStr("")
+
+    # Nightly backup (Slice 7b, ANSWERS 116). The key encrypts every backup file: keep a copy
+    # outside the servers (a password manager); without it no backup can be read.
+    kb_backup_key: SecretStr = SecretStr("")  # 32 random bytes, base64 (kb_backup.py new-key)
+    kb_backup_dir: Path | None = None  # folder on the server's block volume
+    # A write-only pre-authenticated request URL for the backup bucket (Oracle Object Storage,
+    # India region). Write-only, so a stolen server can't read or change older backups.
+    kb_backup_par_url: SecretStr = SecretStr("")
+    # Second copy of the PUBLIC content only, on Cloudflare R2 (ANSWERS 127). All four or none.
+    kb_r2_account_id: str = Field(default="", pattern=r"^(?:[0-9a-f]{32})?$")
+    kb_r2_bucket: str = Field(default="", pattern=r"^(?:[a-z0-9][a-z0-9-]{1,61}[a-z0-9])?$")
+    kb_r2_access_key_id: SecretStr = SecretStr("")
+    kb_r2_secret_access_key: SecretStr = SecretStr("")
     db_pool_max: int = Field(default=4, ge=1, le=5)  # Always Free DB: keep pools small
     db_timeout_s: float = Field(default=5.0, gt=0, le=60)  # connect, or wait for a connection
     db_call_timeout_s: float = Field(default=10.0, gt=0, le=120)  # one query
+
+    # Alert emails from the scheduled jobs (Brevo free plan, 300 a day; ANSWERS 124). All three or
+    # none. The sender address must be confirmed in Brevo first.
+    brevo_api_key: SecretStr = SecretStr("")
+    alert_email_from: SecretStr = SecretStr("")
+    alert_email_to: SecretStr = SecretStr("")
 
     # Local models (int8 ONNX, CPU). Files come from scripts/download_models.py.
     models_dir: Path = Path(__file__).resolve().parents[2] / "models"
@@ -72,6 +94,17 @@ class Settings(BaseSettings):
     # sec.gov only. Empty = SEC Form D figures can't load.
     sec_contact_email: SecretStr = SecretStr("")
     dataset_timeout_s: float = Field(default=20.0, gt=0, le=60)
+
+    @field_validator("kb_backup_dir", mode="before")
+    @classmethod
+    def _backup_dir(cls, value: object) -> object:
+        """Empty means not set (not the current folder); a set folder must be absolute, so a
+        backup never lands wherever the job happened to start."""
+        if value is None or (isinstance(value, str) and not value.strip()):
+            return None
+        if not Path(str(value)).is_absolute():
+            raise ValueError("KB_BACKUP_DIR must be an absolute folder path.")
+        return value
 
     @property
     def is_production(self) -> bool:

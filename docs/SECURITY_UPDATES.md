@@ -29,6 +29,114 @@ as any security work (CLAUDE.md rules 21-33). File paths are relative to `backen
 | Dependency vulnerability scanning | Not yet (a new tool needs the user's OK). |
 | Infra hardening (CIS) | Not yet (no infra built). |
 
+## 2026-12-22: KB figures: every change waits 7 days and is checked every night
+
+No new packages, no migration. Paths are relative to `kb/`. Approved by the user (KB ANSWERS rows 129 to 132). Replaces the approval rule of row 124.
+
+| Control | What it does | Files | Standards | Tests |
+|---|---|---|---|---|
+| A wrong number can be stopped before it goes live | Every change is emailed and waits 7 days with the old figure live. It goes live only if nobody refused it and that night's download gives exactly the same value. | `app/features/datasets/service.py` (`check`), `scripts/kb_jobs.py` | K2 | `test_the_agreed_example`, `test_every_change_waits_a_week_and_big_ones_are_pointed_out`, `test_a_figure_that_cannot_be_checked_does_not_go_live` |
+| A corrected number replaces the wrong one | Waiting and refused figures are compared with the source every night; a changed one is retired and the new value starts its own 7 days. | same | K2 | `test_the_agreed_example`, `test_a_refused_figure_stays_out_until_the_source_changes_it`, `test_a_mistake_taken_back_to_the_live_value_drops_the_waiting_one` |
+| Unlikely values always need a person | Over 30 points or 3 times, another unit, an older year, nothing to compare with, or outside the figure's normal range: never live by itself. | same, `content/datasets.toml` (`low`, `high`) | K2 | `test_anything_else_waits_for_a_person_however_long`, `test_a_value_outside_its_range_waits_for_a_person` |
+| A mistyped startup count is caught | The data.gov.in table is downloaded whole; its lines must add up to its own total, or its changed figures wait for a person. A table with no total, or one that may be cut off, is not trusted. | `app/adapters/datagovin/client.py`, `app/features/datasets/service.py` | K2 | `test_a_table_that_does_not_add_up_is_doubted`, `test_a_table_that_may_be_cut_off_is_refused`, `test_a_figure_from_a_table_that_does_not_add_up_waits_for_a_person` |
+| A second reminder, and no old figure left live | The Monday email lists the waiting figures with the commands. When a new figure goes live, the old one is retired whatever its year. | `scripts/kb_jobs.py`, `app/features/ingestion/repository.py` | K2 | `test_waiting_figures_and_their_day_are_in_the_nightly_lines`, `test_the_agreed_example` |
+| One figure can be refused or taken offline | `hold BATCH --figure ID` refuses one waiting figure; `retire-figure ID` takes a live one offline. Marked, never deleted, with a log row; the ID must match a fixed pattern. A refused figure no longer retires the live version of itself when the rest of its batch is approved. | `app/features/ingestion/service.py`, `repository.py`, `scripts/kb_content.py` | Rule 0, rule 21 | `test_one_wrong_figure_can_be_refused_without_the_others`, `test_a_wrong_figure_can_be_taken_offline` |
+| Saved together | One source's figures are saved, and the replaced ones retired, in one transaction. | `app/features/ingestion/service.py` (`load_figures`) | K12 | `test_one_extreme_figure_does_not_hold_back_the_others` |
+
+## 2026-12-22: KB failed backups clean up after themselves
+
+No new packages. Paths are relative to `kb/`. Approved by the user (KB ANSWERS row 128).
+
+| Control | What it does | Files | Standards | Tests |
+|---|---|---|---|---|
+| Disk can't fill with failed backups | A run that fails removes the one unfinished file it created itself; finished backups and other files are never touched. | `app/features/backup/service.py` | Rule 0; ASVS V2 | `test_a_failed_backup_removes_only_its_own_unfinished_file` |
+
+## 2026-12-22: KB public content copy on Cloudflare R2
+
+No new packages, no migration. Paths are relative to `kb/`. Approved by the user (ANSWERS row 127). Not yet tried against a real bucket.
+
+| Control | What it does | Files | Standards | Tests |
+|---|---|---|---|---|
+| No founder data outside India | The public copy is read with the read role (the database's privacy lock shows it public rows only), its SQL asks for public rows only, and any row with a business ID or from uploads stops the copy before upload. No feedback, no log. | `app/features/backup/service.py`, `repository.py`, `scripts/kb_backup.py` | DPDP; root rule 10; K3 | `test_only_public_rows_are_copied`, `test_a_founders_row_stops_the_public_copy` |
+| Signed uploads, fixed host | AWS Signature V4 in our own code, checked against AWS's published example. The host is built from a validated account ID; HTTPS, timeout, one retry; never overwrites (`If-None-Match: *`). | `app/adapters/r2/store.py`, `app/core/config.py` | ASVS V12, V13; root rule 29 | `test_the_signature_matches_the_published_aws_example`, `test_the_file_is_put_signed_and_never_overwrites`, `test_r2_is_set_up_fully_or_not_at_all` |
+| No keys in errors | Upload errors hold a status or error type only. | `app/adapters/r2/store.py` | ASVS V16 | `test_a_refused_upload_fails_without_keys` |
+
+R2 has no write-only key, so a 7-day bucket lock (set by the account owner) must protect recent copies.
+
+## 2026-12-22: KB package check and server checklist
+
+New dev-only tool, approved by the user (ANSWERS row 126): `pip-audit` 2.10.1 (no known vulnerabilities; not in the server image). Paths are relative to `kb/`.
+
+| Control | What it does | Files | Standards | Tests |
+|---|---|---|---|---|
+| Known-vulnerability check | `uv run pip-audit` before every deploy. First run: 1 finding, below. | `pyproject.toml`, `CLAUDE.md` | NIST SSDF RV.1 | the run itself |
+| Server checklist | What to check on VM-B and the KB database before going live. Nothing on it is done yet. | `CLAUDE.md` | CIS; root rule 33 | manual |
+
+**Open finding: Pillow 13.0.0, CVE-2026-137940 (medium, crash only).** Dividing pixels with `ImageMath` can crash on a crafted TIFF. It can't reach us today: uploads open only as JPG or PNG, and neither our code nor any installed package outside Pillow uses `ImageMath`. The fix is in 13.1.0, which was not on PyPI on 2026-12-22. Upgrade when it is; until then `pip-audit` keeps showing it on purpose.
+
+## 2026-12-22: KB server files (Docker)
+
+No new Python packages. Two free images, pinned by digest: `python:3.13.18-slim-trixie` and `uv:0.13.10`. Paths are relative to `kb/`. Approved by the user (ANSWERS row 125). Not built or run on a server yet.
+
+| Control | What it does | Files | Standards | Tests |
+|---|---|---|---|---|
+| Locked-down containers | No root, read-only files, no Linux capabilities, no new privileges, memory and process limits, capped logs. | `deploy/compose.kb.yml`, `Dockerfile` | CIS Docker 4, 5 | `test_every_container_is_locked_down` |
+| Nothing secret in the image | Only listed folders enter the build; settings files are mounted read-only at run time, not passed as environment variables. | `.dockerignore`, `deploy/compose.kb.yml` | CIS Docker 4.10 | `test_only_listed_folders_can_enter_the_image` |
+| Least privilege | The web service can't read the DB owner password, backup key, backup link or backup files' folder; only the backup job writes there. | `deploy/compose.kb.yml` | ASVS V13 | `test_owner_and_backup_secrets_reach_only_the_jobs_that_need_them` |
+| Private port | Port 8100 listens on the server itself unless a private address is set. | `deploy/compose.kb.yml` | CIS Docker 5 | `test_only_the_api_has_a_port_and_it_is_private_by_default` |
+
+## 2026-12-22: KB alert emails
+
+No new packages, no migration. Paths are relative to `kb/`. Approved by the user (KB ANSWERS row 124). That row's rule for approving figures was replaced the same day: see the entry about figures above.
+
+| Control | What it does | Files | Standards | Tests |
+|---|---|---|---|---|
+| Failures reach a person | A failed daily job or backup, or a last uploaded backup over 2 days old, sends an email; a Monday email shows the job is alive. An alert that can't be sent fails the run. | `scripts/alerts.py`, `scripts/kb_jobs.py`, `scripts/kb_backup.py` | NIST CSF DE.CM | `test_a_failed_job_emails_what_it_said_but_no_unknown_error_text`, `test_stopped_backups_fail_the_daily_job`, `test_a_failed_backup_emails_its_owner` |
+| No secrets or personal data in alerts | Key and addresses are `SecretStr`, sent only to Brevo over HTTPS with a timeout and one retry; errors hold a status or type only. Unknown errors are emailed by type, never their text. | `app/adapters/brevo/client.py`, `app/core/config.py` | ASVS V13, V16 | `test_errors_hold_no_key_or_address`, `test_alerts_are_all_set_up_or_not_at_all` |
+
+## 2026-12-22: KB daily job also fetches official figures
+
+No new packages, no migration. Paths are relative to `kb/`. Asked for by the user (ANSWERS row 123).
+
+| Control | What it does | Files | Standards | Tests |
+|---|---|---|---|---|
+| Unattended fetch is limited | The daily job fetches a source's figures again only in the last quarter of their life. What may go live without a person is in the entry about figures above. A source with no recent values saves nothing. | `app/features/datasets/service.py` (`plan_refresh`), `scripts/kb_jobs.py` (`refresh_figures`) | K2, K8, K12 | `test_figures_are_fetched_only_in_the_last_quarter_of_their_life`, `test_a_source_with_nothing_recent_saves_no_empty_batch` |
+| Failures are visible and contained | One failing source does not stop the others and gives exit code 1. Unexpected errors print their type only. | `scripts/kb_jobs.py` | NIST SSDF RV.1 | `test_one_failing_source_does_not_stop_the_other`, `test_a_database_error_fails_the_step_without_its_text` |
+
+## 2026-12-22: KB backup retention (30 days at most), local copies 10 days
+
+No new packages. Paths are relative to `kb/` unless shown. Approved by the user (ANSWERS rows 119, 120).
+
+| Control | What it does | Files | Standards | Tests |
+|---|---|---|---|---|
+| Nothing kept past 30 days | Uploads go to `weekly/` (first good copy of the week, India date) or `daily/`; the bucket's lifecycle rules remove `daily/` after 10 days and `weekly/` after 30 (ANSWERS 122), so deleted data leaves KB backups within 30 days. A failed night never costs a week's copy. Upload names must start with one of the two folders. | `app/features/backup/service.py` (`choose_tier`), `scripts/kb_backup.py`, `app/adapters/ocistorage/store.py` | Rule 0, NIST CSF RC.RP | `test_the_first_night_of_each_week_goes_to_weekly`, `test_a_failed_upload_does_not_use_up_the_weeks_copy`, `test_a_damaged_note_means_an_extra_weekly_copy_never_a_missing_one`, `test_only_backup_names_are_uploaded` |
+| Local copies leave the disk safely | After a good upload, local copies older than 10 days are removed only if their upload was confirmed (marker file) and they are not among the 3 newest; only files named like a backup, never links. The only code that deletes a backup file; it never touches Object Storage. | `app/features/backup/service.py` (`prune_local`), `scripts/kb_backup.py` | Rule 0 (user approved, ANSWERS 120) | `test_only_old_uploaded_copies_leave_the_disk`, `test_the_newest_copies_stay_even_when_old`, `test_a_failed_upload_removes_nothing` |
+| Recent copies can't be deleted | A 7-day retention rule on the bucket (console), shorter than the shortest lifecycle rule; unlocked for now (user, ANSWERS 120), so an admin can still remove it. | `kb/CLAUDE.md`, `docs/ARCHITECTURE.md` | NIST CSF PR.DS, CIS OCI Foundations | (console setting) |
+| Deleted founders stay deleted (NOT BUILT YET, backend) | Needed: a deletion record (business ID and date, kept as long as backups, outside the database being restored) that the privacy job replays after any restore and daily, including the KB's `/privacy/delete`. Today the job keeps no record after its 30-day grace. Until built, no real restore from a backup older than the newest deletion. | `kb/CLAUDE.md`, `docs/ARCHITECTURE.md` | DPDP Act 2023 | (backend, not built) |
+
+## 2026-12-21: KB nightly backup, encrypted, India only; restore only into KB_TEST
+
+One direct package: `cryptography` 51.0.1 (already installed for python-oracledb; OSV: no known issues). No migration. Paths are relative to `kb/`. Approved by the user (ANSWERS rows 116, 117).
+
+| Control | What it does | Files | Standards | Tests |
+|---|---|---|---|---|
+| Backups are encrypted | AES-256-GCM in 1 MB frames, each tied to the file's random ID, its place and whether it is last: a wrong key, a changed byte, moved or copied frames, a file cut short or with extra bytes are all refused. The key is `KB_BACKUP_KEY` (`SecretStr`, 32 random bytes). | `app/features/backup/sealed.py` | ASVS V11 (cryptography), NIST CSF PR.DS | `tests/features/backup/test_sealed.py` (8 tests) |
+| Client data stays in India | Upload only to an Oracle Object Storage link in Mumbai or Hyderabad, https, bucket-level, no query; only that host is called; never B2 or Cloudflare R2 (no India guarantee). The link is write-only, so a stolen server can't read or change older backups. The link is a secret and never appears in errors. | `app/adapters/ocistorage/store.py` | Rule 10, rule 29 (SSRF), DPDP | `tests/adapters/ocistorage/test_store.py` |
+| A backup is complete or refused | Every table and column, read in key order as the owner. A test fails if a migration adds a table or column the backup misses; an unknown value type stops the backup. The end record holds row counts that the read-back checks. A backup is uploaded only after it reads back the same. | `app/features/backup/service.py`, `repository.py`, `scripts/kb_backup.py` | NIST CSF RC.RP, Rule 0 | `test_the_backup_covers_every_table_and_column`, `test_a_new_column_type_stops_the_backup`, `test_a_good_night_backs_up_checks_and_uploads` |
+| Nothing overwritten or deleted | New files open with `x` (fail if present); a failed run removes only its own unfinished file (row 128). Local copies older than 10 days go only after a confirmed upload; the 3 newest stay. | `app/features/backup/service.py` | Rule 0 | `test_a_backup_never_overwrites_a_file`, `test_a_failed_backup_removes_only_its_own_unfinished_file` |
+| Restore only into KB_TEST | Refused, before any database call, for a schema not ending in `_TEST`; refused if any table there has rows; the whole file is checked before the first write; row counts compared after. | `app/features/backup/service.py`, `app/adapters/oracle/database.py` (`open_role`) | Rule 0, K17 | `test_restore_refuses_any_schema_but_a_test_one`, `test_restore_never_writes_over_rows`, `test_a_changed_backup_restores_nothing`, `test_wrong_row_counts_after_a_restore_are_reported` |
+| SQL fixed per table | One literal SELECT, INSERT and COUNT per table from a fixed tuple; nothing from input or from the file names a table or column (rule 21). | `app/features/backup/repository.py` | Rule 21 | `test_the_backup_covers_every_table_and_column` |
+
+## 2026-12-21: KB daily job (keep-alive, expire, removed files)
+
+No new packages, no migration. Paths are relative to `kb/`. Approved by the user (ANSWERS row 116).
+
+| Control | What it does | Files | Standards | Tests |
+|---|---|---|---|---|
+| Database stays awake | One `SELECT 1 FROM dual` a day, so the Always Free Autonomous DB is not stopped after 7 idle days. | `app/core/db.py` (`ping`), `scripts/kb_jobs.py` | NIST CSF 2.0 (availability) | `test_a_good_day_changes_nothing_and_passes` |
+| Removed pages leave the live KB | Disha pages whose content file is gone are retired (marked, never deleted, logged as "daily job"). At most 3 a day; more, or no content files at all, changes nothing and fails the run, so a broken deploy can't empty the KB. Only shared rows (`business_id IS NULL`) are read or changed. | `app/features/ingestion/service.py` (`retire_removed`), `repository.py` (`CONTENT_KEYS`) | Rule 0, K12 | `test_a_page_whose_file_is_gone_is_retired_not_deleted`, `test_many_missing_files_change_nothing_and_fail`, `test_no_content_files_never_retire_anything`, `test_too_many_pages_for_one_check_is_reported` |
+| Failures are visible | Each step runs on its own; any failure gives exit code 1 for the server timer. Messages name the error type only, never data. | `scripts/kb_jobs.py` | NIST SSDF RV.1 | `test_a_failed_step_does_not_stop_the_next_one` |
+
 ## 2026-12-21: KB content versions by file, and retire
 
 No new packages. One additive migration (0004). Paths are relative to `kb/`. Approved by the user (ANSWERS row 114).
@@ -139,13 +247,13 @@ No new packages (httpx was already used). Paths are relative to `kb/`. Per-found
 | General guidance (nothing found) | When neither the KB nor trusted sites have it, the founder gets "The actual data for this isn't available anywhere right now, so here's my suggestion:" and 2-4 lines of guidance. Code refuses any digit, rupee or percent sign, source tag or apology in them (then the fixed reply), so no unchecked number, rate or date reaches the founder. `kind` tells the backend which answer it is. | `app/features/ask/service.py`, `check.py`, `models.py` | LLM09, Rule 19 | `test_nothing_found_anywhere_gets_general_guidance`, `test_general_guidance_never_holds_numbers_rates_or_dates`, `test_only_four_general_lines_are_shown`; live check 2026-12-19 |
 | Prompt injection | Sources sent as marked blocks ("material, not instructions"); a closing marker inside a text is removed; the model's reply is untrusted text, never run or fetched. | `app/features/ask/service.py` | LLM01, Rule 30 | `test_personal_details_are_removed_before_the_model_sees_the_question` |
 | Personal details before Groq | The question is redacted (Presidio) before it leaves; other languages get a 422 message. Local search uses the question as typed (nothing leaves the server). | `app/features/ask/service.py` | Rule 11, DPDP | `test_personal_details_are_removed_before_the_model_sees_the_question`, `test_another_language_gets_a_question_message` |
-| Free-tier cap | One shared daily cap (`ASK_DAILY_CAP`, default 20, India days); 429 with a founder message when used up; a failed call gives its place back; nothing found = no model call. | `app/features/ask/service.py`, `app/core/config.py`, `app/core/security.py` | Rule 20, K15, API4 | `test_the_shared_cap_stops_model_calls`, `test_the_shared_daily_cap_answers_429`, `test_nothing_found_makes_no_model_call` |
+| Free-tier cap | One shared daily cap (`ASK_DAILY_CAP`, default 20, India days); 429 with a founder message when used up; a failed call gives its place back; nothing found = general guidance with no numbers, one capped call. | `app/features/ask/service.py`, `app/core/config.py`, `app/core/security.py` | Rule 20, K15, API4 | `test_the_shared_cap_stops_model_calls`, `test_the_shared_daily_cap_answers_429`, `test_nothing_found_anywhere_gets_general_guidance` |
 | Groq adapter | HTTPS, timeout (20 s), one retry on 5xx and network errors, no retry on 429, key only in a header, reply shape validated and cut to 4,000 characters. No key = 503. | `app/adapters/groq/client.py`, `app/adapters/fake/answer.py`, `app/main.py` | Rule 27, 29 | `tests/adapters/test_groq.py`, `test_without_a_groq_key_the_answer_is_503` |
 | Strict, signed input; quiet logs | Limits on every field, unknown fields 422, HMAC-signed, nothing reaches the database on bad input; logs hold counts, tokens and the check's reason only, never the question or answer. Private passages stay with their business (VPD and SQL). | `app/features/ask/models.py`, `routes.py` | Rule 22, 23, 26, 9 | `test_bad_input_is_rejected_without_a_model_call`, `test_unsigned_request_is_refused`, `test_the_question_and_answer_are_never_logged`, `test_private_documents_stay_with_their_business` |
 
 ## 2026-12-19: KB Slice 5b (privacy lock and DPDP endpoints)
 
-No new packages. Paths are relative to `kb/`. Built only the KB's side: the backend's `privacy` feature owns the deletion job, the keep-or-delete choice, the 1-year timer and the reminder email (checked against dev01).
+No new packages. Paths are relative to `kb/`. Built only the KB's side: the backend's `privacy` feature owns the deletion job, the keep-or-delete choice, the 1-year timer and the reminder email (checked against dev01). (Superseded 2026-12-22, ANSWERS 121: no choice, hidden at once, Disha can restore for 30 days, then deleted.)
 
 | Control | What it does | Files | Standards | Tests |
 |---|---|---|---|---|

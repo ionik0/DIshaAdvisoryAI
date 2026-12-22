@@ -1,8 +1,9 @@
 """Hide, restore and permanently delete one business's KB data.
 
-The backend's `privacy` feature is the single DPDP deletion job (docs/DATA_MODEL.md): it owns
-the founder's keep-or-delete choice, the 1-year timer and the reminder email, and calls these
-three functions through the routes. The KB keeps nothing per business in memory, so there is
+The backend's `privacy` feature is the single DPDP deletion job (docs/DATA_MODEL.md): data is
+hidden at once when a founder deletes a business or account, Disha can restore it for 30 days,
+then it is deleted for good (ANSWERS 121). The job owns that timer and calls these three
+functions through the routes. The KB keeps nothing per business in memory, so there is
 no cache to clear. Each change and its kb_ingest_log row are saved in one transaction (K12);
 the log names the actor "dpdp job" and the business ID only, never a person.
 """
@@ -37,7 +38,7 @@ async def hide(writer: WriteDatabase, business_id: str) -> PrivacyResult:
 
 
 async def restore(writer: WriteDatabase, business_id: str) -> PrivacyResult:
-    """The founder brought the business back within the year: its passages are used again."""
+    """Disha restored the business within its 30 days: its passages are used again."""
     key = {"business_id": business_id}
     count = await writer.fetch_one(repository.COUNT_HIDDEN, key, business_id=business_id)
     passages = int(count["passages"]) if count else 0

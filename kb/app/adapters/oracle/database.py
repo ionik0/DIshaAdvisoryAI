@@ -19,6 +19,7 @@ from app.core.config import Settings
 from app.core.db import (
     DatabaseUnavailableError,
     DbTarget,
+    Role,
     check_list,
     check_read,
     check_write,
@@ -30,9 +31,11 @@ from app.core.ports import Params, Row, Step, WriteDatabase
 class OracleDatabase(WriteDatabase):
     """See app/core/ports.py for what each method does."""
 
-    def __init__(self, role: str, target: DbTarget, settings: Settings) -> None:
+    def __init__(self, role: str, target: DbTarget, settings: Settings,
+                 schema: str | None = None) -> None:
         self.role = role
-        self._schema = settings.db_kb_schema  # tables belong to KB_OWNER, not the signed-in user
+        # Tables belong to KB_OWNER, not the signed-in user; the test user has its own tables.
+        self._schema = schema or settings.db_kb_schema
         self._call_timeout_ms = round(settings.db_call_timeout_s * 1000)
         # Thin mode connects in the background; an unreachable DB fails on the first acquire().
         self._pool = oracledb.create_pool_async(
@@ -138,3 +141,14 @@ def open_databases(settings: Settings) -> tuple[OracleDatabase | None, OracleDat
     reader = OracleDatabase("read", targets["read"], settings) if "read" in targets else None
     writer = OracleDatabase("write", targets["write"], settings) if "write" in targets else None
     return reader, writer
+
+
+def open_role(settings: Settings, role: Role) -> OracleDatabase | None:
+    """One pool for a job: "owner" (backup: the privacy lock shows the owner every row), "read"
+    (the public copy: the lock shows this role public rows only) or "test" (restore: works in
+    KB_TEST's own tables, never KB_OWNER's)."""
+    target = configured_targets(settings).get(role)
+    if target is None:
+        return None
+    schema = target.user.upper() if role == "test" else None
+    return OracleDatabase(role, target, settings, schema=schema)

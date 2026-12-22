@@ -40,7 +40,8 @@ VALUES (:batch_id, :action, :chunk_count, :benchmark_count, :actor)
 """
 
 # Approving a batch: older live or expired versions of the same content files are retired (by
-# file, so a changed title still replaces its old version), the batch goes live, and its
+# file, so a changed title still replaces its old version), as are the live figures of the same
+# source, metric, industry and place, whatever their year. The batch goes live, and its
 # sources are marked refreshed. All in one transaction.
 RETIRE_OLD_CHUNKS = """
 UPDATE kb_chunks SET status = 'retired'
@@ -52,8 +53,9 @@ UPDATE kb_chunks SET status = 'approved' WHERE batch_id = :batch_id AND status =
 """
 RETIRE_OLD_BENCHMARKS = """
 UPDATE kb_benchmarks SET status = 'retired'
-WHERE status = 'approved' AND benchmark_id IN
-    (SELECT benchmark_id FROM kb_benchmarks WHERE batch_id = :batch_id)
+WHERE status = 'approved' AND (source_id, industry, metric, geography) IN
+    (SELECT source_id, industry, metric, geography FROM kb_benchmarks
+     WHERE batch_id = :batch_id AND status = 'pending')
 """
 APPROVE_BENCHMARKS = """
 UPDATE kb_benchmarks SET status = 'approved' WHERE batch_id = :batch_id AND status = 'pending'
@@ -90,6 +92,58 @@ WHERE content_key = :content_key AND business_id IS NULL
 INSERT_RETIRE_LOG = """
 INSERT INTO kb_ingest_log (batch_id, action, chunk_count, benchmark_count, actor, content_key)
 VALUES (:batch_id, :action, :chunk_count, :benchmark_count, :actor, :content_key)
+"""
+
+# Taking one live figure offline (kb_content.py retire-figure): marked retired, never deleted.
+RETIRE_FIGURE = """
+UPDATE kb_benchmarks SET status = 'retired'
+WHERE benchmark_id = :benchmark_id AND status = 'approved'
+"""
+
+# Disha pages the database still holds (not retired), for the daily check against content/.
+CONTENT_KEYS = """
+SELECT DISTINCT content_key FROM kb_chunks
+WHERE business_id IS NULL AND content_key IS NOT NULL
+  AND status IN ('approved', 'pending', 'held', 'expired')
+FETCH FIRST :limit ROWS ONLY
+"""
+
+# Figures not yet expired, by source and batch: tells the daily job which sources need new ones.
+FIGURE_BATCHES = """
+SELECT source_id, batch_id, status, MAX(valid_until) AS valid_until FROM kb_benchmarks
+WHERE status IN ('approved', 'pending', 'held') AND valid_until >= :today
+GROUP BY source_id, batch_id, status
+ORDER BY source_id, batch_id, status FETCH FIRST :limit ROWS ONLY
+"""
+
+# One source's last accepted figures, live ones first: what a new one is compared with. Expired
+# ones count too, so a change whose old figure expires during its 7 days can still go live. One
+# taken offline (retired) never counts.
+LAST_FIGURES = """
+SELECT industry, metric, geography, value, unit, year, status FROM kb_benchmarks
+WHERE source_id = :source_id AND status IN ('approved', 'expired')
+ORDER BY status, year DESC, valid_until DESC FETCH FIRST :limit ROWS ONLY
+"""
+
+# One source's figures that are waiting or were refused: the daily job compares them with the
+# source every night (ANSWERS 130).
+OPEN_FIGURES = """
+SELECT benchmark_id, batch_id, status, industry, metric, geography, value, unit, year, valid_until
+FROM kb_benchmarks
+WHERE source_id = :source_id AND status IN ('pending', 'held') AND valid_until >= :today
+ORDER BY batch_id, benchmark_id FETCH FIRST :limit ROWS ONLY
+"""
+
+# The source changed its value: the old waiting or refused one can no longer go live.
+REPLACE_FIGURE = """
+UPDATE kb_benchmarks SET status = 'retired'
+WHERE benchmark_id = :benchmark_id AND batch_id = :batch_id AND status IN ('pending', 'held')
+"""
+
+# Refusing one figure of a batch; the others stay in review.
+HOLD_FIGURE = """
+UPDATE kb_benchmarks SET status = 'held'
+WHERE benchmark_id = :benchmark_id AND batch_id = :batch_id AND status = 'pending'
 """
 
 REVIEW_QUEUE = """
