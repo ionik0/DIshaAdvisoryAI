@@ -2,6 +2,8 @@
 
 import datetime as dt
 
+import pytest
+
 from app.features.retrieval import ranking
 from app.features.retrieval.models import Profile
 from tests.features.retrieval.rows import benchmark, chunk
@@ -74,3 +76,21 @@ def test_the_plan_ids_are_dev01s_current_plans() -> None:
     assert Profile(plan="growth").plan == "growth"
     with pytest.raises(ValidationError):
         Profile(plan="pro_pack")
+
+
+@pytest.mark.parametrize(("value", "unit", "sent"), [
+    ("2.3988", "percent", ("2.4", "percent")),
+    ("71.5", "percent", ("71.5", "percent")),
+    ("5.0000", "percent", ("5", "percent")),
+    ("0.0345", "percent", ("0.03", "percent")),
+    ("-3.25", "percent", ("-3.3", "percent")),
+    ("2.35", "multiple", ("2.35", "multiple")),
+    ("1463865525.0000", "count", ("146.4", "crore")),
+    ("197692", "count", ("197692", "count")),
+    ("100", "count", ("100", "count")),
+    ("2694.7", "USD", ("2695", "USD")),
+    ("1250000", "USD", ("1.3", "million USD")),
+    ("25000000", "INR", ("2.5", "crore INR")),
+])
+def test_figures_are_rounded_as_people_write_them(value, unit, sent) -> None:
+    assert ranking.readable(value, unit) == sent

@@ -48,6 +48,7 @@ from app.features.feedback.routes import router as feedback_router
 from app.features.feedback.service import PassageNotFoundError
 from app.features.privacy.routes import router as privacy_router
 from app.features.retrieval.routes import router as retrieval_router
+from app.features.retrieval.service import SharedWork
 from app.features.websearch.service import WebFallback
 
 log = logging.getLogger(__name__)
@@ -95,6 +96,7 @@ def create_app(
     api.state.web = web  # None: no web fallback (no Tavily key)
     api.state.answer_model = answer_model  # None: /ask answers 503 (no Groq key)
     api.state.ask_cap = DailyCap(settings.ask_daily_cap)
+    api.state.shared_searches = SharedWork()
     api.state.replay_guard = ReplayGuard(settings.signature_max_age_s)
 
     api.add_middleware(

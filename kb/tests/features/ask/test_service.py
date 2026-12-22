@@ -206,3 +206,16 @@ async def test_the_model_is_asked_for_json() -> None:
     model = FakeAnswerModel([draft(("Price on value.", TAG))])
     await run(found_db(), model)
     assert "JSON" in model.prompts[0][0]
+
+
+async def test_two_figures_of_one_source_can_both_be_used() -> None:
+    """They share one tag, so both must stand under it (the second used to replace the first)."""
+    db = found_db(benchmark("gross-margin"), {**benchmark("saas-churn"), "value": "4.2"})
+    tag = "[Benchmark figures: Damodaran, Dec 2026]"
+    model = FakeAnswerModel([draft(("Gross margin is 71.5 percent.", tag),
+                                   ("Churn is 4.2 percent.", tag))])
+    request = AskRequest(query="saas gross margin and churn", business_id="biz1")
+    result = await service.ask(db, FakeEmbedder(), FakeReranker(), FakeRedactor(), model,
+                               service.DailyCap(5), request, "req1", TODAY)
+    assert result.kind == "sources"
+    assert "71.5" in result.answer and "4.2" in result.answer

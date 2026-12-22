@@ -29,6 +29,15 @@ as any security work (CLAUDE.md rules 21-33). File paths are relative to `backen
 | Dependency vulnerability scanning | Not yet (a new tool needs the user's OK). |
 | Infra hardening (CIS) | Not yet (no infra built). |
 
+## 2026-12-22: KB shares one search between calls for the same question
+
+No new packages.
+
+| Control | What it does | Files | Standards |
+|---|---|---|---|
+| Never shared across businesses | Calls share a search only when everything it depends on is equal: business ID, private files on or off, question, profile and day. Tests prove that another business or another access setting gets its own search. | `kb/app/features/retrieval/service.py` | rule 9; API1 |
+| Nothing kept | The result is dropped when the search ends (no cache), so no founder text stays in memory. | `kb/app/features/retrieval/shared.py` | DPDP |
+
 ## 2026-12-22: Backend calls the KB (knowledge feature)
 
 No new packages (httpx was already used).
