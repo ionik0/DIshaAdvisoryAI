@@ -253,3 +253,40 @@ async def test_a_refused_privacy_call_is_a_kb_error():
     kb = _client(lambda request: httpx.Response(422, json={"detail": "bad"}))
     with pytest.raises(KnowledgeBaseError):
         await kb.hide_business(BID)
+
+
+# --- feedback ---------------------------------------------------------------------------------
+
+CHUNK = "11111111-1111-4111-8111-111111111111"
+
+
+async def test_feedback_sends_the_passages_the_choice_and_the_note():
+    seen = []
+
+    def handler(request):
+        seen.append(request)
+        return httpx.Response(200, json={"saved": 1})
+
+    kb = _client(handler)
+    assert await kb.send_feedback(BID, [CHUNK], "wrong", "rate changed") == 1
+    request = seen[0]
+    assert request.url.path == "/feedback" and _signature_ok(request)
+    assert json.loads(request.content) == {
+        "business_id": BID, "chunk_ids": [CHUNK], "verdict": "wrong", "note": "rate changed",
+    }
+
+    await kb.send_feedback(BID, [CHUNK], "helpful", None)
+    assert "note" not in json.loads(seen[1].content)  # no note: left out, not null
+
+
+@pytest.mark.parametrize("reply", [{"saved": -1}, {"saved": 11}, {}, []])
+async def test_a_feedback_reply_in_the_wrong_shape_is_refused(reply):
+    kb = _client(lambda request: httpx.Response(200, json=reply))
+    with pytest.raises(KnowledgeBaseError):
+        await kb.send_feedback(BID, [CHUNK], "helpful", None)
+
+
+async def test_a_passage_the_business_cant_see_is_a_kb_error():
+    kb = _client(lambda request: httpx.Response(404, json={"detail": "not found"}))
+    with pytest.raises(KnowledgeBaseError):
+        await kb.send_feedback(BID, [CHUNK], "helpful", None)

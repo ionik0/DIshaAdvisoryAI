@@ -7,7 +7,7 @@ import pytest
 
 from app.adapters.groq import llm as groq_module
 from app.adapters.groq.llm import GroqLLM
-from app.core.ports import LLMBusyError, LLMError
+from app.core.ports import LLMBusyError, LLMError, LLMOutputError
 
 pytestmark = pytest.mark.anyio
 
@@ -148,3 +148,41 @@ def test_real_client_is_https_with_a_time_limit():
     llm = GroqLLM("gsk_test", "https://api.groq.com/openai/v1", 7.0, 2)
     assert str(llm._client.base_url).startswith("https://")
     assert llm._client.timeout.read == 7.0
+
+
+# --- reasoning effort and refused JSON --------------------------------------------------------
+
+
+async def test_reasoning_effort_is_sent_only_when_asked(monkeypatch):
+    seen = []
+    llm, _ = _llm(lambda r: seen.append(r) or httpx.Response(200, json=OK), monkeypatch)
+    await llm.complete("m", "s", "u", 10, json_mode=True, reasoning="low")
+    await llm.complete("m", "s", "u", 10, json_mode=True)
+    assert json.loads(seen[0].content)["reasoning_effort"] == "low"
+    assert "reasoning_effort" not in json.loads(seen[1].content)
+
+
+def _refusal(code, message="Failed to generate JSON. failed_generation: my secret plan"):
+    return httpx.Response(400, json={"error": {"code": code, "message": message}})
+
+
+async def test_json_validate_failed_is_an_output_error_and_not_retried(monkeypatch, caplog):
+    calls = []
+    llm, _ = _llm(lambda r: calls.append(r) or _refusal("json_validate_failed"), monkeypatch)
+    with caplog.at_level("WARNING"), pytest.raises(LLMOutputError):
+        await llm.complete("m", "s", "u", 10, json_mode=True)
+    assert len(calls) == 1
+    [record] = [r for r in caplog.records if r.getMessage() == "model refused"]
+    assert (record.status, record.code) == (400, "json_validate_failed")
+    # The provider's message can quote the model's text, so it is never logged.
+    assert "secret" not in caplog.text
+
+
+@pytest.mark.parametrize("code", ["Bad Code!", 42, None, "x" * 61])
+async def test_odd_error_codes_are_logged_as_unknown(monkeypatch, caplog, code):
+    llm, _ = _llm(lambda r: _refusal(code), monkeypatch)
+    with caplog.at_level("WARNING"), pytest.raises(LLMError) as raised:
+        await llm.complete("m", "s", "u", 10, json_mode=True)
+    assert not isinstance(raised.value, LLMOutputError)
+    [record] = [r for r in caplog.records if r.getMessage() == "model refused"]
+    assert record.code == "unknown"

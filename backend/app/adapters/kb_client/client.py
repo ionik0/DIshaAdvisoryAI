@@ -1,5 +1,6 @@
 """KB adapter for the KnowledgeBase port, with httpx: the kb/ service's POST /retrieve, and
-POST /privacy/hide, /privacy/restore and /privacy/delete for the DPDP deletion job.
+POST /privacy/hide, /privacy/restore and /privacy/delete for the DPDP deletion job, and
+POST /feedback for the Helpful and Wrong buttons.
 
 Every request is signed the way the KB checks it (kb/app/core/auth.py, `sign`): headers
 X-Timestamp (Unix seconds), X-Nonce (new for every request and every retry) and
@@ -19,6 +20,7 @@ import json
 import logging
 import secrets
 import time
+from collections.abc import Sequence
 from typing import Any, Literal
 
 import httpx
@@ -37,6 +39,7 @@ log = logging.getLogger(__name__)
 
 RETRIEVE_PATH = "/retrieve"
 PRIVACY_PATH = "/privacy"  # + /hide, /restore or /delete
+FEEDBACK_PATH = "/feedback"
 DELETE_CONFIRM = "delete permanently"
 MAX_RETRIES = 1  # one more try after a network error or a 5xx
 
@@ -73,6 +76,12 @@ class _Figure(_Reply):
 class _RetrieveReply(_Reply):
     passages: list[_Passage] = Field(max_length=5)
     benchmarks: list[_Figure] = Field(default_factory=list, max_length=5)
+
+
+class _FeedbackReply(_Reply):
+    """The KB's answer to /feedback (kb feedback/models.py FeedbackResult)."""
+
+    saved: int = Field(ge=0, le=10)
 
 
 class _PrivacyReply(_Reply):
@@ -147,6 +156,22 @@ class KbClient(KnowledgeBase):
         # sent to the wrong path can never delete anything (kb/CLAUDE.md, "Delete code").
         payload = {"business_id": business_id, "confirm": DELETE_CONFIRM}
         return await self._privacy("delete", payload)
+
+    async def send_feedback(
+        self, business_id: str, chunk_ids: Sequence[str], verdict: str, note: str | None
+    ) -> int:
+        payload: dict[str, Any] = {
+            "business_id": business_id,
+            "chunk_ids": list(chunk_ids),
+            "verdict": verdict,
+        }
+        if note is not None:
+            payload["note"] = note
+        data = await self._post(FEEDBACK_PATH, payload)
+        try:
+            return _FeedbackReply.model_validate(data).saved
+        except ValidationError as exc:
+            raise KnowledgeBaseError("unreadable reply") from exc
 
     async def _privacy(
         self, action: Literal["hide", "restore", "delete"], payload: dict[str, str]

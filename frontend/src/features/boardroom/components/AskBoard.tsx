@@ -3,7 +3,7 @@
 // Ask the board one question and watch it work: planning, each agent, the discussion, the answer.
 
 import Link from "next/link";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, type ReactNode, useState } from "react";
 
 import { getMyPlan } from "@/features/billing";
 import { errorText } from "@/shared/lib/api";
@@ -31,9 +31,14 @@ const STEP_TEXT: Record<string, string> = {
   writing: "The Strategist is writing the answer",
 };
 
-type Props = { chatId: string; businessId: string; onFinished: () => void };
+type Props = {
+  chatId: string;
+  businessId: string;
+  onFinished: () => void;
+  feedbackFor: (verdictId: string) => ReactNode; // the Helpful and Wrong buttons for an answer
+};
 
-export function AskBoard({ chatId, businessId, onFinished }: Props) {
+export function AskBoard({ chatId, businessId, onFinished, feedbackFor }: Props) {
   const mine = useLoad("my-plan", getMyPlan);
   const tokens = mine.data?.tokens ?? [];
   const [useToken, setUseToken] = useState(""); // empty: a session from the plan
@@ -138,7 +143,7 @@ export function AskBoard({ chatId, businessId, onFinished }: Props) {
           </span>
         </p>
       )}
-      {verdict && <VerdictView event={verdict} />}
+      {verdict && <VerdictView event={verdict} feedback={feedbackFor(verdict.verdict_id)} />}
       {newFacts > 0 && (
         <p>
           The board spotted {newFacts} new fact(s) about your business.{" "}

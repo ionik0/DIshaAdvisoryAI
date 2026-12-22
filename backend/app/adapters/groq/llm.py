@@ -10,11 +10,12 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 from typing import Any
 
 import httpx
 
-from app.core.ports import LLM, LLMBusyError, LLMError, LLMReply
+from app.core.ports import LLM, LLMBusyError, LLMError, LLMOutputError, LLMReply, Reasoning
 
 log = logging.getLogger(__name__)
 
@@ -38,7 +39,13 @@ class GroqLLM(LLM):
         )
 
     async def complete(
-        self, model: str, system: str, user: str, max_tokens: int, json_mode: bool
+        self,
+        model: str,
+        system: str,
+        user: str,
+        max_tokens: int,
+        json_mode: bool,
+        reasoning: Reasoning | None = None,
     ) -> LLMReply:
         body: dict[str, Any] = {
             "model": model,
@@ -51,6 +58,10 @@ class GroqLLM(LLM):
         }
         if json_mode:
             body["response_format"] = {"type": "json_object"}
+        if reasoning is not None:
+            # gpt-oss models think before answering, and that counts toward max_completion_tokens.
+            # With Groq's default ("medium") the JSON sometimes never came (json_validate_failed).
+            body["reasoning_effort"] = reasoning
 
         attempt = 0
         while True:  # ends by returning a reply or raising; at most max_retries + 1 tries
@@ -75,11 +86,28 @@ class GroqLLM(LLM):
                 attempt += 1
                 continue
             if response.status_code != 200:
-                raise LLMError(f"groq {response.status_code}")
+                code = _error_code(response)
+                log.warning("model refused",
+                            extra={"status": response.status_code, "model": model, "code": code})
+                if code == "json_validate_failed":
+                    raise LLMOutputError("the model did not write valid JSON")
+                raise LLMError(f"groq {response.status_code} {code}")
             return _read(response, model)
 
     async def close(self) -> None:
         await self._client.aclose()
+
+
+def _error_code(response: httpx.Response) -> str:
+    """Groq's short error code (for example json_validate_failed), for the log. Only a code made
+    of letters and underscores is kept: the error message itself may quote the model's text."""
+    try:
+        code = response.json()["error"]["code"]
+    except (ValueError, KeyError, TypeError):
+        return "unknown"
+    if isinstance(code, str) and re.fullmatch(r"[a-z_]{1,60}", code):
+        return code
+    return "unknown"
 
 
 def _wait_s(response: httpx.Response, attempt: int) -> float:

@@ -67,7 +67,9 @@ messages        (message_id PK, chat_id, business_id, seq, role, content, create
                 role founder|board; unique (chat_id, seq)
 verdicts        (verdict_id PK, chat_id, business_id, message_id, verdict, body_json, created_at)
                 built; the answer text is the board message; summary (up to 600 characters,
-                the rolling window) added with memory
+                the rolling window) added with memory; kb_chunk_ids (comma-separated IDs of
+                the KB passages the answer cites, up to 10), feedback (helpful|wrong, check
+                constraint) and feedback_at added 2026-12-23 (Helpful/Wrong buttons)
 agent_outputs   (output_id PK, verdict_id FK, business_id, agent, model, output_json,
                 input_tokens, output_tokens, created_at)   built
 chat_summaries  (chat_id PK, business_id, summary, embedding VECTOR, updated_at)

@@ -52,6 +52,7 @@ from app.features.quotas.routes import router as quotas_router
 from app.features.sessions.routes import router as sessions_router
 from app.features.users.routes import router as users_router
 from app.features.users.service import current_user
+from app.features.verdicts.routes import router as verdicts_router
 
 API_PREFIX = "/api"  # Caddy forwards /api/* to this app unchanged
 
@@ -135,6 +136,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     protected.include_router(sessions_router)
     protected.include_router(quotas_router)
     protected.include_router(boardroom_router)
+    protected.include_router(verdicts_router)
     protected.include_router(memory_router)
     protected.include_router(privacy_router)
     protected.include_router(billing_router)

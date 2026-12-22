@@ -11,7 +11,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, LiteralString
+from typing import Any, Literal, LiteralString
 
 Row = dict[str, Any]
 """One result row: lower-case column name -> value. Oracle NUMBER values arrive as Decimal."""
@@ -112,15 +112,32 @@ class LLMError(Exception):
     """The provider answered with an error or a reply we can't read."""
 
 
+class LLMOutputError(LLMError):
+    """The provider refused the model's own reply as malformed (Groq: json_validate_failed, the
+    model did not write valid JSON). Callers treat it like a reply in the wrong format: an
+    executive is left out, the Strategist's verdict gets its one retry."""
+
+
+Reasoning = Literal["low", "medium", "high"]
+
+
 class LLM(ABC):
     """A chat model API (Groq today; paid providers later, chosen per plan)."""
 
     @abstractmethod
     async def complete(
-        self, model: str, system: str, user: str, max_tokens: int, json_mode: bool
+        self,
+        model: str,
+        system: str,
+        user: str,
+        max_tokens: int,
+        json_mode: bool,
+        reasoning: Reasoning | None = None,
     ) -> LLMReply:
         """One model call: system instructions, one user message, at most `max_tokens` out.
-        With json_mode the model is asked for a single JSON object."""
+        With json_mode the model is asked for a single JSON object. `reasoning` sets how much a
+        reasoning model thinks first (its hidden reasoning counts toward `max_tokens`); None
+        keeps the provider's default."""
 
     @abstractmethod
     async def close(self) -> None:
@@ -211,6 +228,14 @@ class KnowledgeBase(ABC):
     @abstractmethod
     async def delete_business(self, business_id: str) -> int:
         """Remove the business's files and feedback from the KB for good. Cannot be undone."""
+
+    @abstractmethod
+    async def send_feedback(
+        self, business_id: str, chunk_ids: Sequence[str], verdict: str, note: str | None
+    ) -> int:
+        """The founder pressed Helpful or Wrong under an answer that cited these KB passages (at
+        most 10). A new click replaces the earlier one. Returns how many passages were saved.
+        Raises KnowledgeBaseError (also when a passage is no longer visible to the business)."""
 
     @abstractmethod
     async def close(self) -> None:

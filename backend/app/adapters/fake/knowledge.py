@@ -9,11 +9,15 @@ The privacy calls (hide, restore, delete) have their own queue and record:
     kb.privacy_answers.append(KnowledgeBaseError("kb down"))  # the next privacy call raises
     assert kb.privacy_calls == [("delete", "b" * 32)]
 With an empty queue each one answers 0 passages.
+
+Feedback works the same way: kb.feedback_answers and kb.feedback_calls (FeedbackCall).
+With an empty queue it answers that every passage was saved.
 """
 
 from __future__ import annotations
 
 from collections import deque
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -30,12 +34,22 @@ class KbCall:
     include_private: bool
 
 
+@dataclass(frozen=True)
+class FeedbackCall:
+    business_id: str
+    chunk_ids: tuple[str, ...]
+    verdict: str
+    note: str | None
+
+
 class FakeKnowledgeBase(KnowledgeBase):
     def __init__(self) -> None:
         self.calls: list[KbCall] = []
         self.answers: deque[Any] = deque()
         self.privacy_calls: list[tuple[str, str]] = []  # (action, business_id), in order
         self.privacy_answers: deque[Any] = deque()  # int (passages) or an Exception
+        self.feedback_calls: list[FeedbackCall] = []
+        self.feedback_answers: deque[Any] = deque()  # int (saved) or an Exception
         self.closed = False
 
     async def retrieve(
@@ -61,6 +75,15 @@ class FakeKnowledgeBase(KnowledgeBase):
 
     async def delete_business(self, business_id: str) -> int:
         return self._privacy("delete", business_id)
+
+    async def send_feedback(
+        self, business_id: str, chunk_ids: Sequence[str], verdict: str, note: str | None
+    ) -> int:
+        self.feedback_calls.append(FeedbackCall(business_id, tuple(chunk_ids), verdict, note))
+        answer = self.feedback_answers.popleft() if self.feedback_answers else len(chunk_ids)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
 
     def _privacy(self, action: str, business_id: str) -> int:
         self.privacy_calls.append((action, business_id))

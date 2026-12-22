@@ -193,3 +193,30 @@ async def test_the_same_figure_without_its_tag_is_sent_back_once(world):
 
     assert events[-1][0] == "verdict"
     assert "38.5" in world.llm.calls[3].user and "tag" in world.llm.calls[3].user
+
+
+async def test_the_kb_passages_the_verdict_cites_are_saved_with_it(world):
+    cited = KbPassage(label="[Case Studies: Sample Brand, Mar 2026]",
+                      chunk_id="11111111-1111-4111-8111-111111111111", text="SAMPLE",
+                      indicative=False)
+    unused = KbPassage(label="[Guides: Other Source, Feb 2026]",
+                       chunk_id="22222222-2222-4222-9222-222222222222", text="SAMPLE",
+                       indicative=False)
+    world.kb.answers.append(KbResult(passages=(cited, unused)))
+    answer = "Start at one college, as one brand did [Case Studies: Sample Brand, Mar 2026]."
+    world.llm.answers.extend([_plan_with_query(["cmo"], "q"), _finding(), _verdict(answer)])
+    world.saves_two_messages()
+
+    await world.run()
+
+    [insert] = [c for c in world.sessions_db.calls if c.sql.startswith("INSERT INTO verdicts")]
+    # Only the passage whose tag is in the answer: Helpful or Wrong goes to that one.
+    assert insert.params["kb_chunk_ids"] == cited.chunk_id
+
+
+async def test_a_verdict_without_kb_passages_saves_no_ids(world):
+    world.llm.answers.extend([_plan_with_query(["cmo"], "q"), _finding(), _verdict()])
+    world.saves_two_messages()
+    await world.run(kb=None)
+    [insert] = [c for c in world.sessions_db.calls if c.sql.startswith("INSERT INTO verdicts")]
+    assert insert.params["kb_chunk_ids"] is None

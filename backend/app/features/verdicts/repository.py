@@ -1,18 +1,20 @@
 """Sessions-DB access for verdicts: the verdict and each agent's work behind it.
 
-Every row carries business_id (CLAUDE.md rule 9). Rows are only added.
+Every row carries business_id (CLAUDE.md rule 9), and every statement filters by it. Rows are
+only added; the one change allowed is the founder's Helpful or Wrong on a verdict.
 """
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import LiteralString
 
 from app.core.ports import Database, Row
 
 _INSERT_VERDICT: LiteralString = (
     "INSERT INTO verdicts (verdict_id, chat_id, business_id, message_id, verdict, body_json, "
-    "summary) VALUES (:verdict_id, :chat_id, :business_id, :message_id, :verdict, :body_json, "
-    ":summary)"
+    "summary, kb_chunk_ids) VALUES (:verdict_id, :chat_id, :business_id, :message_id, :verdict, "
+    ":body_json, :summary, :kb_chunk_ids)"
 )
 
 _RECENT_SUMMARIES: LiteralString = (
@@ -42,3 +44,44 @@ async def recent_summaries(
 async def add_agent_outputs(sessions_db: Database, rows: list[dict[str, object]]) -> None:
     """All of one session's agent outputs in one round trip (rule 36)."""
     await sessions_db.execute_many(_INSERT_AGENT_OUTPUT, rows)
+
+
+# --- Helpful or Wrong -------------------------------------------------------------------------
+
+_GET_FOR_FEEDBACK: LiteralString = (
+    "SELECT verdict_id, kb_chunk_ids, feedback FROM verdicts "
+    "WHERE verdict_id = :verdict_id AND chat_id = :chat_id AND business_id = :business_id"
+)
+
+_SET_FEEDBACK: LiteralString = (
+    "UPDATE verdicts SET feedback = :feedback, feedback_at = :now "
+    "WHERE verdict_id = :verdict_id AND business_id = :business_id"
+)
+
+_FEEDBACK_OF_CHAT: LiteralString = (
+    "SELECT verdict_id, message_id, feedback FROM verdicts "
+    "WHERE chat_id = :chat_id AND business_id = :business_id "
+    "ORDER BY created_at DESC FETCH FIRST :limit ROWS ONLY"
+)
+
+
+async def get_for_feedback(
+    sessions_db: Database, verdict_id: str, chat_id: str, business_id: str
+) -> Row | None:
+    params = {"verdict_id": verdict_id, "chat_id": chat_id, "business_id": business_id}
+    return await sessions_db.fetch_one(_GET_FOR_FEEDBACK, params)
+
+
+async def set_feedback(
+    sessions_db: Database, verdict_id: str, business_id: str, feedback: str, now: datetime
+) -> int:
+    params = {"verdict_id": verdict_id, "business_id": business_id, "feedback": feedback,
+              "now": now}
+    return await sessions_db.execute(_SET_FEEDBACK, params)
+
+
+async def feedback_of_chat(
+    sessions_db: Database, chat_id: str, business_id: str, limit: int
+) -> list[Row]:
+    params = {"chat_id": chat_id, "business_id": business_id}
+    return await sessions_db.fetch_all(_FEEDBACK_OF_CHAT, params, limit=limit)

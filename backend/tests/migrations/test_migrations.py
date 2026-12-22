@@ -84,6 +84,7 @@ def test_full_schema_sql():
         assert f"CREATE TABLE {table} (" in alpha
     assert "CREATE TABLE messages (" in _sql("sessions")
     assert "CREATE TABLE deletion_records (" in _sql("maint")
+    assert "ALTER TABLE verdicts ADD feedback VARCHAR2(10 CHAR)" in _sql("sessions")
 
 
 def test_deletion_records_hold_an_id_a_kind_and_a_date_only():

@@ -56,7 +56,7 @@ If `pnpm` fails with "Cannot find matching keyid", your corepack is too old. Use
 | `/plans/paid/[id]` | Where Razorpay sends you back: checks the payment every 3 seconds, about 10 times | yes, and the Razorpay keys |
 | `/businesses` | Consent screen, your businesses, New Business form | yes |
 | `/businesses/[id]` | One business: its sessions, its facts (confirm or reject), and "Delete this business" (type its name) | yes |
-| `/sessions/[id]` | Messages, ask the board with live progress, the verdict | yes, and `GROQ_API_KEY` |
+| `/sessions/[id]` | Messages, ask the board with live progress, the verdict, Helpful / Wrong buttons (optional note after Wrong) | yes, and `GROQ_API_KEY` |
 | `/usage` | Sessions and quick tasks used and left, fair use today | yes, and Redis |
 | `/account` | Delete my account (type DELETE). No consent needed | yes |
 

@@ -127,7 +127,9 @@ Requests older or newer than `SIGNATURE_MAX_AGE_S` (60) are refused, and a nonce
   10], "verdict": "helpful" | "wrong", "note"?: up to 500 characters}`. Don't call it when the answer
   cited no KB passage (web or general guidance only); a passage the business can't see answers 404.
   The KB stores feedback on its passages only; feedback on the whole answer, if built, is the
-  backend's, in its maint database. The maintenance pages show `GET /feedback/summary` (counts per
+  backend's, in its maint database. Built in the backend 2026-12-23: the choice is saved on the
+  verdict row in the sessions DB (not the maint database), and `/feedback` is called only when the
+  answer cited KB passages and the choice changed or a note was given. The maintenance pages show `GET /feedback/summary` (counts per
   shared passage, no business IDs, no notes) instead of keeping their own copy.
 - **Other buttons under the answer (asked for by the user, ANSWERS 108; backend and frontend work,
   not the KB):** **Copy** (frontend only: copies the answer text); **Make a branch** (backend

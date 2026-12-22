@@ -19,8 +19,9 @@ from functools import lru_cache
 from fastapi import Request
 from pydantic import ValidationError
 
-from app.core.ports import LLM, LLMBusyError, Redactor
+from app.core.ports import LLM, LLMBusyError, LLMOutputError, Redactor
 from app.features.agents.config import (
+    FINDING_LIST_LIMITS,
     MAX_BACKGROUND_CHARS,
     MAX_BUSINESS_CHARS,
     MAX_INPUT_TOKENS,
@@ -28,6 +29,7 @@ from app.features.agents.config import (
     PROMPT_FILES,
     PROMPTS_DIR,
     SPECIALIST_MODELS,
+    SPECIALIST_REASONING,
 )
 from app.features.agents.models import (
     AgentFinding,
@@ -35,6 +37,7 @@ from app.features.agents.models import (
     BoardContext,
     Calculation,
     CalculationRequest,
+    Confidence,
 )
 from app.features.calculators import service as calculators
 from app.features.plans.service import AgentRole, Plan
@@ -96,7 +99,11 @@ def system_prompt(role: AgentRole) -> str:
         text = (PROMPTS_DIR / name).read_text(encoding="utf-8")
         return _HTML_COMMENT.sub("", text).strip()  # drop the DRAFT note
 
-    common = read("common.md").replace("{calculators}", ", ".join(calculators.CALCULATOR_NAMES))
+    calculator_lines = [
+        f"   - {name}: {', '.join(inputs)}"
+        for name, inputs in calculators.CALCULATOR_INPUTS.items()
+    ]
+    common = read("common.md").replace("{calculators}", "\n".join(calculator_lines))
     return f"{common}\n\n{read(PROMPT_FILES[role])}"
 
 
@@ -154,7 +161,12 @@ async def run_agent(llm: LLM, role: AgentRole, plan: Plan, context: BoardContext
     user = board_message(system, context)
 
     started = time.perf_counter()
-    reply = await llm.complete(model, system, user, MAX_OUTPUT_TOKENS, json_mode=True)
+    try:
+        reply = await llm.complete(model, system, user, MAX_OUTPUT_TOKENS, json_mode=True,
+                                   reasoning=SPECIALIST_REASONING)
+    except LLMOutputError as exc:  # the provider refused the reply as broken JSON
+        log.warning("agent answer refused", extra={"role": role.value})
+        raise AgentOutputError(role) from exc
     finding = _parse(role, reply.text)
     calculations = [_calculate(request) for request in finding.calculations]
     log.info(
@@ -180,10 +192,33 @@ async def run_agent(llm: LLM, role: AgentRole, plan: Plan, context: BoardContext
 def _parse(role: AgentRole, text: str) -> AgentFinding:
     """The model's text must be exactly one AgentFinding JSON object (rule 30)."""
     try:
-        return AgentFinding.model_validate(json.loads(text))
+        return AgentFinding.model_validate(_fit_limits(role, json.loads(text)))
     except (ValueError, ValidationError) as exc:
         log.warning("agent answer refused", extra={"role": role.value})
         raise AgentOutputError(role) from exc
+
+
+def _fit_limits(role: AgentRole, data: object) -> object:
+    """Keep the first items of an over-long list and count a missing confidence as "low".
+
+    The model often writes a point or two too many, and refusing the whole answer for that
+    lost the executive. Everything else (extra fields, wrong types, text over its limit) is
+    still refused by AgentFinding."""
+    if not isinstance(data, dict):
+        return data  # AgentFinding refuses it
+    fitted: list[str] = []
+    for name, limit in FINDING_LIST_LIMITS.items():
+        value = data.get(name)
+        if isinstance(value, list) and len(value) > limit:
+            data[name] = value[:limit]
+            fitted.append(name)
+    if "confidence" not in data:
+        data["confidence"] = Confidence.LOW.value  # unsure, so the Strategist weighs it less
+        fitted.append("confidence")
+    if fitted:
+        # Field names only, never the text (rule 26).
+        log.info("agent answer fitted", extra={"role": role.value, "fields": ",".join(fitted)})
+    return data
 
 
 def _calculate(request: CalculationRequest) -> Calculation:

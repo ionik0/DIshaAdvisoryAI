@@ -1,5 +1,7 @@
 // The board's one consolidated answer with its verdict. Text only (React escapes it).
 
+import type { ReactNode } from "react";
+
 import { agentName } from "@/shared/lib/format";
 
 import type { VerdictEvent, VerdictKind } from "../types";
@@ -10,7 +12,12 @@ const VERDICT_TEXT: Record<VerdictKind, string> = {
   not_viable: "Not viable",
 };
 
-export function VerdictView({ event }: { event: VerdictEvent }) {
+type Props = {
+  event: VerdictEvent;
+  feedback?: ReactNode; // the Helpful and Wrong buttons for this answer
+};
+
+export function VerdictView({ event, feedback }: Props) {
   const v = event.verdict;
   return (
     <section className="my-10 border-t-2 border-rule pt-6">
@@ -39,6 +46,7 @@ export function VerdictView({ event }: { event: VerdictEvent }) {
           </ul>
         </>
       )}
+      {feedback}
       <p className="mt-8 border-t pt-4 text-xs text-muted-foreground">
         Decision support only, not legal, tax or investment advice.
       </p>

@@ -45,6 +45,7 @@ from app.core.ports import (
     KnowledgeBase,
     LLMBusyError,
     LLMError,
+    LLMOutputError,
     Redactor,
 )
 from app.features.agents import service as agents
@@ -54,9 +55,11 @@ from app.features.boardroom.config import (
     HISTORY_MESSAGES,
     HISTORY_QUESTION_CHARS,
     PLAN_MAX_TOKENS,
+    PLAN_REASONING,
     PROMPTS_DIR,
     STRATEGIST_MODELS,
     VERDICT_MAX_TOKENS,
+    VERDICT_REASONING,
 )
 from app.features.boardroom.models import StrategistPlan
 from app.features.businesses import service as businesses
@@ -203,10 +206,11 @@ async def _plan(llm: LLM, plan: Plan, context: BoardContext) -> StrategistPlan:
     allowed = {role.value: role for role in plan.agents if role is not AgentRole.STRATEGIST}
     system = _prompt("strategist_plan.md").replace("{agents}", ", ".join(allowed))
     user = agents.board_message(system, context)
-    reply = await llm.complete(_strategist_model(plan), system, user, PLAN_MAX_TOKENS, True)
     try:
+        reply = await llm.complete(_strategist_model(plan), system, user, PLAN_MAX_TOKENS, True,
+                                   reasoning=PLAN_REASONING)
         answer = StrategistPlan.model_validate(json.loads(reply.text))
-    except (ValueError, ValidationError) as exc:
+    except (ValueError, ValidationError, LLMOutputError) as exc:
         raise BoardFailedError("plan in the wrong format") from exc
 
     # Keep only executives on the plan, each once; drop anything else the model wrote.
@@ -238,10 +242,11 @@ async def _verdict(
     model = _strategist_model(plan)
     note = ""
     for attempt in range(2):
-        reply = await llm.complete(model, system, user + note, VERDICT_MAX_TOKENS, True)
         try:
+            reply = await llm.complete(model, system, user + note, VERDICT_MAX_TOKENS, True,
+                                       reasoning=VERDICT_REASONING)
             verdict = verdicts.parse(reply.text)
-        except VerdictOutputError:
+        except (VerdictOutputError, LLMOutputError):  # broken JSON, ours or the provider's check
             note = "\n\nYour last reply was not the required JSON object. Reply with it only."
             continue
         bad_numbers = verdicts.unverified_numbers(verdict, sources, figures, tags)
@@ -391,9 +396,10 @@ async def run(
 
         await sessions.add_message(board.databases, chat, Role.FOUNDER, question)
         message = await sessions.add_message(board.databases, chat, Role.BOARD, verdict.answer)
+        cited = knowledge.cited_chunk_ids(found.values(), verdicts.all_text(verdict))
         verdict_id = await verdicts.save(
             board.databases, chat.messages_db, chat.chat_id, chat.business_id,
-            message.message_id, verdict, results,
+            message.message_id, verdict, results, kb_chunk_ids=cited,
         )
         keep_quota = True
         yield sse(

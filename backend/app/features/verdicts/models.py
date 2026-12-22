@@ -1,4 +1,5 @@
-"""Models for verdicts: the one answer the founder sees, in a strict shape (CLAUDE.md rule 19)."""
+"""Models for verdicts: the one answer the founder sees, in a strict shape (CLAUDE.md rule 19),
+and the founder's Helpful or Wrong on it."""
 
 from __future__ import annotations
 
@@ -6,6 +7,8 @@ from enum import StrEnum
 from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+
+from app.core.models import InputModel
 
 Short = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]
 
@@ -53,3 +56,39 @@ class Verdict(BaseModel):
     # and facts spotted in the question. Both ride on the same model call.
     summary: str = Field(default="", max_length=600)
     new_facts: list[NewFact] = Field(default_factory=list, max_length=10)
+
+
+# --- Helpful or Wrong (feature 3) -------------------------------------------------------------
+
+
+class FeedbackChoice(StrEnum):
+    HELPFUL = "helpful"
+    WRONG = "wrong"
+
+
+# The KB takes notes of 1 to 500 characters (kb feedback/models.py). Spaces around it are
+# dropped; a note of spaces only counts as no note.
+FeedbackNote = Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)]
+
+
+class FeedbackInput(InputModel):
+    """POST /api/sessions/{chat_id}/verdicts/{verdict_id}/feedback."""
+
+    verdict: FeedbackChoice
+    note: FeedbackNote | None = None  # for example "this GST rate changed last month"
+
+
+class FeedbackOut(BaseModel):
+    """The founder's choice, as saved."""
+
+    verdict_id: str
+    feedback: FeedbackChoice
+
+
+class AnswerFeedbackOut(BaseModel):
+    """One answer of a session and the founder's choice on it (null: none yet). The frontend
+    matches it to the board message by message_id."""
+
+    verdict_id: str
+    message_id: str
+    feedback: FeedbackChoice | None

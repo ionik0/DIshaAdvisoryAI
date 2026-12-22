@@ -34,3 +34,14 @@ export type VerdictEvent = {
 };
 
 export type Step = { text: string; done: boolean };
+
+// Helpful or Wrong under an answer (backend: app/features/verdicts/models.py).
+export type FeedbackChoice = "helpful" | "wrong";
+
+export type AnswerFeedback = {
+  verdict_id: string;
+  message_id: string; // the board message this answer belongs to
+  feedback: FeedbackChoice | null; // null: not chosen yet
+};
+
+export type FeedbackSaved = { verdict_id: string; feedback: FeedbackChoice };

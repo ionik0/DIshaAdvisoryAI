@@ -23,7 +23,7 @@ from datetime import UTC, date, datetime, time, timedelta, timezone
 from decimal import Decimal
 
 from app.core.db import Databases, DatabaseUnavailableError
-from app.core.ports import LLM, LLMReply
+from app.core.ports import LLM, LLMReply, Reasoning
 from app.core.security import ApiError
 from app.features.usage import repository
 from app.features.usage.config import COST_PLACES, PRICES
@@ -74,9 +74,11 @@ class Meter(LLM):
         self.totals: dict[str, ModelTotals] = {}
 
     async def complete(
-        self, model: str, system: str, user: str, max_tokens: int, json_mode: bool
+        self, model: str, system: str, user: str, max_tokens: int, json_mode: bool,
+        reasoning: Reasoning | None = None,
     ) -> LLMReply:
-        reply = await self._llm.complete(model, system, user, max_tokens, json_mode)
+        reply = await self._llm.complete(model, system, user, max_tokens, json_mode,
+                                         reasoning=reasoning)
         # Keyed by the model we asked for, which is how config.PRICES names it.
         totals = self.totals.setdefault(model, ModelTotals())
         totals.calls += 1

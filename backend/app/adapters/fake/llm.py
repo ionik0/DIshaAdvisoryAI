@@ -11,7 +11,7 @@ from collections import deque
 from dataclasses import dataclass
 from typing import Any
 
-from app.core.ports import LLM, LLMReply
+from app.core.ports import LLM, LLMReply, Reasoning
 
 
 @dataclass(frozen=True)
@@ -21,6 +21,7 @@ class LLMCall:
     user: str
     max_tokens: int
     json_mode: bool
+    reasoning: Reasoning | None = None
 
 
 class FakeLLM(LLM):
@@ -30,9 +31,15 @@ class FakeLLM(LLM):
         self.closed = False
 
     async def complete(
-        self, model: str, system: str, user: str, max_tokens: int, json_mode: bool
+        self,
+        model: str,
+        system: str,
+        user: str,
+        max_tokens: int,
+        json_mode: bool,
+        reasoning: Reasoning | None = None,
     ) -> LLMReply:
-        self.calls.append(LLMCall(model, system, user, max_tokens, json_mode))
+        self.calls.append(LLMCall(model, system, user, max_tokens, json_mode, reasoning))
         answer = self.answers.popleft() if self.answers else "{}"
         if isinstance(answer, Exception):
             raise answer

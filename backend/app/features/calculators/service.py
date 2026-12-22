@@ -34,6 +34,7 @@ from app.features.calculators.models import (
 )
 
 __all__ = [
+    "CALCULATOR_INPUTS",
     "CALCULATOR_NAMES",
     "UnknownCalculatorError",
     "run_by_name",
@@ -395,6 +396,11 @@ _BY_NAME = {
     "cac_payback": (CacPaybackInput, cac_payback),
 }
 CALCULATOR_NAMES: tuple[str, ...] = tuple(_BY_NAME)
+# Each calculator's exact input names, for the agents' prompt: the input models refuse any
+# other name, so a model that has to guess the names gets every calculation refused.
+CALCULATOR_INPUTS: dict[str, tuple[str, ...]] = {
+    name: tuple(input_model.model_fields) for name, (input_model, _) in _BY_NAME.items()
+}
 
 
 class UnknownCalculatorError(ValueError):

@@ -40,6 +40,43 @@ Ask the user before acting on any of these.
 18. **Old deletion records:** `deletion_records` grows by one row per removed business or account.
     Rows could be removed once no backup can still hold that business (the longest backup
     retention). Not decided; nothing is removed for now.
+19. **Number check versus simple sums:** with a real model the verdict often adds a number it
+    worked out itself from allowed ones (rent + other costs; 3,334 cups a month as "about 111 a
+    day"; price minus cost per cup). Rule 19 blocks these, so after the one retry the session fails
+    (about 3 of 4 tries on such questions on 2026-12-23). To decide: let the code accept a number
+    that is exactly a sum, difference, product or ratio of two allowed numbers (code checks the
+    maths, so rule 19 still holds), add calculators for these, or keep the check as it is.
+
+## 2026-12-23: Helpful/Wrong feedback is saved on the verdict row and sent to the KB
+
+- **Decision:** the founder's choice (`helpful` or `wrong`) and its time are two columns on
+  `verdicts` in the sessions DB, next to the IDs of the KB passages the answer cites
+  (`kb_chunk_ids`, at most 10, only those whose tag appears in the answer). The KB's `/feedback`
+  gets those IDs, the choice and the optional note (personal details removed). The note itself is
+  not stored by the backend.
+- **Why:** the choice belongs to one answer of one business, so it lives with the answer and is
+  deleted with it (DPDP job). The KB keeps its own counts per passage (kb/CLAUDE.md), so the backend
+  needs no feedback table and no copy in the Maint DB.
+- **Consequence:** one additive migration on the sessions DB. Pressing again changes the choice; the
+  KB is called again only if the choice changed or a note was given. A KB failure never loses the
+  choice (it is saved first).
+
+## 2026-12-23: Low reasoning for every board call; an agent's over-long lists are cut
+
+- **Decision:** the plan, the agents and the verdict ask Groq for `reasoning_effort: "low"`. A Groq
+  `json_validate_failed` refusal counts as a bad answer (agent left out, plan fails, verdict gets
+  its retry), not a crash. An agent's list longer than its limit keeps its first items, and a
+  missing confidence counts as "low"; everything else outside `AgentFinding` is still refused. The
+  agents' prompt lists each calculator with its exact input names.
+- **Why:** measured on 2026-12-23 with SAMPLE questions. With Groq's default reasoning the hidden
+  thinking used most of the 1,500 output tokens: Groq refused 2 of 6 agent answers and every
+  verdict of a real session as cut-off JSON. With "low": no refusals, about a third of the tokens.
+  The 20b model wrote too many points, or left out confidence, in most answers at every reasoning
+  level, and refusing those lost the executive. Without the input names every calculation was
+  refused, because the model guessed the names.
+- **Consequence:** fewer tokens per session (helps the 8,000 tokens a minute free limit). If answer
+  quality drops, the verdict's level can go back up only together with a larger output budget
+  (rule 17 would need changing). The number check is unchanged (open question 19).
 
 ## 2026-12-22: Privacy reaches the KB; deletion records in the Maint DB; reapply after a restore
 

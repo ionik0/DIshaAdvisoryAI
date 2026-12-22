@@ -88,7 +88,8 @@ never hardcoded. Founders on Pro may swap the model per agent between options of
 
 - **Free plan** (Groq free tier, about 30 requests/min, 1,000 requests/day and 200K tokens/day per model):
   Strategist `openai/gpt-oss-120b`; specialists and guardrails `openai/gpt-oss-20b`. Both accept
-  `reasoning_effort` (low / medium / high).
+  `reasoning_effort` (low / medium / high). Every board call uses "low": hidden reasoning counts
+  toward the 1,500 output tokens, and with the default the JSON got cut off (DECISIONS 2026-12-23).
 - **Premium** (S): GPT-6 Sol, Claude Sonnet 5.5, Gemini 4 Hydrogen.
 - **Standard** (S): GPT-6.1 Terra, DeepSeek V4-Pro on a non-China host, Nemotron 3 Ultra, or Groq free when
   it has spare capacity.

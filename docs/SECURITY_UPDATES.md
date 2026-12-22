@@ -29,6 +29,21 @@ as any security work (CLAUDE.md rules 21-33). File paths are relative to `backen
 | Dependency vulnerability scanning | Not yet (a new tool needs the user's OK). |
 | Infra hardening (CIS) | Not yet (no infra built). |
 
+## 2026-12-23: Helpful/Wrong feedback; model refusals and fitted agent answers
+
+No new packages.
+
+| Control | What it does | Files | Standards |
+|---|---|---|---|
+| Input limits | Body is `FeedbackInput` (extends `InputModel`, unknown fields refused): `verdict` is `helpful` or `wrong`, `note` up to 500 characters, trimmed. Path IDs must be 32 hex characters; `limit` 1-100. Bad input gets a 422. | `features/verdicts/models.py`, `features/verdicts/routes.py` | rule 22; ASVS V2 |
+| Ownership | Sign-in and consent required. The session must be yours (`sessions.get_chat`, else 404); the verdict is read and updated with `WHERE verdict_id AND business_id`, so another business's answer gives 404 "Answer not found.", never 403. | `features/verdicts/routes.py`, `features/verdicts/repository.py` | rule 9, 23; API1 |
+| Note redacted, not stored | The note goes through Presidio before it is sent to the KB (the KB redacts it again); the backend never saves it. | `features/verdicts/service.py` | rule 11; DPDP |
+| Passage IDs from our records only | The KB gets only passage IDs saved with the verdict when the answer was written (UUID4 format checked, at most 10, only those cited in the answer); the browser never sends IDs. The KB's reply is checked (`saved` 0-10). | `features/knowledge/service.py`, `adapters/kb_client/client.py` | rule 29, 30; API3 |
+| KB failure is safe | The choice is saved before the KB call; a KB error is logged as a warning and the founder still gets success. | `features/verdicts/service.py` | rule 28 |
+| SQL | Bind variables only; UPDATE keyed by `verdict_id` and `business_id`; the list uses `FETCH FIRST :limit ROWS ONLY`. Additive migration (three columns and a check constraint). | `features/verdicts/repository.py`, `migrations/sessions/versions/2026_12_22_8b5e2d1f6c47_add_verdict_feedback.py` | rule 21, 36; Rule 0 |
+| Logs | Feedback logs the choice and the number of passages; never the note or IDs. Groq refusals log the status, model and Groq's short error code (only `[a-z_]` codes up to 60 characters, else "unknown"); never Groq's message, which can quote the model's text. Fitted agent answers log the field names only. | `features/verdicts/service.py`, `adapters/groq/llm.py`, `features/agents/service.py` | rule 26 |
+| Model output still untrusted | Groq's `json_validate_failed` becomes `LLMOutputError` (a bad answer, not a crash). Cutting an over-long list or setting a missing confidence to "low" is the only fitting; extra fields, wrong types and over-long text are still refused. | `adapters/groq/llm.py`, `features/agents/service.py`, `features/boardroom/service.py` | rule 30; LLM05 |
+
 ## 2026-12-22: Privacy job reaches the KB; deletion records; reapply after a restore
 
 No new packages. Delete code (Rule 0): both developers review before merge.

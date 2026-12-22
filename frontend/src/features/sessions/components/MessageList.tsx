@@ -1,11 +1,19 @@
 // The messages of one session, oldest first. Text only: React escapes it, so nothing in a
 // message (including model output) can run as HTML (CLAUDE.md rule 30).
 
+import type { ReactNode } from "react";
+
 import { dateTime } from "@/shared/lib/format";
 
 import type { Message } from "../types";
 
-export function MessageList({ messages }: { messages: Message[] }) {
+type Props = {
+  messages: Message[];
+  // Shown under a message, for example the Helpful and Wrong buttons under a board answer.
+  footer?: (message: Message) => ReactNode;
+};
+
+export function MessageList({ messages, footer }: Props) {
   if (messages.length === 0) {
     return <p className="text-sm text-muted-foreground">No messages yet. Ask the board below.</p>;
   }
@@ -24,6 +32,7 @@ export function MessageList({ messages }: { messages: Message[] }) {
             {message.role === "founder" ? "You" : "Board"}, {dateTime(message.created_at)}
           </div>
           <p className="text-keep mt-2 max-w-3xl leading-relaxed">{message.content}</p>
+          {footer?.(message)}
         </li>
       ))}
     </ol>

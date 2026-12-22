@@ -11,7 +11,7 @@ from app.adapters.fake.database import FakeDatabase
 from app.adapters.fake.llm import FakeLLM
 from app.adapters.fake.redactor import FakeRedactor
 from app.core.db import Databases, DatabaseUnavailableError
-from app.core.ports import LLMBusyError
+from app.core.ports import LLMBusyError, LLMOutputError
 from app.features.boardroom import service
 from app.features.plans import service as plans
 from app.features.plans.service import ModelTier
@@ -380,3 +380,41 @@ def test_every_approved_model_has_a_price():
         except service.BoardFailedError:
             continue  # paid models not approved yet
         assert all(usage.price_known(model) for model in models)
+
+
+# --- JSON refused by the provider (Groq json_validate_failed) ---------------------------------
+
+
+def _refused() -> LLMOutputError:
+    return LLMOutputError("the model did not write valid JSON")
+
+
+async def test_every_call_thinks_little_so_the_json_fits(world):
+    world.llm.answers.extend([_plan(["cmo"]), _finding(), _verdict()])
+    world.saves_two_messages()
+    await world.run()
+    assert [c.reasoning for c in world.llm.calls] == ["low", "low", "low"]
+
+
+async def test_a_refused_agent_answer_leaves_only_that_agent_out(world):
+    world.llm.answers.extend([_plan(["cmo", "funding_finder"]), _refused(), _finding(), _verdict()])
+    world.saves_two_messages()
+    events = await world.run()
+    done = [data for name, data in events if name == "agent_done"]
+    assert sorted(d["ok"] for d in done) == [False, True]
+    assert events[-1][0] == "verdict"
+
+
+async def test_a_refused_plan_fails_the_session_and_gives_the_quota_back(world):
+    world.llm.answers.append(_refused())
+    events = await world.run()
+    assert events[-1][1]["code"] == "board_failed"
+    assert world.refunded()
+
+
+async def test_a_refused_verdict_gets_the_one_retry(world):
+    world.llm.answers.extend([_plan(["cmo"]), _finding(), _refused(), _verdict()])
+    world.saves_two_messages()
+    events = await world.run()
+    assert events[-1][0] == "verdict"
+    assert "not the required JSON" in world.llm.calls[3].user

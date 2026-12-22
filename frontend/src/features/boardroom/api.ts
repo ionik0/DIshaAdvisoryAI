@@ -1,4 +1,6 @@
-import { apiStream } from "@/shared/lib/api";
+import { apiGet, apiPost, apiStream } from "@/shared/lib/api";
+
+import type { AnswerFeedback, FeedbackChoice, FeedbackSaved } from "./types";
 
 /** Ask the board one question. `onEvent` gets each streamed event in order. */
 export function askBoard(
@@ -9,4 +11,24 @@ export function askBoard(
 ): Promise<void> {
   const body = { question, use_token: useToken };
   return apiStream(`/api/sessions/${encodeURIComponent(chatId)}/ask`, body, onEvent);
+}
+
+function verdictsPath(chatId: string): string {
+  return `/api/sessions/${encodeURIComponent(chatId)}/verdicts`;
+}
+
+/** The answers of a session, each with the founder's Helpful or Wrong (newest first). */
+export function listAnswerFeedback(chatId: string): Promise<AnswerFeedback[]> {
+  return apiGet<AnswerFeedback[]>(verdictsPath(chatId));
+}
+
+/** Mark one answer Helpful or Wrong, with an optional note (up to 500 characters). */
+export function giveFeedback(
+  chatId: string,
+  verdictId: string,
+  verdict: FeedbackChoice,
+  note: string | null,
+): Promise<FeedbackSaved> {
+  const body = note ? { verdict, note } : { verdict };
+  return apiPost<FeedbackSaved>(`${verdictsPath(chatId)}/${encodeURIComponent(verdictId)}/feedback`, body);
 }
