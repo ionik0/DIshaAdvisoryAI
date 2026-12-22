@@ -7,9 +7,11 @@ Run from backend/ in PowerShell:   .\scripts\local-db.ps1
 What it does:
   1. Starts a container named disha-oracle-test from the gvenzl/oracle-free:slim image
      (downloads it the first time, about 1.5 GB). Port 1521 is opened on this PC only (127.0.0.1).
-  2. Creates two TEST users: DISHA_TEST (for the alpha tables) and DISHA_SESSIONS_TEST (for the
-     sessions tables). Names end in _TEST so nobody mistakes them for real data (CLAUDE.md Rule 0).
-  3. Applies our migrations to both.
+  2. Creates three TEST users: DISHA_TEST (for the alpha tables), DISHA_SESSIONS_TEST (for the
+     sessions tables) and DISHA_MAINT_TEST (for the maint tables: deletion records). Names end in
+     _TEST so nobody mistakes them for real data (CLAUDE.md Rule 0). DISHA_MAINT_TEST is also
+     added to a container made by an older version of this script.
+  3. Applies our migrations to all three.
   4. Starts a local Redis (Valkey) container named disha-valkey-test on 127.0.0.1:6379.
 It never deletes anything. If a container already exists, it is only started.
 To stop them later (data is kept):  docker stop disha-oracle-test disha-valkey-test
@@ -54,6 +56,16 @@ if ($isNew) {
     docker exec $Container createAppUser DISHA_SESSIONS_TEST $password FREEPDB1 | Out-Null
 }
 
+# The maint TEST user came later, so check for it (read-only) in every container, old or new.
+$MaintUser = "DISHA_MAINT_TEST"
+$checkSql = "set heading off feedback off`nalter session set container=FREEPDB1;`nselect count(*) from dba_users where username = '$MaintUser';`nexit`n"
+$maintExists = ($checkSql | docker exec -i $Container sqlplus -s / as sysdba | Out-String).Trim()
+$maintIsNew = $maintExists -eq "0"
+if ($maintIsNew) {
+    Write-Host "Creating the third test user $MaintUser (uses the password you just typed)..."
+    docker exec $Container createAppUser $MaintUser $password FREEPDB1 | Out-Null
+}
+
 # Redis for fair-use counters: Valkey (the BSD-licensed open-source Redis), on this PC only.
 $RedisContainer = "disha-valkey-test"
 $RedisImage = "valkey/valkey:9.2-alpine"
@@ -73,6 +85,9 @@ $env:DB_ALPHA_PASSWORD = $password
 $env:DB_SESSIONS_DSN = $Dsn
 $env:DB_SESSIONS_USER = "DISHA_SESSIONS_TEST"
 $env:DB_SESSIONS_PASSWORD = $password
+$env:DB_MAINT_DSN = $Dsn
+$env:DB_MAINT_USER = $MaintUser
+$env:DB_MAINT_PASSWORD = $password
 
 # Use the project's own Python (backend\.venv), so this works with or without the virtual
 # environment switched on, and without uv on the PATH.
@@ -85,6 +100,8 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "Alpha migrations failed (see above)." }
     & $Python -m alembic --name sessions upgrade head
     if ($LASTEXITCODE -ne 0) { throw "Sessions migrations failed (see above)." }
+    & $Python -m alembic --name maint upgrade head
+    if ($LASTEXITCODE -ne 0) { throw "Maint migrations failed (see above)." }
 } finally {
     Pop-Location
 }
@@ -101,7 +118,14 @@ Write-Host "DB_ALPHA_PASSWORD=<your password>"
 Write-Host "DB_SESSIONS_DSN=$Dsn"
 Write-Host "DB_SESSIONS_USER=DISHA_SESSIONS_TEST"
 Write-Host "DB_SESSIONS_PASSWORD=<your password>"
-Write-Host "REDIS_URL=redis://localhost:6379/0"
+Write-Host "DB_MAINT_DSN=$Dsn"
+Write-Host "DB_MAINT_USER=$MaintUser"
+if ($maintIsNew) {
+    Write-Host "DB_MAINT_PASSWORD=<the password you typed just now>"
+} else {
+    Write-Host "DB_MAINT_PASSWORD=<the password you typed when $MaintUser was created>"
+}
+Write-Host "REDIS_URL=redis://127.0.0.1:6379/0"
 Write-Host ""
 Write-Host "Then, from the backend folder, start the server:"
 Write-Host "  .\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --port 8000"

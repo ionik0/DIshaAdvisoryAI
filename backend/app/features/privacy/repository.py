@@ -1,6 +1,9 @@
 """DB access for privacy: marking businesses and accounts deleted, restoring them, and the only
 statements in the app that remove client data for good (DPDP deletion, CLAUDE.md Rule 0).
 
+It also keeps the deletion records in the Maint DB, and marks restored copies of removed
+businesses and accounts due again ("reapply"), so a restored backup can't bring them back.
+
 This is the single place that knows every table holding a founder's data
 (docs/DATA_MODEL.md, "Data protection"). When a feature adds a table with client data, add it
 here too, or the deletion job will fail on its foreign key and say so.
@@ -90,6 +93,21 @@ async def restore_business(
 
 async def get_deleted_user(alpha: Database, user_id: str) -> Row | None:
     return await alpha.fetch_one(_GET_DELETED_USER, {"user_id": user_id})
+
+
+_BUSINESSES_DELETED_WITH: LiteralString = (
+    "SELECT business_id FROM businesses WHERE user_id = :user_id AND deleted_at = :deleted_at "
+    "ORDER BY created_at FETCH FIRST :limit ROWS ONLY"
+)
+
+
+async def businesses_deleted_with(
+    alpha: Database, user_id: str, deleted_at: datetime, limit: int
+) -> list[str]:
+    """The businesses hidden together with the account (they carry its exact time)."""
+    params = {"user_id": user_id, "deleted_at": deleted_at}
+    rows = await alpha.fetch_all(_BUSINESSES_DELETED_WITH, params, limit=limit)
+    return [row["business_id"] for row in rows]
 
 
 async def restore_account(
@@ -212,3 +230,79 @@ async def unlink_payments(alpha: Database, user_id: str) -> int:
 
 async def delete_user(alpha: Database, user_id: str, cutoff: datetime) -> int:
     return await alpha.execute(_DELETE_USER, {"user_id": user_id, "cutoff": cutoff})
+
+
+# --- deletion records (the Maint DB) ----------------------------------------------------------
+# One row per business or account removed for good: its ID, its kind and the date, nothing else.
+# Kept in the Maint DB, so restoring Alpha or the KB from an older backup can't erase it.
+
+KIND_BUSINESS = "business"
+KIND_ACCOUNT = "account"
+
+# Saving a record twice keeps the first date (a run that stopped half way is run again).
+_RECORD_DELETION: LiteralString = (
+    "MERGE INTO deletion_records r "
+    "USING (SELECT :subject_id AS subject_id FROM dual) s ON (r.subject_id = s.subject_id) "
+    "WHEN NOT MATCHED THEN INSERT (subject_id, kind, removed_at) "
+    "VALUES (:subject_id, :kind, :removed_at)"
+)
+
+# Read page by page in ID order: each page starts after the last ID of the one before.
+_RECORDS_PAGE: LiteralString = (
+    "SELECT subject_id, kind FROM deletion_records WHERE subject_id > :after "
+    "ORDER BY subject_id FETCH FIRST :limit ROWS ONLY"
+)
+
+# Sorts before every business ID (hex) and every user ID (user_...). Not "", which Oracle
+# treats as NULL, so "subject_id > ''" would match nothing.
+FIRST_PAGE_AFTER = "!"
+
+
+async def record_deletion(
+    maint: Database, subject_id: str, kind: str, removed_at: datetime
+) -> None:
+    params = {"subject_id": subject_id, "kind": kind, "removed_at": removed_at}
+    await maint.execute(_RECORD_DELETION, params)
+
+
+async def deletion_records_page(maint: Database, after: str, limit: int) -> list[Row]:
+    return await maint.fetch_all(_RECORDS_PAGE, {"after": after}, limit=limit)
+
+
+# --- re-applying deletions after a restore ----------------------------------------------------
+# A restored backup can bring back a business or account that was already removed for good.
+# These mark it deleted again, with a time past the grace period, so the next "run --apply"
+# removes it through the same reviewed statements above. They never delete anything themselves.
+
+_BUSINESS_PRESENT: LiteralString = (
+    "SELECT business_id FROM businesses WHERE business_id = :business_id"
+)
+_USER_PRESENT: LiteralString = "SELECT user_id FROM users WHERE user_id = :user_id"
+
+_MARK_BUSINESS_DUE: LiteralString = (
+    "UPDATE businesses SET deleted_at = :due, updated_at = :now "
+    "WHERE business_id = :business_id AND (deleted_at IS NULL OR deleted_at > :due)"
+)
+_MARK_USER_DUE: LiteralString = (
+    "UPDATE users SET deleted_at = :due "
+    "WHERE user_id = :user_id AND (deleted_at IS NULL OR deleted_at > :due)"
+)
+
+
+async def business_present(alpha: Database, business_id: str) -> bool:
+    return await alpha.fetch_one(_BUSINESS_PRESENT, {"business_id": business_id}) is not None
+
+
+async def user_present(alpha: Database, user_id: str) -> bool:
+    return await alpha.fetch_one(_USER_PRESENT, {"user_id": user_id}) is not None
+
+
+async def mark_business_due(
+    alpha: Database, business_id: str, due: datetime, now: datetime
+) -> int:
+    params = {"business_id": business_id, "due": due, "now": now}
+    return await alpha.execute(_MARK_BUSINESS_DUE, params)
+
+
+async def mark_user_due(alpha: Database, user_id: str, due: datetime) -> int:
+    return await alpha.execute(_MARK_USER_DUE, {"user_id": user_id, "due": due})

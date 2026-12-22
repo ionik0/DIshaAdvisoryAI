@@ -13,7 +13,9 @@ Ask the user before acting on any of these.
    a light/dark toggle, built on shadcn/ui (see below).
 4. **Verdict size limit:** the system design says 6 KB; another note says "6008 Kb". Confirm with Disha.
 5. **"LD"** in the old backup list: assumed to mean the Alpha DB copy. Confirm.
-6. **Maintenance DB** structure is not decided.
+6. **Maintenance DB** structure is not decided beyond its first table, `deletion_records`
+   (2026-12-22, privacy). The Maint DB is itself backed up nightly: restoring it would lose records
+   newer than its backup, so never restore the Maint DB together with Alpha without checking.
 7. **Pay As You Go:** the system design suggests it later; the RAG repo rule says never. Current rule: not
    until Disha approves a paid step.
 8. ~~Groq tokens-per-minute~~ Answered 2026-12-03: 8,000 tokens a minute and 200,000 a day per model
@@ -35,6 +37,34 @@ Ask the user before acting on any of these.
 17. **How VM-A reaches the KB on VM-B:** the backend requires `KB_URL` to be `https://` in
     production (rule 29). If the private link between the VMs ends up as plain http over a
     private tunnel, this check must be revisited with the user.
+18. **Old deletion records:** `deletion_records` grows by one row per removed business or account.
+    Rows could be removed once no backup can still hold that business (the longest backup
+    retention). Not decided; nothing is removed for now.
+
+## 2026-12-22: Privacy reaches the KB; deletion records in the Maint DB; reapply after a restore
+
+- **Decision:** the DPDP job drives the KB with the same three steps as Alpha (kb/CLAUDE.md,
+  ANSWERS 121). The founder's delete calls `/privacy/hide` for each business; a KB that doesn't
+  answer is only logged, because the business is already hidden in Alpha and the job deletes the
+  files later. A restore calls `/privacy/restore` first and changes nothing if the KB fails, so the
+  two never disagree. The job saves a deletion record, then calls `/privacy/delete`, then removes
+  our own rows; a KB failure leaves that business (and its account) for the next run.
+- **Deletion records** (`deletion_records`: subject ID, `business` or `account`, date) live in the
+  **Maint DB**, on a different account from Alpha, so restoring Alpha or the KB from a backup can't
+  erase them. Accounts are recorded too, not only businesses as kb/CLAUDE.md first said: otherwise
+  a restored Alpha would bring back a removed person's user row, consent records and quotas. A
+  Clerk user ID is a random ID that points to nothing once Clerk deleted the account.
+- **reapply** never deletes rows itself: it marks restored copies due (a date past the 30 days)
+  and asks the KB to delete every recorded business again; the reviewed `run --apply` does the
+  rest. It runs by hand after any restore for now; daily runs wait for `infra/`.
+- **Fail closed:** `run --apply` refuses to start without the Maint DB in every environment, and
+  without the KB in production. Restores refuse without the KB in production. Development may run
+  without the KB (the local KB needs its own database), with a warning.
+- **Why:** kb/CLAUDE.md ("Real recovery must re-apply deletions") and DPDP: a deletion must stay
+  done even after a restore.
+- **Consequence:** a local `run --apply` now needs `DB_MAINT_*` (the local-DB script creates
+  `DISHA_MAINT_TEST`). `reapply --apply` makes one KB call per recorded business, one after the
+  other; fine for a hand-run command, to revisit when records number in the thousands.
 
 ## 2026-12-22: The board searches the KB once per executive; the board never fails because of the KB
 

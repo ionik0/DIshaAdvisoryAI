@@ -7,9 +7,11 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.adapters.fake.database import FakeDatabase
+from app.adapters.fake.knowledge import FakeKnowledgeBase
 from app.core.config import Settings
 from app.core.db import Databases, get_databases
 from app.features.consent.config import CONSENT_VERSION
+from app.features.knowledge.service import get_knowledge
 from app.main import create_app
 from tests.clerk_test_keys import auth_header
 
@@ -45,6 +47,15 @@ def test_delete_business(client, alpha):
     body = response.json()
     assert set(body) == {"deletes_on", "message"}
     assert not any(c.sql.startswith("DELETE") for c in alpha.calls)
+
+
+def test_delete_business_hides_it_in_the_kb_when_set_up(client, alpha):
+    kb = FakeKnowledgeBase()
+    client.app.dependency_overrides[get_knowledge] = lambda: kb
+    alpha.answers.extend([CONSENTED, BUSINESS_ROW, 1])
+    response = client.post(BUSINESS_URL, json={"confirm_name": "Kulhad Co."})
+    assert response.status_code == 200
+    assert kb.privacy_calls == [("hide", BID)]
 
 
 def test_wrong_name_is_422_and_nothing_changes(client, alpha):

@@ -2,7 +2,7 @@
 
 Identity, plans and routing live in **Alpha**. Advisory data lives in the **sessions DB** (one for now;
 more with the same schema if it fills, docs/ANSWERS.md row 41). Knowledge lives in **KB**. Ops data lives
-in **Maintenance** (structure to be finalised).
+in **Maintenance** (structure to be finalised; its first table is `deletion_records`, below).
 Where each DB physically runs: [ARCHITECTURE.md](ARCHITECTURE.md#logical-databases).
 
 **Times are UTC.** The Oracle adapter sets every connection to UTC and converts times both ways
@@ -152,6 +152,16 @@ user and all their businesses) at once. After 30 days the job in `app/features/p
 | Alpha, account only | `allowance_usage`, `consent_records`, then the Clerk account, then `users` (same guard) | `user_id` |
 
 Indexes `ix_businesses_deleted` and `ix_users_deleted` (on `deleted_at`) let the job find what is due
-without a full scan. Not yet reached: KB document chunks, Object Storage, Maintenance and backups
-(none hold client data yet). Every table that later stores client data must be added to the job's
-lists in `privacy/repository.py`.
+without a full scan. Every table that later stores client data must be added to the job's lists in
+`privacy/repository.py`.
+
+Built (2026-12-22): the KB follows the same steps. The founder's delete calls `/privacy/hide` for each
+business, a restore calls `/privacy/restore` first, and the job calls `/privacy/delete` before removing
+our own rows. Before that, the job saves a row in the **Maint DB**:
+
+| Table | Columns | Why |
+|---|---|---|
+| `deletion_records` (Maint DB) | `subject_id` (business ID or Clerk user ID, primary key), `kind` (`business` or `account`), `removed_at` | Survives a restore of Alpha or the KB from an older backup. After any restore, `purge reapply --apply` marks each recorded business or account that came back as due again and asks the KB to delete the business's files again; the next `run --apply` removes them. No name, text or anything else about the person. |
+
+Not yet reached: Object Storage (uploads, not built). Backups roll over on their own (KB 30 days,
+ANSWERS 120); a restore from one is covered by `reapply`.

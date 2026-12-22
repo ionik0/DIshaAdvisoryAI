@@ -29,6 +29,22 @@ as any security work (CLAUDE.md rules 21-33). File paths are relative to `backen
 | Dependency vulnerability scanning | Not yet (a new tool needs the user's OK). |
 | Infra hardening (CIS) | Not yet (no infra built). |
 
+## 2026-12-22: Privacy job reaches the KB; deletion records; reapply after a restore
+
+No new packages. Delete code (Rule 0): both developers review before merge.
+
+| Control | What it does | Files | Standards |
+|---|---|---|---|
+| A delete can't be sent by mistake | Only `delete_business` sends `"confirm": "delete permanently"`; hide and restore send the business ID alone, so the KB refuses them as deletes. Every call is signed like `/retrieve`. | `adapters/kb_client/client.py` | Rule 0; ASVS V4 |
+| KB reply checked | The reply must name the same business and action, with a count of 0 or more; anything else is a failure, never a success. One retry on a network error or 5xx (all three calls are safe to repeat). | `adapters/kb_client/client.py` | rule 29, 30; API10 |
+| Record before removing | The job saves the deletion record in the Maint DB before the KB delete and before any DELETE; if the record can't be saved, nothing is removed. | `features/privacy/service.py`, `features/privacy/repository.py` | DPDP; NIST CSF RC |
+| Fail closed | `run --apply` refuses without the Maint DB, and in production without the KB; restores refuse without the KB in production; a KB failure leaves the business (and its account) untouched for the next run. | `features/privacy/service.py`, `features/privacy/purge.py` | rule 28; CISA Secure by Design |
+| Restored data stays deleted | `reapply` marks recorded businesses and accounts that came back with a restore as due again (UPDATE keyed by one ID, never more) and re-runs the KB delete; it never deletes rows itself. | `features/privacy/service.py`, `features/privacy/repository.py` | DPDP; Rule 0 |
+| Minimal record | `deletion_records` holds the ID, its kind and the date only (a test checks there are exactly three columns). | `migrations/maint/versions/2026_12_22_4f2a9c7e1b63_create_deletion_records.py`, `tests/migrations/test_migrations.py` | DPDP data minimisation |
+| SQL | Bind variables only; the record is a MERGE that keeps the first date; record pages use `FETCH FIRST :limit ROWS ONLY`. | `features/privacy/repository.py` | rule 21, 36; ASVS V5 |
+| Logs | Counts and warnings only; no business or user IDs (tests check). | `features/privacy/service.py` | rule 26 |
+| Local test user only | The local-DB script adds `DISHA_MAINT_TEST` after a read-only check; it creates, never deletes. | `backend/scripts/local-db.ps1` | Rule 0 |
+
 ## 2026-12-22: Backend calls the KB (knowledge feature)
 
 No new packages (httpx was already used).

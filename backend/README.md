@@ -15,10 +15,9 @@ One feature at a time; each is tested and approved before the next (CLAUDE.md, "
 
 Built: calculators -> DB foundation -> users -> consent -> businesses -> sessions -> plans (replaced
 the earlier `stages` feature) -> quotas -> agents -> boardroom + verdicts -> memory -> usage ->
-privacy -> billing -> knowledge (KB connection).
+privacy -> billing -> knowledge (KB connection) -> privacy job calls the KB.
 
-Next, KB work (planned with the user 2026-12-22, one at a time): privacy job calls the KB ->
-Helpful/Wrong feedback -> quick questions (`/ask`) -> uploads -> chat language rule and the buttons
+Next, KB work (planned with the user 2026-12-22, one at a time): Helpful/Wrong feedback -> quick questions (`/ask`) -> uploads -> chat language rule and the buttons
 under an answer. Also: paid models (the user decides which) -> consultant (calls per plan, Topmate)
 -> voice -> admin dashboard (folders only so far). Later: team seats.
 
@@ -28,8 +27,9 @@ Features not built:
 - **KB**: the board uses KB passages (knowledge feature), but feedback, quick questions (`/ask`) and
   uploads don't call the KB yet. Searching past sessions by meaning also waits for the KB.
 - **uploads**, **voice** (Groq Whisper), **consultant** (booking the calls each plan includes).
-- **privacy** is built, but the daily run of the deletion job waits for `infra/`, and it does not
-  yet reach the KB (document chunks), Object Storage (uploads) or old backups (none exist yet).
+- **privacy** is built and reaches the KB, but the daily run of the deletion job (and of `reapply`)
+  waits for `infra/`, and it does not yet reach Object Storage (uploads, not built). Old backups
+  roll over on their own; `reapply` covers a restore from one.
 - **billing**: no refunds (made by hand in Razorpay; a refund does not end the plan), invoices,
   payment history page, reminder before a plan ends, or use of the college code beyond saving it. **Team seats** are not built.
 - **Deep research** and **quick tasks**: the allowances are counted, but there are no endpoints that
@@ -69,6 +69,7 @@ uv run alembic --name alpha upgrade head --sql  # print migration SQL, no databa
 uv run alembic --name alpha upgrade head        # apply migrations to Alpha (needs DB_ALPHA_*)
 uv run alembic --name alpha revision -m "..."   # start a new migration file
 uv run alembic --name sessions upgrade head     # apply migrations to the sessions DB
+uv run alembic --name maint upgrade head        # apply migrations to the Maint DB (needs DB_MAINT_*)
 ```
 
 If `uv` is not on your PATH, use `python -m uv` instead (for example `python -m uv run pytest`).
@@ -80,8 +81,9 @@ Instead of setting `APP_ENV` in each terminal, you can put `APP_ENV=development`
 
 1. Start Docker Desktop. From `backend/`, run `.\scripts\local-db.ps1` once. It asks you to choose
    a password, starts a local TEST Oracle database (`disha-oracle-test`, port 1521 on this PC only,
-   users `DISHA_TEST` and `DISHA_SESSIONS_TEST`), applies the migrations, and prints the lines to
-   put in `backend/.env`. It never deletes anything. Stop it with `docker stop disha-oracle-test`.
+   users `DISHA_TEST`, `DISHA_SESSIONS_TEST` and `DISHA_MAINT_TEST`), applies the migrations, and
+   prints the lines to put in `backend/.env`. Running it again on an existing container adds only
+   what is missing (for example `DISHA_MAINT_TEST`, added 2026-12-22). It never deletes anything. Stop it with `docker stop disha-oracle-test`.
 2. Put those lines in `backend/.env` (with your password), including `APP_ENV=development`.
    Keep `DEV_SIGN_IN=false` to sign in with Clerk through the frontend. Set it to `true` only to
    test in Swagger with the token `dev`: while it is on, Clerk tokens are not accepted.
@@ -116,7 +118,7 @@ From env vars or `backend/.env` (gitignored). With none set, the app runs as pro
 | `GROQ_BASE_URL` | `https://api.groq.com/openai/v1` | Must be `https://` |
 | `GROQ_TIMEOUT_S` | `60` | Seconds one model call may take |
 | `GROQ_MAX_RETRIES` | `2` | Retries on 5xx and network errors (waits at most 30 s). A 429 (rate limit) is not retried |
-| `REDIS_URL` | empty | Redis (Valkey) for fair-use counters, for example `redis://localhost:6379/0`. Required in production; empty in development keeps counts in memory |
+| `REDIS_URL` | empty | Redis (Valkey) for fair-use counters, for example `redis://127.0.0.1:6379/0` (on Windows use `127.0.0.1`, not `localhost`: `localhost` tries IPv6 first and the local container listens on IPv4 only). Required in production; empty in development keeps counts in memory |
 | `FAIR_USE_SESSIONS_PER_DAY` | `10` | Board sessions per founder per day (pricing PDF, Suggested) |
 | `FAIR_USE_QUICK_TASKS_PER_DAY` | `30` | Quick tasks per founder per day (Suggested) |
 | `DAILY_SPEND_LIMIT_USD` | `0` | Most US dollars sessions on paid models may spend per India-time day, all founders together (0 to 1000, 2 decimals). 0 keeps paid models off. Free models are never limited by it |
@@ -131,7 +133,7 @@ From env vars or `backend/.env` (gitignored). With none set, the app runs as pro
 | `APP_URL` | `http://localhost:3000` | The frontend's address, where founders return after paying. `https://` in production once the Razorpay keys are set |
 | `KB_URL` | empty | The KB service (`kb/`), for example `https://kb.internal:8100`. Must be `https://`; development also accepts `http://localhost:` or `http://127.0.0.1:`. Empty: the board answers without the KB |
 | `KB_API_KEY` | empty | The KB's shared signing key (the same `KB_API_KEY` as in `kb/.env`). Set both or neither |
-| `KB_TIMEOUT_S` | `8` | Seconds one `/retrieve` call may take (one retry on a network error or 5xx) |
+| `KB_TIMEOUT_S` | `8` | Seconds one KB call may take (one retry on a network error or 5xx) |
 | `DEV_SIGN_IN` | `false` | Development only: the token `dev` signs in as `user_dev`. Production refuses to start with it on |
 | `MAX_BUSINESSES_PER_USER` | `20` | Most businesses one founder may have (also the list page size) |
 | `MAX_SESSIONS_PER_BUSINESS` | `1000` | Most sessions one business may have |
@@ -196,6 +198,7 @@ backend/
     runner.py          shared Alembic runner
     alpha/             Alembic for the Alpha DB
     sessions/          Alembic for the sessions DB
+    maint/             Alembic for the Maintenance DB (deletion records)
   tests/
     core/              security baseline and formatting
     adapters/
@@ -228,7 +231,9 @@ own: it runs inside `POST /api/sessions/{chat_id}/ask`.
   none on 4xx; the reply checked against a strict shape (at most 5 passages and 5 figures, length
   limits). Fake: `app/adapters/fake/knowledge.py`.
 - Logs: counts, failures and time only; never the question, passages or key.
-- Not yet: Helpful/Wrong feedback on cited passages, `/ask`, uploads, the privacy job's KB calls.
+- The privacy feature uses the same client for `/privacy/hide`, `/restore` and `/delete`; the
+  KB's reply must name the same business and action, or it counts as a failure.
+- Not yet: Helpful/Wrong feedback on cited passages, `/ask`, uploads.
 
 To try it: run the KB locally (`kb/CLAUDE.md`, port 8100, needs its models and database), set
 `KB_URL=http://localhost:8100` and the same `KB_API_KEY` in both `.env` files, then ask the board in
@@ -300,22 +305,41 @@ to it before merge.
 - Both answer `{"deletes_on": "YYYY-MM-DD", "message": "..."}`. The data is hidden at once
   (`deleted_at` is set; every list and the board already skip deleted rows). A deleted account
   gets 403 `account_deleted` from every endpoint that needs consent.
+- The KB (when `KB_URL` is set) follows the same steps for the business's uploaded files: deleting
+  calls `/privacy/hide` for the business (for an account, for each of its businesses, at the same
+  time). If the KB doesn't answer, the deletion still happens and a warning is logged; the job
+  deletes the files later anyway, and nobody can ask the board about a deleted business.
 - For 30 days Disha can bring it back on request, from `backend/`:
   `python -m app.features.privacy.purge restore-business <business_id>` or
-  `restore-account <user_id>` (an account comes back with the businesses deleted with it).
+  `restore-account <user_id>` (an account comes back with the businesses deleted with it). The KB
+  is asked first (`/privacy/restore`); if it doesn't answer, nothing changes and it says to try
+  again. In production a restore refuses without the KB; in development it says the KB was skipped.
 - After 30 days the deletion job removes it for good:
   `python -m app.features.privacy.purge due` (or `run`) shows what is due and changes nothing;
-  `run --apply` removes it. Order: the sessions DB (agent outputs, verdicts, messages) in each
+  `run --apply` removes it. It refuses to start without the Maint DB (`DB_MAINT_*`), and in
+  production also without the KB. For each business, in this order: a deletion record is saved in
+  the Maint DB (`deletion_records`: the ID, `business` or `account`, and the date; nothing else),
+  then the KB deletes its files (`/privacy/delete` with `"confirm": "delete permanently"`; if the
+  KB fails, the business waits for the next run with everything in place, shown as "waiting for
+  the KB"), then the sessions DB (agent outputs, verdicts, messages) in each
   sessions DB the business's chats point to, then Alpha (model usage, facts, chats, the business).
   For an account also quotas (`allowance_usage`), consent records, the link between the person and
   their payments (`plan_orders` rows stay as payment records, without the user), the Clerk sign-in
-  account, and last the user row. If Clerk fails, the user row stays and the next run tries again. At most 100
+  account, and last the user row (an account is recorded too, after its businesses; it waits if the
+KB kept one of them). If Clerk fails, the user row stays and the next run tries again. At most 100
   businesses and 100 accounts per run. The business row is removed only if it is still deleted
   and past the 30 days, checked again inside the DELETE.
-- Logs: "business deletion requested", "account deletion requested", "deletion job done" with
-  counts only; no IDs, names or text.
-- Not yet: running the job daily (infra), the KB, Object Storage and backups, an email to the
-  founder when it is done.
+- After restoring Alpha or the KB from a backup: `python -m app.features.privacy.purge reapply`
+  counts the recorded businesses and accounts that came back (changes nothing); `reapply --apply`
+  marks them deleted with a date past the 30 days and asks the KB to delete every recorded
+  business's files again. Then `run --apply` removes them with the same statements as above.
+  `reapply` itself never deletes rows. It reads the records 500 at a time.
+- Rule 0: Claude never runs `run --apply` or `reapply --apply`. A person runs them on purpose.
+- Logs: "business deletion requested", "account deletion requested", "deletion job done",
+  "reapply done", KB warnings, with counts only; no IDs, names or text.
+- Maint DB migrations: `uv run alembic --name maint upgrade head` (one table so far).
+- Not yet: running the job and `reapply` daily (infra), Object Storage (uploads), an email to the
+  founder when it is done, removing old deletion records once no backup can hold them.
 
 ### usage
 Records what each session costs in model tokens, and keeps paid-model spending under a daily limit
@@ -527,7 +551,7 @@ How every feature reaches Oracle. No endpoints.
 - `core/container.py`: opens the pools at startup, checks each database, logs the result.
 - A database that is not set up or is down gives 503 "Service temporarily unavailable." with
   the request ID. The log gets the logical name and an error code, never the host.
-- Alembic for Alpha and the sessions DB (`alembic.ini`, `migrations/`). Downgrades raise an
+- Alembic for Alpha, the sessions DB and the Maint DB (`alembic.ini`, `migrations/`). Downgrades raise an
   error; a test fails if a migration removes or renames anything.
 
 Usage in a feature (repository code):
