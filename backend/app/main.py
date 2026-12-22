@@ -18,6 +18,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.core.config import Settings, get_settings
 from app.core.container import (
     build_counters,
+    build_knowledge_base,
     build_llm,
     build_payment_gateway,
     build_redactor,
@@ -71,6 +72,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         await check_counters(api.state.counters)
         api.state.llm = build_llm(settings)
         api.state.payments = build_payment_gateway(settings)
+        api.state.knowledge = build_knowledge_base(settings)
         try:
             yield
         finally:
@@ -80,6 +82,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 await api.state.llm.close()
             if api.state.payments is not None:
                 await api.state.payments.close()
+            if api.state.knowledge is not None:
+                await api.state.knowledge.close()
 
     api = FastAPI(
         title=settings.app_name,
@@ -94,6 +98,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     api.state.counters = build_counters(settings)
     api.state.llm = None  # opened at startup
     api.state.payments = None  # opened at startup
+    api.state.knowledge = None  # opened at startup
     api.state.redactor = build_redactor()
 
     # The last middleware added is the outermost, so SecurityMiddleware sees every request first.

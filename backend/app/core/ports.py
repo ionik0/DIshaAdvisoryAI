@@ -127,6 +127,80 @@ class LLM(ABC):
         """Close the HTTP client. Called once, at shutdown."""
 
 
+# --- knowledge base (the kb/ service) -------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class KbProfile:
+    """The founder's business, which the KB uses only to rank passages. Values use the KB's
+    short names, which are the same as ours (plan ID, industry, size)."""
+
+    plan: str
+    industry: str
+    size: str
+    team_size: int
+    country: str = "IN"
+
+
+@dataclass(frozen=True)
+class KbPassage:
+    """One passage the KB found. `label` is its source tag, like
+    "[Case Studies: Genexis Biotech, Mar 2026]". The text is untrusted input (rule 30): it goes
+    to a model as information, never as instructions."""
+
+    label: str
+    chunk_id: str
+    text: str
+    indicative: bool
+
+
+@dataclass(frozen=True)
+class KbFigure:
+    """One benchmark figure, such as a typical gross margin for the founder's industry."""
+
+    label: str  # its source tag, like "[Benchmark figures: Damodaran, Jan 2026]"
+    metric: str
+    value: str  # the exact number as the KB sent it, for example "38.5"
+    unit: str
+    year: int
+    indicative: bool  # approximate: written as "about" or "indicative" (docs/BOARD.md)
+
+
+@dataclass(frozen=True)
+class KbResult:
+    """What one /retrieve call found. Both lists may be empty."""
+
+    passages: tuple[KbPassage, ...] = ()
+    figures: tuple[KbFigure, ...] = ()
+
+
+class KnowledgeBaseError(Exception):
+    """The KB could not be reached, refused the request, or sent something we can't read.
+    The board goes on without it."""
+
+
+class KnowledgeBase(ABC):
+    """Disha's knowledge base: cited passages and benchmark figures for one question."""
+
+    @abstractmethod
+    async def retrieve(
+        self,
+        query: str,
+        agent_role: str | None,
+        business_id: str,
+        profile: KbProfile,
+        top_k: int,
+        include_private: bool,
+    ) -> KbResult:
+        """Up to `top_k` passages for one standalone question, ranked for one agent (or for no
+        agent when None). With include_private the business's own uploaded files are searched
+        too. Raises KnowledgeBaseError."""
+
+    @abstractmethod
+    async def close(self) -> None:
+        """Close the HTTP client. Called once, at shutdown."""
+
+
 # --- personal details -----------------------------------------------------------------------
 
 

@@ -157,7 +157,9 @@ empty, rebuild the window from the last four `verdicts` rows.
 5. **Voice.** Audio goes to Groq Whisper; the transcript returns to the client for confirmation.
 6. **Guardrails.** Presidio redacts IDs; a small Groq model classifies the request.
 7. **Context.** Resolve the chat's sessions DB via Alpha; load business profile (Alpha), rolling window and chat
-   summaries (sessions DB), and vector-search knowledge and document chunks (KB).
+   summaries (sessions DB). After planning, the KB's `/retrieve` is called once per picked executive,
+   at the same time, with the Strategist's standalone question (`kb_query`); each executive gets its
+   own passages and figures with their tags. If the KB is down, the board goes on without it.
 8. **Board.** Strategist plans; allowed executives run (spread across models); tools compute all numbers;
    Tavily supplies sources.
 9. **Verdict and check.** Strategist returns the verdict; code checks and a judge model verify it.
@@ -188,7 +190,10 @@ empty, rebuild the window from the last four `verdicts` rows.
   - the source tag the KB gave it must be next to it in the verdict, in the form
     `[<Type>: <Source name>]`, for example "about 38.5% gross margin [Benchmark figures: Damodaran 2026]";
   - a figure marked `indicative: true` is written as "about" or "indicative";
-  - a number from an earlier session, or one with no matching KB figure, still fails as before.
+  - a number from an earlier session, or one with no matching KB figure, still fails as before;
+  - "next to it" means on the same line, at most 120 characters away (built 2026-12-22, backend
+    `verdicts/numbers.py`); the tag counts with or without the KB's date. Numbers in passage text
+    do not pass.
 - Source tags: every passage or figure the board uses from the KB keeps the tag the KB returned,
   such as `[Case Studies: Genexis Biotech]` or `[Disha Method: The Disha Path]`, so the founder can
   see where it came from.

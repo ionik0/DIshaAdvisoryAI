@@ -6,6 +6,10 @@ the user answers a question or gives a decision in chat.
 
 | # | Date | Question | Answer | Applied in |
 |---|---|---|---|---|
+| 98 | 2026-12-22 | How do we work from here? | **Finish the project soon, calmly and precisely.** The user tests on the local frontend (port 3000) while Claude builds; first list the keys still missing, then go on building | working method |
+| 97 | 2026-12-22 | Approve feature 1 (knowledge: KB connection) and commit it? | **Approved. Commit and push** | git `dev01` |
+| 96 | 2026-12-22 | Build feature 1: signed KB connection, KB passages for each executive, Strategist writes the standalone KB question, benchmark numbers pass only with their tag, board keeps working when the KB is down? | **Yes, build it** | `backend/app/adapters/kb_client/`, `backend/app/features/knowledge/`, boardroom |
+| 95 | 2026-12-22 | Push the current folder to a new `dev03` branch as a rollback copy, clone `dev01` to this PC and test it? | **Yes.** `dev03` = `7ecd797`; clone in `E:\mere-projects\DisaAdvisoryAi-dev01`, all tests passed | git `dev03` |
 | 94 | 2026-12-22 | Start the backend's KB work with feature 1 (signed KB connection, KB passages for the board, Strategist writes a standalone question)? | **Yes, plan feature 1 first** | backend (planned) |
 | 93 | 2026-12-22 | Push the dev02 merge now or after the KB tests pass? | **After the KB tests pass** | git `dev01` |
 | 92 | 2026-12-22 | Merge dev02 into dev01 keeping both sides; install the KB's packages (`uv sync` in kb/) to run its tests for the delete review? | **Yes to both.** The one conflict (SECURITY_UPDATES.md) keeps both sections. KB delete review (kb/CLAUDE.md, points 1-5) done: every DELETE filtered by `business_id`, `"confirm": "delete permanently"` required, delete and log in one batch, `business_id=` passed to the database; KB tests 616 passed, 1 skipped, ruff clean | merge `711be5d`, `kb/.venv` |

@@ -32,6 +32,28 @@ Ask the user before acting on any of these.
 14. **Team seats:** how 3 or 5 people share one Pro account and its businesses (today one owner per business).
 15. **Deep research and quick tasks:** what each one does.
 16. **Arguers and Deep mode** from the old stage design: keep in some form, or drop?
+17. **How VM-A reaches the KB on VM-B:** the backend requires `KB_URL` to be `https://` in
+    production (rule 29). If the private link between the VMs ends up as plain http over a
+    private tunnel, this check must be revisited with the user.
+
+## 2026-12-22: The board searches the KB once per executive; the board never fails because of the KB
+
+- **Decision:** after planning, the boardroom calls the KB's `/retrieve` once for each executive
+  the Strategist picked, at the same time (`agent_role` ranks the passages for that executive). The
+  query is a standalone question the Strategist writes in its planning answer (`kb_query`, no extra
+  model call; kb/CLAUDE.md, ANSWERS 110); without one, the founder's question is sent. Personal
+  details are removed from it first. When the KB is not set up, slow or down, the board goes on
+  without it and logs a warning.
+- **Number check:** a KB benchmark figure passes only on the same line as its tag, at most 120
+  characters away; an indicative one also needs "about" or "indicative". A tag counts with or
+  without its date (the KB sends "[Type: Source, Mon YYYY]", docs/BOARD.md writes "[Type: Source]").
+  The session's own tags are skipped when looking for numbers, so the year in a tag is not flagged;
+  only a date may follow the source name, so no other number can hide in a tag. Numbers in passage
+  text do not pass: only benchmark figures do (docs/BOARD.md).
+- **Why:** one call per executive gives each the passages for its own job; the KB runs on our own VM
+  (no free-tier cost per call). Advice still works when the KB is down.
+- **Consequence:** up to 6 parallel `/retrieve` calls per session on Pro (2 on Free). If the KB's
+  single worker turns out slow, change this to one call with `agent_role` null.
 
 ## 2026-12-22: Frontend look: Swiss style on shadcn/ui, sidebar layout, light and dark mode
 - **Decision:** The frontend uses shadcn/ui components (Tailwind CSS v4, Radix) styled in the Swiss style from

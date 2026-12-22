@@ -11,7 +11,7 @@ STRATEGIST_MODELS: dict[ModelTier, str] = {
     ModelTier.FREE: "openai/gpt-oss-120b",
 }
 
-PLAN_MAX_TOKENS = 300  # the planning answer is a short JSON object
+PLAN_MAX_TOKENS = 400  # the planning answer: a short JSON object with the standalone question
 VERDICT_MAX_TOKENS = 1500  # docs/BOARD.md: one verdict
 
 HISTORY_MESSAGES = 8  # the last 4 questions and answers of this session

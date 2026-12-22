@@ -14,11 +14,12 @@ from decimal import Decimal
 from pydantic import ValidationError
 
 from app.core.db import Databases
+from app.core.ports import KbFigure
 from app.features.agents.service import AgentResult
 from app.features.sessions.service import ChatRef
 from app.features.verdicts import repository
 from app.features.verdicts.models import MAX_ANSWER_CHARS, NewFact, Verdict, VerdictKind
-from app.features.verdicts.numbers import all_numbers, unverified
+from app.features.verdicts.numbers import TaggedFigure, all_numbers, tag_stem, unverified
 
 __all__ = [
     "MAX_ANSWER_CHARS",
@@ -50,13 +51,39 @@ def parse(text: str) -> Verdict:
     return verdict
 
 
-def unverified_numbers(verdict: Verdict, sources: Iterable[str]) -> list[str]:
-    """Money, percentages and large numbers in the verdict that no source contains."""
+def unverified_numbers(
+    verdict: Verdict,
+    sources: Iterable[str],
+    figures: Iterable[KbFigure] = (),
+    tags: Iterable[str] = (),
+) -> list[str]:
+    """Money, percentages and large numbers in the verdict that no source contains. A KB
+    benchmark figure from this session passes only with its source tag next to it. `tags` are
+    the labels of the KB passages of this session: the dates in them are not checked."""
     text = "\n".join(
         [verdict.answer, *verdict.conditions, *verdict.next_steps, *verdict.risks,
          *verdict.assumptions, *verdict.pivots, verdict.follow_up or "", verdict.summary]
     )
-    return unverified(text, list(sources))
+    figures = list(figures)
+    labels = [*tags, *(figure.label for figure in figures)]
+    return unverified(text, list(sources), _tagged(figures), [tag_stem(tag) for tag in labels])
+
+
+def _tagged(figures: Iterable[KbFigure]) -> list[TaggedFigure]:
+    """The figures as exact values with the part of their tag that must be quoted: the type
+    and source name. The KB's tag also ends in a date ("[Benchmark figures: Damodaran,
+    Jan 2026]"); a tag written with or without that date both count."""
+    tagged = []
+    for figure in figures:
+        try:
+            value = Decimal(figure.value).normalize()
+        except ArithmeticError:  # not a plain number, or far too large (decimal errors)
+            continue  # such a figure can never pass the check
+        if not value.is_finite():
+            continue
+        tagged.append(TaggedFigure(value=value, tag=tag_stem(figure.label),
+                                   indicative=figure.indicative))
+    return tagged
 
 
 def numbers_in(text: str) -> set[Decimal]:

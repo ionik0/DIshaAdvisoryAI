@@ -1,0 +1,182 @@
+"""The KB client against httpx's built-in mock transport: no network, no real key."""
+
+import hashlib
+import hmac
+import json
+
+import httpx
+import pytest
+
+from app.adapters.kb_client.client import KbClient, sign
+from app.core.ports import KbProfile, KnowledgeBaseError
+
+pytestmark = pytest.mark.anyio
+
+KEY = "kb-test-key-not-real"
+PROFILE = KbProfile(plan="free", industry="food-beverage", size="micro", team_size=2)
+PASSAGE = {
+    "label": "[Case Studies: Sample Source, Mar 2026]", "chunk_id": "c1", "text": "SAMPLE text.",
+    "score": 0.8, "collection": "case_studies",
+    "source": {"name": "Sample Source", "url": "https://example.org", "published": "2026-03-01"},
+    "source_type": "kb", "indicative": False,
+}
+FIGURE = {
+    "label": "[Benchmark figures: Sample Source, Jan 2026]", "benchmark_id": "b1",
+    "industry": "food-beverage", "metric": "Gross margin", "value": "38.5", "unit": "%",
+    "year": 2026, "source": "Sample Source", "indicative": True,
+}
+OK = {"request_id": "r1", "found": True, "passages": [PASSAGE], "benchmarks": [FIGURE],
+      "total_tokens": 120}
+
+
+def _client(handler) -> KbClient:
+    http = httpx.AsyncClient(transport=httpx.MockTransport(handler), base_url="https://kb.test")
+    return KbClient("https://kb.test", KEY, 5, http)
+
+
+async def _retrieve(kb: KbClient, role="cfo"):
+    return await kb.retrieve("Typical margin for a tea stall?", role, "b" * 32, PROFILE, 3, True)
+
+
+def _signature_ok(request: httpx.Request) -> bool:
+    """The check the KB does (kb/app/core/auth.py verify_signature), redone here."""
+    expected = sign(KEY, request.headers["x-timestamp"], request.headers["x-nonce"],
+                    request.method, request.url.path, request.content)
+    return hmac.compare_digest(expected, request.headers["x-signature"])
+
+
+def test_signature_matches_the_kb_formula():
+    # Computed with the KB's own function (kb/app/core/auth.py `sign`) on 2026-12-22.
+    vector = "6ab38644fb2823ee401dc472f9d65c2545cc30f336bb8d612d50bb80acd79a74"
+    got = sign(KEY, "1766400000", "nonce_ABCdef-1234567", "post", "/retrieve", b'{"query":"x"}')
+    assert got == vector
+    # And it is the documented formula: HMAC-SHA256 over the five lines.
+    body_hash = hashlib.sha256(b'{"query":"x"}').hexdigest()
+    message = f"1766400000\nnonce_ABCdef-1234567\nPOST\n/retrieve\n{body_hash}"
+    assert got == hmac.new(KEY.encode(), message.encode(), hashlib.sha256).hexdigest()
+
+
+async def test_retrieve_sends_one_signed_request_and_reads_the_reply():
+    seen = []
+
+    def handler(request):
+        seen.append(request)
+        return httpx.Response(200, json=OK)
+
+    result = await _retrieve(_client(handler))
+
+    request = seen[0]
+    assert request.method == "POST" and request.url.path == "/retrieve"
+    assert request.headers["content-type"] == "application/json"
+    assert _signature_ok(request)
+    assert KEY not in str(request.headers) and KEY.encode() not in request.content
+    body = json.loads(request.content)
+    assert body == {
+        "query": "Typical margin for a tea stall?", "agent_role": "cfo", "business_id": "b" * 32,
+        "profile": {"plan": "free", "industry": "food-beverage", "size": "micro",
+                    "team_size": 2, "country": "IN"},
+        "top_k": 3, "include_private": True, "include_benchmarks": True,
+    }
+    assert [p.label for p in result.passages] == [PASSAGE["label"]]
+    assert result.passages[0].text == "SAMPLE text."
+    figure = result.figures[0]
+    assert (figure.value, figure.unit, figure.year, figure.indicative) == ("38.5", "%", 2026, True)
+
+
+async def test_agent_role_is_sent_even_when_none():
+    seen = []
+    kb = _client(lambda r: seen.append(r) or httpx.Response(200, json=OK))
+    await _retrieve(kb, role=None)
+    body = json.loads(seen[0].content)
+    assert "agent_role" in body and body["agent_role"] is None
+
+
+async def test_each_request_gets_a_new_nonce():
+    seen = []
+    kb = _client(lambda r: seen.append(r) or httpx.Response(200, json=OK))
+    await _retrieve(kb)
+    await _retrieve(kb)
+    nonces = [r.headers["x-nonce"] for r in seen]
+    assert nonces[0] != nonces[1]
+    assert all(16 <= len(n) <= 64 for n in nonces)
+
+
+async def test_a_5xx_is_retried_once_with_a_new_nonce_and_signature():
+    seen = []
+
+    def handler(request):
+        seen.append(request)
+        return httpx.Response(503 if len(seen) == 1 else 200, json=OK)
+
+    result = await _retrieve(_client(handler))
+
+    assert len(seen) == 2 and result.passages
+    assert seen[0].headers["x-nonce"] != seen[1].headers["x-nonce"]
+    assert all(_signature_ok(r) for r in seen)
+
+
+async def test_a_network_error_is_retried_once_then_gives_up():
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        raise httpx.ConnectError("refused")
+
+    with pytest.raises(KnowledgeBaseError):
+        await _retrieve(_client(handler))
+    assert len(calls) == 2  # one try and one retry, no more
+
+
+async def test_a_timeout_becomes_a_kb_error():
+    def handler(request):
+        raise httpx.ReadTimeout("slow")
+
+    with pytest.raises(KnowledgeBaseError):
+        await _retrieve(_client(handler))
+
+
+async def test_two_5xx_give_up():
+    calls = []
+    kb = _client(lambda r: calls.append(r) or httpx.Response(500))
+    with pytest.raises(KnowledgeBaseError):
+        await _retrieve(kb)
+    assert len(calls) == 2
+
+
+@pytest.mark.parametrize("status", [401, 404, 422, 429])
+async def test_a_refusal_is_not_retried(status):
+    calls = []
+    kb = _client(lambda r: calls.append(r) or httpx.Response(status, json={"detail": "no"}))
+    with pytest.raises(KnowledgeBaseError):
+        await _retrieve(kb)
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        {"passages": [{**PASSAGE, "label": None}], "benchmarks": []},  # no tag
+        {"passages": [PASSAGE] * 6, "benchmarks": []},  # more than the KB ever sends
+        {"passages": [{**PASSAGE, "text": "x" * 6001}], "benchmarks": []},  # far too long
+        {"passages": [], "benchmarks": [{**FIGURE, "value": "1" * 41}]},
+        {"benchmarks": []},  # no passages list at all
+        ["not", "an", "object"],
+    ],
+)
+async def test_a_reply_in_the_wrong_shape_is_refused(reply):
+    kb = _client(lambda r: httpx.Response(200, json=reply))
+    with pytest.raises(KnowledgeBaseError):
+        await _retrieve(kb)
+
+
+async def test_a_reply_that_is_not_json_is_refused():
+    kb = _client(lambda r: httpx.Response(200, text="<html>proxy error</html>"))
+    with pytest.raises(KnowledgeBaseError):
+        await _retrieve(kb)
+
+
+async def test_close_closes_the_http_client():
+    http = httpx.AsyncClient(transport=httpx.MockTransport(lambda r: httpx.Response(200)))
+    kb = KbClient("https://kb.test", KEY, 5, http)
+    await kb.close()
+    assert http.is_closed

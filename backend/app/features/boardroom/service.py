@@ -1,17 +1,21 @@
 """The boardroom: one founder question in, one verdict out (docs/BOARD.md, "Request flow").
 
 run() is an async generator of server-sent events, so the founder sees progress:
-  status (reading) -> status (planning) -> agent_started / agent_done ... -> status (writing)
-  -> verdict, or clarify, or error.
+  status (reading) -> status (planning) -> status (searching) -> agent_started / agent_done ...
+  -> status (writing) -> verdict, or clarify, or error.
 Steps:
 1. Business profile and this session's recent messages; personal details removed once (rule 11).
 2. The Strategist plans: it picks executives; code keeps only those on the founder's plan
-   (rules 18 and 30). It may ask one clarifying question instead.
+   (rules 18 and 30). It may ask one clarifying question instead. It also writes the question
+   as one standalone question for the knowledge base.
+2b. Disha's knowledge base is searched once per picked executive, at the same time (knowledge
+   feature). Each gets its passages and benchmark figures, with source tags. If the KB is not
+   set up or does not answer, the board goes on without it.
 3. Round 1: the picked agents work at the same time (rule 37). Round 2 (they see each other's
    findings) only on plans that have it (docs/ANSWERS.md, row 51).
 4. The Strategist writes the verdict. Code checks its shape and that every money amount,
-   percentage and large number came from the founder or a calculator, with one fix-up retry
-   (row 52).
+   percentage and large number came from the founder or a calculator (or is a KB benchmark
+   figure from this session with its tag next to it), with one fix-up retry (row 52).
 5. Question, answer, verdict and agent outputs are saved. If no answer is saved, the board
    session goes back to the founder's quota.
 6. Every model call goes through a usage Meter; the session's tokens and cost are saved at the
@@ -32,7 +36,17 @@ from functools import lru_cache
 from pydantic import ValidationError
 
 from app.core.db import Databases, DatabaseUnavailableError
-from app.core.ports import LLM, Counters, CountersUnavailableError, LLMBusyError, LLMError, Redactor
+from app.core.ports import (
+    LLM,
+    Counters,
+    CountersUnavailableError,
+    KbFigure,
+    KbResult,
+    KnowledgeBase,
+    LLMBusyError,
+    LLMError,
+    Redactor,
+)
 from app.features.agents import service as agents
 from app.features.agents.service import AgentResult, BoardContext
 from app.features.boardroom.config import (
@@ -46,13 +60,14 @@ from app.features.boardroom.config import (
 )
 from app.features.boardroom.models import StrategistPlan
 from app.features.businesses import service as businesses
+from app.features.knowledge import service as knowledge
 from app.features.memory import service as memory
 from app.features.plans import service as plans
 from app.features.plans.service import AgentRole, Plan
 from app.features.quotas import service as quotas
 from app.features.quotas.service import Reservation
 from app.features.sessions import service as sessions
-from app.features.sessions.service import ChatRef, MessageOut, Role
+from app.features.sessions.service import MAX_QUESTION_CHARS, ChatRef, MessageOut, Role
 from app.features.usage import service as usage
 from app.features.users.service import CurrentUser
 from app.features.verdicts import service as verdicts
@@ -77,6 +92,7 @@ class Board:
     counters: Counters
     llm: LLM
     redactor: Redactor
+    knowledge: KnowledgeBase | None = None  # None: the KB is not set up here
 
 
 def sse(event: str, data: dict[str, object]) -> str:
@@ -181,8 +197,9 @@ def _number_sources(
 # --- the Strategist ---------------------------------------------------------------------------
 
 
-async def _plan(llm: LLM, plan: Plan, context: BoardContext) -> tuple[list[AgentRole], str | None]:
-    """Which executives to run, kept to the plan's allow-list, or a clarifying question."""
+async def _plan(llm: LLM, plan: Plan, context: BoardContext) -> StrategistPlan:
+    """Which executives to run, kept to the plan's allow-list, or a clarifying question; and the
+    standalone question for the knowledge base."""
     allowed = {role.value: role for role in plan.agents if role is not AgentRole.STRATEGIST}
     system = _prompt("strategist_plan.md").replace("{agents}", ", ".join(allowed))
     user = agents.board_message(system, context)
@@ -201,15 +218,23 @@ async def _plan(llm: LLM, plan: Plan, context: BoardContext) -> tuple[list[Agent
     if len(picked) != len(answer.executives):
         log.warning("strategist picks dropped", extra={"asked": len(answer.executives)})
     plans.check_board(plan.id, picked)
-    return picked, answer.clarifying_question
+    return answer.model_copy(update={"executives": picked})
 
 
 async def _verdict(
-    llm: LLM, plan: Plan, context: BoardContext, results: list[AgentResult], sources: list[str]
+    llm: LLM,
+    plan: Plan,
+    context: BoardContext,
+    results: list[AgentResult],
+    sources: list[str],
+    figures: list[KbFigure],
+    tags: list[str],
 ) -> Verdict:
     """The verdict, checked; one fix-up retry if its shape or its numbers are wrong."""
     system = _prompt("strategist_verdict.md")
-    user = agents.board_message(system, agents.with_background(context, _findings(results)))
+    figures_note = knowledge.figures_note(figures)
+    notes = _findings(results) + (f"\n\n{figures_note}" if figures_note else "")
+    user = agents.board_message(system, agents.with_background(context, notes))
     model = _strategist_model(plan)
     note = ""
     for attempt in range(2):
@@ -219,15 +244,15 @@ async def _verdict(
         except VerdictOutputError:
             note = "\n\nYour last reply was not the required JSON object. Reply with it only."
             continue
-        bad_numbers = verdicts.unverified_numbers(verdict, sources)
+        bad_numbers = verdicts.unverified_numbers(verdict, sources, figures, tags)
         if not bad_numbers:
             return verdict
         log.warning("verdict numbers not from tools", extra={"count": len(bad_numbers),
                                                              "try": attempt})
         note = (
             "\n\nYour last reply used numbers that are not in the founder's message, the business "
-            f"details or the calculation results: {', '.join(bad_numbers[:10])}. Rewrite it "
-            "without them."
+            "details or the calculation results, and are not a benchmark figure with its tag "
+            f"next to it: {', '.join(bad_numbers[:10])}. Rewrite it without them."
         )
     raise BoardFailedError("verdict failed the checks twice")
 
@@ -262,6 +287,24 @@ async def _run_agents(
     finally:
         for task in tasks:  # stops any still running, after an error or a lost connection
             task.cancel()
+
+
+async def _search(
+    kb: KnowledgeBase,
+    redactor: Redactor,
+    plan: Plan,
+    business: businesses.BusinessOut,
+    context: BoardContext,
+    kb_query: str | None,
+    picked: list[AgentRole],
+) -> dict[AgentRole, KbResult]:
+    """The knowledge base's passages for each picked executive. The Strategist's standalone
+    question is sent, or the founder's own question if it wrote none; personal details are
+    removed from it again first (it is model output, rule 30)."""
+    query = (kb_query or "").strip() or context.question
+    query = (await redactor.redact(query))[:MAX_QUESTION_CHARS]
+    profile = knowledge.profile_for(business, plan)
+    return await knowledge.search(kb, query, business.business_id, profile, picked)
 
 
 def _in_order(results: list[AgentResult], order: list[AgentRole]) -> list[AgentResult]:
@@ -299,15 +342,28 @@ async def run(
         context = await agents.prepare_context(board.redactor, question, profile, history)
 
         yield sse("status", {"step": "planning"})
-        picked, clarify = await _plan(llm, plan, context)
+        planned = await _plan(llm, plan, context)
+        picked = [AgentRole(name) for name in planned.executives]
+        clarify = planned.clarifying_question
         if not picked and clarify:
             await sessions.add_message(board.databases, chat, Role.FOUNDER, question)
             message = await sessions.add_message(board.databases, chat, Role.BOARD, clarify)
             yield sse("clarify", {"question": clarify, "message_id": message.message_id})
             return  # no verdict: the board session goes back to the quota (finally)
 
+        found: dict[AgentRole, KbResult] = {}
+        if picked and board.knowledge is not None:
+            yield sse("status", {"step": "searching"})
+            found = await _search(board.knowledge, board.redactor, plan, business, context,
+                                  planned.kb_query, picked)
+        # Each executive's own context: the session's, with its knowledge passages in front.
+        own: dict[AgentRole, BoardContext] = {}
+        for role in picked:
+            extra = knowledge.background(found[role]) if role in found else ""
+            own[role] = agents.with_background(context, extra) if extra else context
+
         results: list[AgentResult] = []
-        async for event in _run_agents(llm, plan, [(r, context) for r in picked], results):
+        async for event in _run_agents(llm, plan, [(r, own[r]) for r in picked], results):
             yield event
         if picked and not results:
             raise BoardFailedError("no agent answered")
@@ -317,7 +373,7 @@ async def run(
             yield sse("status", {"step": "discussing"})
             jobs = [
                 (r.role, agents.with_background(
-                    context, _findings([o for o in results if o.role is not r.role])))
+                    own[r.role], _findings([o for o in results if o.role is not r.role])))
                 for r in results
             ]
             second: list[AgentResult] = []
@@ -329,7 +385,9 @@ async def run(
 
         yield sse("status", {"step": "writing"})
         sources = _number_sources(question, profile, history, results)
-        verdict = await _verdict(llm, plan, context, results, sources)
+        figures = knowledge.figures(found.values())
+        tags = knowledge.tags(found.values())
+        verdict = await _verdict(llm, plan, context, results, sources, figures, tags)
 
         await sessions.add_message(board.databases, chat, Role.FOUNDER, question)
         message = await sessions.add_message(board.databases, chat, Role.BOARD, verdict.answer)

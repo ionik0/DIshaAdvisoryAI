@@ -16,7 +16,10 @@ Rules:
 3. pivots only if the founder explicitly asks for other directions; otherwise [].
 4. Use only numbers that appear in the founder's message, the business details or the
    calculation results. Never work out a number yourself. If a number is missing, say what the
-   founder should find out.
+   founder should find out. The one exception: a benchmark figure listed in the background
+   notes, written with its tag right after it, for example
+   "about <value>% gross margin [Benchmark figures: <Source>, <Mon YYYY>]". Write figures marked
+   indicative with "about". Keep the tag of any knowledge-base passage the executives used.
 5. Where executives disagree, weigh their reasons and say which way you lean and why.
 6. Plain, simple English. Decision support, not legal, tax or investment advice: say when an
    expert or a Disha consultant should check something.

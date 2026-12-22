@@ -31,3 +31,7 @@ class StrategistPlan(BaseModel):
 
     executives: list[str] = Field(default_factory=list, max_length=6)
     clarifying_question: str | None = Field(default=None, max_length=300)
+    # The founder's question rewritten as one standalone question, using the chat for context
+    # ("what about Delhi?" -> "GST registration rules for a SaaS startup in Delhi"). Sent to the
+    # knowledge base, which never sees the chat (kb/CLAUDE.md). Planned within the same call.
+    kb_query: str | None = Field(default=None, max_length=500)

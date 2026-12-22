@@ -17,13 +17,14 @@ from fastapi.responses import StreamingResponse
 from app.core.config import Settings, app_settings
 from app.core.counters import get_counters
 from app.core.db import Databases, get_databases
-from app.core.ports import LLM, Counters, Redactor
+from app.core.ports import LLM, Counters, KnowledgeBase, Redactor
 from app.core.security import ApiError
 from app.features.agents.service import get_llm, get_redactor
 from app.features.billing.service import ActivePlan, active_plan
 from app.features.boardroom import service
 from app.features.boardroom.models import AskInput
 from app.features.consent.service import require_consent
+from app.features.knowledge.service import get_knowledge
 from app.features.plans import service as plans
 from app.features.quotas import service as quotas
 from app.features.quotas.service import Kind
@@ -47,6 +48,7 @@ async def ask(
     counters: Annotated[Counters, Depends(get_counters)],
     llm: Annotated[LLM, Depends(get_llm)],
     redactor: Annotated[Redactor, Depends(get_redactor)],
+    kb: Annotated[KnowledgeBase | None, Depends(get_knowledge)],
     active: Annotated[ActivePlan, Depends(active_plan)],
     settings: Annotated[Settings, Depends(app_settings)],
 ) -> StreamingResponse:
@@ -74,7 +76,8 @@ async def ask(
         settings.fair_use_quick_tasks_per_day,
         token=data.use_token,
     )
-    board = service.Board(databases=databases, counters=counters, llm=llm, redactor=redactor)
+    board = service.Board(databases=databases, counters=counters, llm=llm, redactor=redactor,
+                          knowledge=kb)
     return StreamingResponse(
         service.run(board, user, chat, data.question, reservation, plan),
         media_type="text/event-stream",

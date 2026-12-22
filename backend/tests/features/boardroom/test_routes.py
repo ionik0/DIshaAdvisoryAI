@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 
 from app.adapters.fake.counters import FakeCounters
 from app.adapters.fake.database import FakeDatabase
+from app.adapters.fake.knowledge import FakeKnowledgeBase
 from app.adapters.fake.llm import FakeLLM
 from app.adapters.fake.redactor import FakeRedactor
 from app.core.config import Settings
@@ -17,6 +18,7 @@ from app.core.db import Databases, get_databases
 from app.features.agents.service import get_llm, get_redactor
 from app.features.billing.service import FREE, ActivePlan, active_plan
 from app.features.consent.config import CONSENT_VERSION
+from app.features.knowledge.service import get_knowledge
 from app.features.plans.service import get_plan
 from app.main import create_app
 from tests.clerk_test_keys import auth_header
@@ -80,6 +82,34 @@ def test_ask_streams_progress_and_the_verdict(client, fakes):
     assert "event: status" in response.text
     assert "event: verdict" in response.text
     assert '"answer": "Yes, test it first."' in response.text
+
+
+def test_ask_searches_the_knowledge_base_when_it_is_set_up(client, fakes):
+    kb = FakeKnowledgeBase()
+    client.app.dependency_overrides[get_knowledge] = lambda: kb
+    fakes.alpha.answers.extend([CONSENTED, CHAT_ROW, 1, BUSINESS_ROW])
+    def message(seq, role):
+        return {"message_id": str(seq) * 32, "seq": seq, "role": role, "content": "x",
+                "created_at": WHEN}
+
+    fakes.sessions_db.answers.extend(
+        [[], [], 1, message(1, "founder"), 1, message(2, "board")]
+    )
+    fakes.llm.answers.extend([
+        json.dumps({"executives": ["cmo"], "clarifying_question": None,
+                    "kb_query": "Selling chai at college fests"}),
+        json.dumps({"summary": "Fine.", "points": [], "risks": [], "calculations": [],
+                    "questions_for_founder": [], "confidence": "low"}),
+        json.dumps({"verdict": "viable", "answer": "Yes, test it first.", "conditions": [],
+                    "next_steps": [], "risks": [], "assumptions": [], "pivots": [],
+                    "follow_up": None, "confidence": "low"}),
+    ])
+
+    response = client.post(URL, json={"question": "Should I sell chai at college fests?"})
+
+    assert response.status_code == 200
+    assert '"step": "searching"' in response.text and "event: verdict" in response.text
+    assert [(c.query, c.agent_role) for c in kb.calls] == [("Selling chai at college fests", "cmo")]
 
 
 def test_someone_elses_session_is_404_and_no_quota_is_used(client, fakes):

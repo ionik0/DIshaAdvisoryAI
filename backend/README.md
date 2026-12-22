@@ -15,17 +15,18 @@ One feature at a time; each is tested and approved before the next (CLAUDE.md, "
 
 Built: calculators -> DB foundation -> users -> consent -> businesses -> sessions -> plans (replaced
 the earlier `stages` feature) -> quotas -> agents -> boardroom + verdicts -> memory -> usage ->
-privacy -> billing.
+privacy -> billing -> knowledge (KB connection).
 
-Next: paid models (the user decides which) -> consultant (calls per plan, Topmate) -> voice ->
-admin dashboard (folders only so far). KB client and uploads wait for the teammate building `kb/` to
-confirm its API. Later: team seats.
+Next, KB work (planned with the user 2026-12-22, one at a time): privacy job calls the KB ->
+Helpful/Wrong feedback -> quick questions (`/ask`) -> uploads -> chat language rule and the buttons
+under an answer. Also: paid models (the user decides which) -> consultant (calls per plan, Topmate)
+-> voice -> admin dashboard (folders only so far). Later: team seats.
 
-## Not done yet (as of 2026-12-21)
+## Not done yet (as of 2026-12-22)
 
 Features not built:
-- **KB client**: the boardroom has no knowledge-base answers or citations yet (waits for the
-  teammate's `kb/` API). Searching past sessions by meaning also waits for the KB.
+- **KB**: the board uses KB passages (knowledge feature), but feedback, quick questions (`/ask`) and
+  uploads don't call the KB yet. Searching past sessions by meaning also waits for the KB.
 - **uploads**, **voice** (Groq Whisper), **consultant** (booking the calls each plan includes).
 - **privacy** is built, but the daily run of the deletion job waits for `infra/`, and it does not
   yet reach the KB (document chunks), Object Storage (uploads) or old backups (none exist yet).
@@ -128,6 +129,9 @@ From env vars or `backend/.env` (gitignored). With none set, the app runs as pro
 | `RAZORPAY_API_URL` | `https://api.razorpay.com/v1` | Must be `https://` |
 | `RAZORPAY_TIMEOUT_S` | `10` | Seconds one Razorpay call may take |
 | `APP_URL` | `http://localhost:3000` | The frontend's address, where founders return after paying. `https://` in production once the Razorpay keys are set |
+| `KB_URL` | empty | The KB service (`kb/`), for example `https://kb.internal:8100`. Must be `https://`; development also accepts `http://localhost:` or `http://127.0.0.1:`. Empty: the board answers without the KB |
+| `KB_API_KEY` | empty | The KB's shared signing key (the same `KB_API_KEY` as in `kb/.env`). Set both or neither |
+| `KB_TIMEOUT_S` | `8` | Seconds one `/retrieve` call may take (one retry on a network error or 5xx) |
 | `DEV_SIGN_IN` | `false` | Development only: the token `dev` signs in as `user_dev`. Production refuses to start with it on |
 | `MAX_BUSINESSES_PER_USER` | `20` | Most businesses one founder may have (also the list page size) |
 | `MAX_SESSIONS_PER_BUSINESS` | `1000` | Most sessions one business may have |
@@ -178,6 +182,7 @@ backend/
       sessions/        chats per business, messages, sessions DB routing
       boardroom/       Strategist plan, parallel agents, consolidated answer
       agents/          CMO, CFO, Funding Finder, CEO, COO, CCO
+      knowledge/       KB passages and benchmark figures for each executive (kb/ service)
       calculators/     margin, runway, break-even, CAC, LTV (all numbers come from here)
       verdicts/        Viable / Viable with conditions / Not viable, pivots on request
       memory/          confirmed business facts, rolling window
@@ -201,6 +206,33 @@ Each feature folder holds `models.py`, `service.py` (the only entry point for ot
 `repository.py`, and `routes.py` / `tasks.py` when needed.
 
 ## Built features
+
+### knowledge
+Disha's knowledge base (`kb/`, the teammate's service) in the board session. No endpoint of its
+own: it runs inside `POST /api/sessions/{chat_id}/ask`.
+- After planning, one `POST /retrieve` to the KB per picked executive, at the same time: the
+  Strategist's standalone question (`kb_query`, up to 500 characters; else the founder's question),
+  personal details removed again, the business ID, and plan, industry, size and team size (the
+  KB only ranks by them). Up to 3 passages each, the business's own files included, plus benchmark
+  figures. A `searching` status event is sent first.
+- Each executive gets its own passages and figures, with their tags, in front of its background
+  notes (at most 4,400 characters, within the 1,000-token KB budget in docs/BOARD.md). The
+  Strategist's verdict call gets the figures too.
+- Number check: a benchmark figure passes only with its tag on the same line, at most 120
+  characters away; an indicative one also needs "about" or "indicative" (docs/DECISIONS.md).
+- KB not set up, slow or down: the board goes on without it (warning in the log). The KB never
+  decides which executives run.
+- Client (`app/adapters/kb_client/client.py`): every request signed like `kb/app/core/auth.py`
+  (`X-Timestamp`, `X-Nonce` new on every try, `X-Signature` HMAC-SHA256); the key never travels.
+  HTTPS only (http to localhost in development), 8 s timeout, one retry on a network error or 5xx,
+  none on 4xx; the reply checked against a strict shape (at most 5 passages and 5 figures, length
+  limits). Fake: `app/adapters/fake/knowledge.py`.
+- Logs: counts, failures and time only; never the question, passages or key.
+- Not yet: Helpful/Wrong feedback on cited passages, `/ask`, uploads, the privacy job's KB calls.
+
+To try it: run the KB locally (`kb/CLAUDE.md`, port 8100, needs its models and database), set
+`KB_URL=http://localhost:8100` and the same `KB_API_KEY` in both `.env` files, then ask the board in
+Swagger: the stream shows `"step": "searching"` and agents can cite KB tags.
 
 ### billing
 Everything a founder can buy in the app, through Razorpay (docs/ANSWERS.md, rows 82, 84 and 85), and
@@ -331,24 +363,26 @@ Ask the board one question and get one checked verdict, streamed.
   characters, trimmed). Before the stream starts: your own session (else 404), a model API set
   up and paid-model spending under today's limit (else 503, see "usage"), and a board session
   left in your quota (else 429 or 403).
-- Then server-sent events: `status` (reading, planning, discussing, writing), `agent_started`,
+- Then server-sent events: `status` (reading, planning, searching, discussing, writing), `agent_started`,
   `agent_done`, and finally `verdict`, `clarify` or `error` (`board_busy`, `board_failed`,
   `unavailable`).
 - Flow: business profile and the last 4 questions and answers of this session, personal details
   removed once -> Strategist plan (`openai/gpt-oss-120b`; it may ask one clarifying question
-  instead) -> picked agents at the same time, kept to the plan -> round 2 only on plans that
-  have it (paid) -> Strategist verdict -> code checks -> saved.
+  instead; it also writes the question as one standalone question) -> KB search for each picked
+  agent (see "knowledge") -> picked agents at the same time, kept to the plan -> round 2 only on
+  plans that have it (paid) -> Strategist verdict -> code checks -> saved.
 - Verdict (`verdicts.service.Verdict`): `viable`, `viable_with_conditions` or `not_viable`, the
   answer (up to 6,000 characters), conditions, next steps (none when not viable), risks,
   assumptions, pivots (only if asked), follow-up, confidence.
 - Number check: every money amount, percentage and number of 100 or more (or with decimals) in
   the verdict must appear in your question, the business details, the session history or a
-  calculator result. Otherwise the Strategist gets one fix-up retry, then the session fails.
+  calculator result, or be a KB benchmark figure from this session with its tag next to it
+  (see "knowledge"). Otherwise the Strategist gets one fix-up retry, then the session fails.
 - Saved in the sessions DB: your question and the board's answer (`messages`), the verdict
   (`verdicts`) and each agent's work (`agent_outputs`). If no verdict is saved (busy model,
   failure, lost connection, or a clarifying question), the board session goes back to your quota.
 - Groq rate limits (429) fail fast: "The board is busy. Please try again in a minute."
-- Not yet: the judge model (with paid plans), memory and the KB in the context.
+- Not yet: the judge model (with paid plans).
 
 To try it: with the local database, `DEV_SIGN_IN=true` and `GROQ_API_KEY` set, create a business
 and a session, then call `POST /api/sessions/{chat_id}/ask` in Swagger. Swagger shows the events

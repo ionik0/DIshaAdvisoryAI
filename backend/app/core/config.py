@@ -101,6 +101,13 @@ class Settings(BaseSettings):
     # The founders' website. Razorpay sends them back to a page here after paying.
     app_url: str = "http://localhost:3000"
 
+    # Disha's knowledge base (the kb/ service), knowledge feature. Both empty: the board answers
+    # without it. KB_API_KEY is the same shared key the KB has; it signs every request (HMAC) and
+    # never travels. KB_URL must be https://, except http://localhost in development.
+    kb_url: str = ""
+    kb_api_key: SecretStr = SecretStr("")
+    kb_timeout_s: float = Field(default=8.0, gt=0, le=60)  # one /retrieve call
+
     # Most businesses one founder may have, so one account can't fill the Alpha DB (API4).
     max_businesses_per_user: int = Field(default=20, ge=1, le=1000)
     # Most sessions one business may have, so empty sessions can't pile up without end (API4).
@@ -119,6 +126,7 @@ class Settings(BaseSettings):
         if not self.clerk_api_url.startswith("https://"):
             raise ValueError("CLERK_API_URL must start with https://.")
         self._check_payments()
+        self._check_knowledge_base()
         if not self.is_production:
             return self
         if self.dev_sign_in:
@@ -143,6 +151,22 @@ class Settings(BaseSettings):
         if not self.groq_api_key.get_secret_value():
             raise ValueError("GROQ_API_KEY is required in production.")
         return self
+
+    def _check_knowledge_base(self) -> None:
+        """Refuse a half-set KB connection, or one without HTTPS (rule 29). Plain http is
+        allowed only to this machine, in development, for running the KB locally."""
+        key = self.kb_api_key.get_secret_value()
+        if not self.kb_url and not key:
+            return  # the KB is off
+        if not self.kb_url or not key:
+            raise ValueError("Set both KB_URL and KB_API_KEY, or neither.")
+        if self.kb_url.startswith("https://"):
+            return
+        local = self.kb_url.startswith(("http://localhost:", "http://127.0.0.1:"))
+        if self.is_production or not local:
+            raise ValueError(
+                "KB_URL must start with https:// (http://localhost only in development)."
+            )
 
     def _check_payments(self) -> None:
         """Refuse half-set or wrong-mode Razorpay settings at startup (fail closed)."""

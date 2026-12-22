@@ -29,6 +29,21 @@ as any security work (CLAUDE.md rules 21-33). File paths are relative to `backen
 | Dependency vulnerability scanning | Not yet (a new tool needs the user's OK). |
 | Infra hardening (CIS) | Not yet (no infra built). |
 
+## 2026-12-22: Backend calls the KB (knowledge feature)
+
+No new packages (httpx was already used).
+
+| Control | What it does | Files | Standards |
+|---|---|---|---|
+| Signed requests | Every KB call carries `X-Timestamp`, a new `X-Nonce` (`secrets.token_urlsafe(16)`) on every try and `X-Signature` = HMAC-SHA256 over timestamp, nonce, method, path and body hash, byte for byte the KB's own formula (test vector from `kb/app/core/auth.py`). The key is a `SecretStr`, never sent, logged or shown in errors. | `adapters/kb_client/client.py`, `core/config.py` | ASVS V4, V13; API2 |
+| HTTPS only, fail closed | `KB_URL` must be `https://`; plain http only to localhost in development. Half-set KB settings stop the app at startup. | `core/config.py` | rule 29; ASVS V12 |
+| Time limit and capped retry | 8 s per call; one retry on a network error or 5xx, none on 4xx (a 401 means a wrong key or clock). | `adapters/kb_client/client.py` | rule 29; API10 |
+| Reply is untrusted | The reply is checked against a strict shape (at most 5 passages and 5 figures, length limits) before use; passages go to the models as marked information, never instructions; KB text can't change which executives run (the plan's allow-list is applied before the search). | `adapters/kb_client/client.py`, `features/knowledge/service.py`, `features/boardroom/service.py` | LLM01, LLM05; API10; rule 30 |
+| Personal details | The query sent to the KB is the redacted question, or the Strategist's standalone question redacted again. | `features/boardroom/service.py` | rule 11; DPDP |
+| Number check stays strict | A KB benchmark figure passes only with its tag next to it (same line, 120 characters); only a date may follow a tag's source name, so no other number can hide inside a tag; a tag the KB did not return this session gets no pass. | `features/verdicts/numbers.py`, `features/verdicts/service.py` | rule 19; LLM09 |
+| Logs | Counts, failures and time only; never the question, passages or key. | `features/knowledge/service.py`, `adapters/kb_client/client.py` | rule 26; ASVS V16 |
+| Tests can't reach a KB | `KB_URL` and `KB_API_KEY` are blanked in `tests/conftest.py`; tests use `FakeKnowledgeBase` and httpx's mock transport. | `backend/tests/conftest.py` | Rule 0 |
+
 ## 2026-12-22: Frontend restyle (shadcn/ui, light and dark mode)
 
 New packages (user approved, ANSWERS row 90), exact versions, locked with hashes in `frontend/pnpm-lock.yaml`:

@@ -13,6 +13,7 @@ from app.adapters.clerk.verifier import ClerkTokenVerifier
 from app.adapters.fake.counters import FakeCounters
 from app.adapters.fake.token_verifier import FakeTokenVerifier
 from app.adapters.groq.llm import GroqLLM
+from app.adapters.kb_client.client import KbClient
 from app.adapters.oracle.database import OracleDatabase
 from app.adapters.presidio.redactor import PresidioRedactor
 from app.adapters.razorpay.payments import RazorpayGateway
@@ -25,6 +26,7 @@ from app.core.ports import (
     Counters,
     CountersUnavailableError,
     Database,
+    KnowledgeBase,
     PaymentGateway,
     Redactor,
     TokenVerifier,
@@ -67,6 +69,14 @@ def build_payment_gateway(settings: Settings) -> PaymentGateway | None:
         settings.razorpay_api_url,
         settings.razorpay_timeout_s,
     )
+
+
+def build_knowledge_base(settings: Settings) -> KnowledgeBase | None:
+    """The KB client, or None without KB_URL: the board then answers without the KB."""
+    if not settings.kb_url:
+        log.warning("KB_URL is empty: the board answers without the knowledge base")
+        return None
+    return KbClient(settings.kb_url, settings.kb_api_key.get_secret_value(), settings.kb_timeout_s)
 
 
 def build_redactor() -> Redactor:

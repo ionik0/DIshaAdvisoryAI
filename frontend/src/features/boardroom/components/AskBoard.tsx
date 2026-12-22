@@ -26,6 +26,7 @@ const MAX_QUESTION_CHARS = 2000; // the backend refuses longer questions
 const STEP_TEXT: Record<string, string> = {
   reading: "Reading your business and earlier answers",
   planning: "The Strategist is planning who should answer",
+  searching: "Searching Disha's knowledge base",
   discussing: "The board is discussing",
   writing: "The Strategist is writing the answer",
 };

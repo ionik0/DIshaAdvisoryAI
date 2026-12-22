@@ -29,6 +29,10 @@ os.environ["GROQ_API_KEY"] = "gsk_test_not_a_real_key"
 for _part in ("KEY_ID", "KEY_SECRET", "WEBHOOK_SECRET"):
     os.environ[f"RAZORPAY_{_part}"] = ""
 
+# Knowledge base: off, so no test can reach a real KB. Tests use FakeKnowledgeBase.
+os.environ["KB_URL"] = ""
+os.environ["KB_API_KEY"] = ""
+
 # Sign-in uses the made-up test Clerk instance, never real keys from the shell or .env.
 os.environ["CLERK_JWT_KEY"] = clerk_test_keys.PUBLIC_PEM
 os.environ["CLERK_ISSUER"] = clerk_test_keys.ISSUER
