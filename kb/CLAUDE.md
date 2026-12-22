@@ -18,9 +18,11 @@ app/
               documents/ (pypdf, python-docx, pypdfium2: file text; RapidOCR: scanned pages and photos), presidio/ (personal-detail removal,
               large spaCy model), http.py (shared call: one retry, 200 only), fake/ (tests)
   features/
-    ingestion/  register and content files, standardising, chunking, load/approve/expire
+    ingestion/  register and content files, chunking (every stored passage starts with its title:
+                in the FAQ the title is the question), load/approve/expire
     retrieval/  POST /retrieve: meaning + keyword search, RRF, profile boosts, reranker,
-                gate (0.1), token cap (1,000), source tags, benchmark figures
+                gate (0.1), token cap (1,000), source tags, benchmark figures. Calls that differ only
+                in agent_role or top_k and arrive together share one search (shared.py)
     ask/        POST /ask: a quick question -> retrieval -> question's personal details removed ->
                 Groq gpt-oss-20b returns 2-5 points as JSON, each with its source's tag, only from
                 the passages -> code puts the tag on every sentence -> the answer check (known
@@ -110,7 +112,7 @@ Requests older or newer than `SIGNATURE_MAX_AGE_S` (60) are refused, and a nonce
   page 3 of this file because the text is blurry..."); it never contains file text.
   Limits (ANSWERS 93): 10 MB and 25 pages per file; the upload screen can check the size before sending.
   An answer with `"status": "needs_changes"` means lines that try to instruct the AI were found and
-  nothing was stored: show the founder `flagged_lines`, ask them to remove those lines and upload again.
+  nothing was stored (the file's own name is checked too): show the founder `flagged_lines`, ask them to remove those lines and upload again.
 - **Nobody at Disha reads private files** (ANSWERS 93): the originals the backend keeps in Object Storage
   are for the founder only; no staff screen, export or admin path may open them.
 - **Removing a file (`POST /documents/delete`, ANSWERS 106):** when the founder removes a file, send
@@ -122,6 +124,14 @@ Requests older or newer than `SIGNATURE_MAX_AGE_S` (60) are refused, and a nonce
   chat while it plans (no extra model call), never the founder's short follow-up as typed. Example:
   after a GST question, "what about in Delhi?" is sent as "GST registration rules for a SaaS startup
   in Delhi".
+- **One call per executive (ANSWERS 133):** send all of a session's `/retrieve` calls at the same time,
+  with the same query, business and profile. They then share one search and one web search, and each
+  still gets its own order for its `agent_role`. A retry after your time limit joins the search still
+  running. Nothing is kept after the search ends.
+- **Figures are sent rounded (ANSWERS 133):** `value` and `unit` arrive as people write them ("2.4"
+  "percent", "146.4" "crore", "1.3" "million USD"), so an agent copies them as they are and they pass
+  the backend's number check. The database keeps the exact value.
+- **Web pages without a date** are tagged `[Web: site (retrieved), Mon YYYY]`: the day the KB read them.
 - **Feedback (`POST /feedback`, ANSWERS 108):** the Helpful and Wrong buttons sit under each boardroom
   answer. On a click, send `{"business_id", "chunk_ids": [the KB passages that answer cited, at most
   10], "verdict": "helpful" | "wrong", "note"?: up to 500 characters}`. Don't call it when the answer
@@ -316,7 +326,8 @@ Never query text in logs: log only a hash, time and counts.
     then `run --apply`. Daily runs wait for `infra/`; until then run it by hand after every restore.
 - Figures: `uv run python scripts/kb_datasets.py check` (offline), `preview` (fetches, saves nothing),
   `load --actor NAME` (into the review queue; approve with `kb_content.py approve`).
-- Quality without a DB: `uv run python scripts/eval_offline.py` (real models, ~2 GB RAM): hit@3 and
+- Quality without a DB: `uv run python scripts/eval_offline.py` (real models, ~2 GB RAM; it runs the
+  same passages, ranking and gate as `/retrieve`, only the two searches are stand-ins): hit@3 and
   MRR on `eval/questions.toml` against 0.80 and 0.60 at several gates, plus off-topic questions that
   must return nothing. `--only TEXT` reruns matching questions. On a low-RAM laptop run it in your
   own terminal (Claude Code stops its background jobs when memory runs short).
@@ -341,7 +352,8 @@ Before every deploy:
 - `uv run ruff check .`, `uv run pytest`, `uv lock --check`.
 
 Once, when VM-B and the KB database exist (nothing here is done yet). Tick each in the deploy PR:
-- [ ] From the internet, port 8100 on VM-B does not answer; VM-A reaches it only over the private link.
+- [ ] From the internet, port 8100 on VM-B does not answer; VM-A reaches it only over the private link,
+      by https (ANSWERS 134; the KB serves plain http until its certificate is built).
 - [ ] `kb/.env` and `kb/.env.owner`: owner 10001, mode 600; `.env` holds no owner, test or backup secret.
 - [ ] `docker compose -f deploy/compose.kb.yml ps` shows `kb` healthy; `docker inspect` shows no secrets.
 - [ ] SSH by key only, no root login; automatic security updates on; server clock synchronised (signed

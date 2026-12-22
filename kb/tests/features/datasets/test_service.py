@@ -145,7 +145,7 @@ async def test_a_figure_the_source_dropped_is_noticed() -> None:
     db.answers.append([{"industry": "all", "geography": "IN", "metric": "inflation",
                         "value": "5", "unit": "percent", "year": 2024,
                         "status": "approved"}])
-    result = await service.review(db, "world-bank", [figure()], collected, TODAY)
+    result = await service.review(db, "world-bank", [figure()], collected)
     assert result.lost == ["inflation, all, IN: the source has no value"]
     assert result.same == result.week == result.waiting == []
 

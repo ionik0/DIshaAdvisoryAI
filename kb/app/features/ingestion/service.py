@@ -75,11 +75,11 @@ async def load_batch(
         raise IngestError("Text content needs the embedding model.")
     batch_id = str(uuid.uuid4())
 
-    passages = [(item, text) for item in items for text in chunking.split(item.text)]
+    passages = [(item, text) for item in items for text in chunking.passages(item.title, item.text)]
     vectors: list[list[float]] = []
     for start in range(0, len(passages), EMBED_GROUP):
         group = passages[start : start + EMBED_GROUP]
-        vectors += await embedder.embed([f"{item.title}\n\n{text}" for item, text in group])
+        vectors += await embedder.embed([text for _, text in group])
 
     used = {item.source for item in items} | {b.source for b in benchmarks}
     chunk_rows = [
@@ -260,9 +260,9 @@ async def expire_due(writer: WriteDatabase, today: date) -> None:
     await writer.execute_batch(repository.expire_steps(today))
 
 
-def split_text(text: str) -> list[str]:
-    """Passages of about 330 tokens, split where the text breaks (the same as for content)."""
-    return chunking.split(text)
+def split_text(title: str, text: str) -> list[str]:
+    """Passages of about 330 tokens, each starting with the title (the same as for content)."""
+    return chunking.passages(title, text)
 
 
 def source_step(source: Source) -> Step:

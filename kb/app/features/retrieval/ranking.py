@@ -10,10 +10,11 @@ import datetime as dt
 import math
 import re
 from collections.abc import Callable, Iterable, Sequence
+from decimal import ROUND_HALF_UP, Decimal
 from typing import TypeVar
 
 from app.core.ports import Row
-from app.core.vocab import COLLECTION_TAG, GLOBAL, Collection, TagType
+from app.core.vocab import COLLECTION_TAG, CURRENCIES, GLOBAL, Collection, TagType
 from app.features.retrieval.models import Profile
 
 RRF_K = 60
@@ -25,6 +26,8 @@ TOKEN_CAP = 1000
 MATCH, MISMATCH = 1.15, 0.85
 """Boost when a tag matches the founder, and the cut when the row is tagged for others."""
 FOREIGN, OWN_DOCUMENT, SAME_CITY = 0.7, 1.2, 1.1
+
+CRORE, MILLION = Decimal(10_000_000), Decimal(1_000_000)
 
 _WORD = re.compile(r"[a-z0-9]+")
 T = TypeVar("T")
@@ -111,6 +114,28 @@ def number_repeats(labels: Sequence[str]) -> list[str]:
         seen[label] = seen.get(label, 0) + 1
         numbered.append(label if seen[label] == 1 else f"{label[:-1]} ({seen[label]})]")
     return numbered
+
+
+def readable(value: object, unit: str) -> tuple[str, str]:
+    """A figure as people write it: 2.3988 percent -> "2.4", 1463865525 count -> "146.4 crore".
+    Agents copy the number as sent, so it matches the backend's number check. The database keeps
+    the exact value. Rounding: whole numbers from 100, else one decimal (two for small numbers,
+    ratios and multiples)."""
+    number = Decimal(str(value))
+    if unit in ("count", "INR") and abs(number) >= CRORE:
+        number, unit = number / CRORE, "crore" if unit == "count" else "crore INR"
+        places = 1
+    elif unit in CURRENCIES and abs(number) >= MILLION:
+        number, unit = number / MILLION, f"million {unit}"
+        places = 1
+    elif abs(number) >= 100:
+        places = 0
+    elif abs(number) < 1 or unit in ("ratio", "multiple"):
+        places = 2
+    else:
+        places = 1
+    text = f"{number.quantize(Decimal(1).scaleb(-places), ROUND_HALF_UP):f}"
+    return (text.rstrip("0").rstrip(".") if "." in text else text), unit
 
 
 def query_words(query: str) -> frozenset[str]:

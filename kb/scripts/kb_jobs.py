@@ -150,7 +150,7 @@ async def _refresh_source(
     for batch_id, (state, *lines) in check.waiting.items():
         say("\n  - ".join([f"figures: {source} batch {batch_id}: {state}", *lines]))
     if check.fresh.benchmarks or check.replaced:
-        review = await datasets.review(reader, source, figures, check.fresh, today)
+        review = await datasets.review(reader, source, figures, check.fresh)
         _, week_id, waiting_id = await service.load_figures(
             writer, dict(register), review.same, [review.week, review.waiting], ACTOR,
             AUTO_ACTOR, today, check.replaced)
