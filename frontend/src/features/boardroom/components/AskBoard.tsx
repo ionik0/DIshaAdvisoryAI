@@ -5,8 +5,10 @@
 import Link from "next/link";
 import { type FormEvent, useState } from "react";
 
+import { getMyPlan } from "@/features/billing";
 import { errorText } from "@/shared/lib/api";
 import { agentName } from "@/shared/lib/format";
+import { useLoad } from "@/shared/lib/useLoad";
 import { ErrorLine } from "@/shared/ui/Status";
 
 import { askBoard } from "../api";
@@ -25,6 +27,9 @@ const STEP_TEXT: Record<string, string> = {
 type Props = { chatId: string; businessId: string; onFinished: () => void };
 
 export function AskBoard({ chatId, businessId, onFinished }: Props) {
+  const mine = useLoad("my-plan", getMyPlan);
+  const tokens = mine.data?.tokens ?? [];
+  const [useToken, setUseToken] = useState(""); // empty: a session from the plan
   const [question, setQuestion] = useState("");
   const [running, setRunning] = useState(false);
   const [progress, setProgress] = useState<string[]>([]);
@@ -64,12 +69,14 @@ export function AskBoard({ chatId, businessId, onFinished }: Props) {
     setNewFacts(0);
     setError(null);
     try {
-      await askBoard(chatId, question, onEvent);
+      await askBoard(chatId, question, useToken || null, onEvent);
       setQuestion("");
     } catch (err) {
       setError(errorText(err));
     } finally {
       setRunning(false);
+      setUseToken(""); // a token is spent only when chosen for that question
+      mine.reload();
       onFinished(); // the question and answer are now saved in the session
     }
   }
@@ -82,6 +89,20 @@ export function AskBoard({ chatId, businessId, onFinished }: Props) {
           <textarea value={question} onChange={(e) => setQuestion(e.target.value)}
             maxLength={MAX_QUESTION_CHARS} rows={5} required disabled={running} />
         </label>
+        {tokens.length > 0 && (
+          <label>
+            Use
+            <select value={useToken} onChange={(e) => setUseToken(e.target.value)}
+              disabled={running}>
+              <option value="">a session from my plan</option>
+              {tokens.map((token) => (
+                <option key={token.token} value={token.token}>
+                  one {token.name} token ({token.left} left)
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         <button type="submit" disabled={running || question.trim() === ""}>
           {running ? "The board is working..." : "Ask the board"}
         </button>

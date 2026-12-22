@@ -1,8 +1,8 @@
 """Plans: the only entry point other features may call.
 
 The boardroom asks which agents a founder's plan allows (CLAUDE.md rule 18) and checks the
-Strategist's picks with check_board() before running any agent (rule 30). Until billing exists,
-every founder is on the Free plan (current_plan()).
+Strategist's picks with check_board() before running any agent (rule 30). Which plan a founder is
+on comes from billing (billing.service.active_plan).
 """
 
 from __future__ import annotations
@@ -17,25 +17,43 @@ from app.features.plans.config import (
     TOKEN_BUNDLE_SIZE,
     TOKENS,
 )
-from app.features.plans.models import AgentRole, Catalogue, ModelTier, Plan, PlanId
+from app.features.plans.models import (
+    AgentRole,
+    Billing,
+    Catalogue,
+    ModelTier,
+    Plan,
+    PlanId,
+    Refill,
+    Token,
+    TokenType,
+)
 
 __all__ = [
+    "TOKEN_BUNDLE_SIZE",
     "AgentRole",
+    "Billing",
     "Catalogue",
     "ModelTier",
     "Plan",
     "PlanId",
     "PlanRuleError",
+    "Refill",
+    "Token",
+    "TokenType",
     "UnknownPlanError",
     "allowed_agents",
     "catalogue",
     "check_board",
-    "current_plan",
     "get_plan",
+    "get_token",
+    "token_for_board",
 ]
 
 # Built once at import (rule 34): finding a plan is a dict lookup; the catalogue never changes.
 _BY_ID: dict[PlanId, Plan] = {plan.id: plan for plan in PLANS}
+_TOKENS: dict[TokenType, Token] = {token.id: token for token in TOKENS}
+_TOKEN_BY_BOARD: dict[PlanId, Token] = {token.runs: token for token in TOKENS}
 _CATALOGUE = Catalogue(
     draft=DRAFT,
     plans=list(PLANS),
@@ -67,9 +85,14 @@ def get_plan(plan_id: str) -> Plan:
         raise UnknownPlanError(f"Unknown plan: {plan_id}") from exc
 
 
-def current_plan(user_id: str) -> Plan:
-    """The founder's plan. Everyone is on Free until billing records purchases."""
-    return _BY_ID[PlanId.FREE]
+def get_token(token_type: TokenType) -> Token:
+    """One token type: its price and the board it runs."""
+    return _TOKENS[token_type]
+
+
+def token_for_board(plan_id: str) -> Token:
+    """The token type that runs this plan's board."""
+    return _TOKEN_BY_BOARD[PlanId(plan_id)]
 
 
 def allowed_agents(plan_id: str) -> tuple[AgentRole, ...]:

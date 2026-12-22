@@ -16,7 +16,7 @@ this table together. Every value can still change until Disha confirms it (`DRAF
 | Starter | Ideation stage | ₹299 once, valid 3 months | + CCO | Better models (GPT-6 Sol for the Strategist, Sonnet 5.5 for CMO and FF, GPT-6.1 Terra for the CCO) | 7 | 1 | 5 | 1 | 10 | 1 | one-time |
 | Growth | MVP stage | ₹599 once, valid 3 months + 15 days | + CFO (5 agents) | Same better models as Starter (the CFO's model is still to be chosen) | 10 | 2 | 10 | 1 | 15 | 1 | one-time |
 | Pro monthly | Early traction stage | ₹2,999 a month | All 7 | Premium with model swap, then unlimited standard | 50 premium a month | 10 a month | unlimited, fair use | 2 a month | 30 a month | 3 | autopay |
-| Pro yearly | All-in-one scaling | ₹29,999 a year, 1 month free (13 months of use) | All 7 | Premium with model swap, then unlimited standard; priority queue | 50 premium a month | 12 a month | unlimited, fair use | 2 a month + quarterly 60-min review, priority booking | 30 a month | 5 | autopay |
+| Pro yearly | All-in-one scaling | ₹29,999 a year, 1 month free (13 months of use) | All 7 | Premium with model swap, then unlimited standard; priority queue | 50 premium a month | 12 a month | unlimited, fair use | 2 a month + quarterly 60-min review, priority booking | 30 a month | 5 | one payment (UPI autopay stops at ₹15,000) |
 
 "All 7" = Strategist, CMO, CFO, Funding Finder, CEO, COO, CCO. Each plan has everything in the plan
 before it. The services each plan adds (market research, product planning, financial model and so on)
@@ -29,7 +29,7 @@ are listed in `plans/config.py` as display text; most are not built yet.
 - **Tokens:** 1 token = 1 board session of its type, bought once, no autopay ever. ₹19 = the Free board;
   ₹49 = the Starter board; ₹59 = the Growth board; ₹79 = the Pro board. Buy 5 of one type for the
   price of 4.5 (₹85.50, ₹220.50, ₹265.50, ₹355.50; paise kept, Decimal). Plan sessions are used first,
-  then a matching token, always after asking. A higher token can run a lower session, never the reverse.
+  then a token, always after asking (the founder picks it for that question). A token always runs its own board, whatever the founder's plan is.
   A failed session gives its token back. Valid 6 months.
 - **Fair use**: at most 10 sessions and 30 quick tasks per seat per day.
 - **Extra call** ₹99 (₹9 with a promo code). The full consulting fee is not shown in the app.
@@ -117,6 +117,17 @@ limits. Every agent's working state is written to the sessions DB.
 
 Verdict shown to user: up to 6 KB (~1,500 tokens). Verdict summary used in context: up to 0.6 KB (~150 tokens).
 Full stored record (verdict + agent outputs): up to 60 KB, stored only, never sent whole.
+
+## Cost control (usage feature, built)
+
+| Layer | How |
+|---|---|
+| Per call | The token budget above; `max_tokens` is set in code on every call |
+| Per session | The plan's board fixes the number of calls. Worst case: Starter 8 calls (48,000 in, about 10,800 out), Growth 10 (60,000 / 13,800), Pro 14 (84,000 / 19,800) |
+| Per founder | Quotas: sessions per plan and fair use per day |
+| Recorded | Tokens and cost per session and model (`model_usage`) |
+| Per day | Paid models only while today's paid spending is below `DAILY_SPEND_LIMIT_USD` (0 = off) |
+| Hard ceiling | Prepaid credit at each paid provider, auto-recharge off (when paid APIs are approved) |
 
 ## Rolling window of four responses
 

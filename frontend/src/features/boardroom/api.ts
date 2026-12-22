@@ -4,7 +4,9 @@ import { apiStream } from "@/shared/lib/api";
 export function askBoard(
   chatId: string,
   question: string,
+  useToken: string | null, // spend this token instead of a session from the plan
   onEvent: (name: string, data: unknown) => void,
 ): Promise<void> {
-  return apiStream(`/api/sessions/${encodeURIComponent(chatId)}/ask`, { question }, onEvent);
+  const body = { question, use_token: useToken };
+  return apiStream(`/api/sessions/${encodeURIComponent(chatId)}/ask`, body, onEvent);
 }

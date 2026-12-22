@@ -90,10 +90,11 @@ try {
 }
 
 Write-Host ""
-Write-Host "Done. Put these lines in backend/.env (use the password you just chose):"
+Write-Host "Done. Put these lines in backend/.env (use the password you just chose)."
+Write-Host "Keep DEV_SIGN_IN=false to sign in with Clerk; true turns Clerk off (Swagger testing only)."
 Write-Host ""
 Write-Host "APP_ENV=development"
-Write-Host "DEV_SIGN_IN=true"
+Write-Host "DEV_SIGN_IN=false"
 Write-Host "DB_ALPHA_DSN=$Dsn"
 Write-Host "DB_ALPHA_USER=DISHA_TEST"
 Write-Host "DB_ALPHA_PASSWORD=<your password>"

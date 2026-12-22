@@ -24,13 +24,107 @@ Ask the user before acting on any of these.
     and count, fair-use limits, the session definition, and what Free keeps from "Included in every
     paid plan" (memory, uploads, voice and so on). The PDF says prices include all payment fees.
     The CFO's model on Growth is still to be chosen.
-12. **Payments:** how a Topmate purchase reaches the backend (webhook, manual entry, export), and which
-    provider handles monthly and yearly autopay if Topmate can't.
+12. ~~Payments: provider~~ Answered 2026-12-21: Razorpay for plans (its signed webhook tells the backend
+    about a payment), Topmate for consultant calls. Everything is on sale, Pro monthly with autopay.
 13. **Paid models:** which paid model APIs (premium, standard) are approved, and from when. Each needs the
     user's yes (CLAUDE.md rule 3).
 14. **Team seats:** how 3 or 5 people share one Pro account and its businesses (today one owner per business).
 15. **Deep research and quick tasks:** what each one does.
 16. **Arguers and Deep mode** from the old stage design: keep in some form, or drop?
+
+## 2026-12-21: Cloudflare R2 replaces Backblaze B2; client data stays on Oracle in India
+- **Decision:** The storage outside Oracle is Cloudflare R2 (10 GB free), only for backups without client
+  data. Backups with client data stay on our Oracle accounts in India, always in a different account
+  from the original.
+- **Why:** Backblaze has no storage in India (only the US, Canada and Amsterdam), which breaks rule 10.
+  Cloudflare can't guarantee India either, so neither may hold client data. Of the two, Cloudflare is
+  already in the design, charges nothing for downloads, and can lock backups against deletion.
+- **Consequence:** Until encrypted copies abroad are allowed, client data has no copy outside Oracle.
+  R2 needs a "subscription" checkout even for free use; if it asks for a card, ask the user first
+  (rule 3). `kb/docs/` still names Backblaze; its owner should update it. Older entries below that
+  mention B2 are replaced by this one.
+
+## 2026-12-21: Times are converted in the Oracle adapter, always UTC
+- **Decision:** Every connection's time zone is set to UTC, times with a zone are turned into UTC before
+  they are sent, and `TIMESTAMP WITH TIME ZONE` values get UTC back when read.
+- **Why:** python-oracledb drops the zone both ways. On a PC on India time, times were saved 5:30 hours
+  off, and comparing one read back with a UTC time crashed: restoring a deleted account, and the
+  deletion job for an account that had businesses.
+- **Consequence:** No feature needs its own conversion. Rows saved earlier on a PC on India time still
+  read back correctly, but SQL compares them 5:30 hours off; only the local test database has such
+  rows. Database servers must run on UTC.
+
+## 2026-12-21: Billing: everything on sale; autopay for Pro monthly, one payment for Pro yearly
+- **Decision:** All plans and tokens can be bought. Pro monthly uses Razorpay Subscriptions. Pro yearly
+  is one payment for 13 months, not autopay. Each paid month of autopay is saved as its own row in
+  `plan_orders`. Turning autopay off cancels it at Razorpay at once; the founder keeps the month
+  they paid for. A founder can't buy another plan while autopay is on.
+- **Why:** The user wants every plan on sale, with autopay for monthly (docs/ANSWERS.md, row 85).
+  Razorpay's docs give ₹15,000 as the most one UPI autopay charge can be, and Pro yearly is ₹29,999.
+  One row per month means access, refills and records work the same for every plan.
+- **Consequence:** A yearly founder renews by paying again. Razorpay must turn on Subscriptions for
+  the account, and its docs call UPI autopay "early access", so check that UPI is offered before
+  launch. A late charge leaves the plan running for 4 days. A new monthly price applies to new
+  buyers only.
+
+## 2026-12-21: Billing: one-time plans through Razorpay Payment Links
+- **Decision:** A new `billing` feature sells Starter and Growth through Razorpay's hosted payment
+  pages (Payment Links API). We save an order first, with the price from the plan table. The plan
+  starts when Razorpay confirms the payment: by its signed webhook, or when our backend asks
+  Razorpay about the order. Both use the same check (page, amount, currency) and a one-row UPDATE
+  that can only happen once. The founder's plan is their latest paid order that has not ended.
+- **Why:** Razorpay for plans was the user's choice (docs/ANSWERS.md, row 82). With a hosted page no
+  card or UPI details reach us, and no new package is needed (`httpx`). Asking Razorpay as well
+  covers a lost webhook, and local testing, where webhooks can't reach the PC.
+- **Consequence:** Razorpay takes a fee from each payment (no fixed monthly cost). Buying a plan while one is running replaces it, after the founder
+  ticks a box. Refunds are made by hand in Razorpay and do not end the plan. Production refuses to
+  sell a plan until its models are approved and `DAILY_SPEND_LIMIT_USD` is above 0. When an account
+  is deleted, its payment rows stay without the person, as records of money received; Disha should
+  confirm with its accountant how long to keep them.
+
+## 2026-12-21: Privacy: hide at once, remove after 30 days, Clerk account deleted by the job
+- **Decision:** A new `privacy` feature. A founder deletes a business (types its name) or the
+  whole account (types DELETE). The data is hidden at once with `deleted_at`; for 30 days Disha
+  can restore it from the command line; then a deletion job removes every row in every database,
+  and for an account also the Clerk sign-in account through Clerk's Backend API
+  (`CLERK_SECRET_KEY`). The job is a command (`python -m app.features.privacy.purge`), a dry run
+  unless `run --apply`, capped at 100 businesses and 100 accounts per run, and never runs from an
+  HTTP request. All hard-delete SQL for client data lives in `privacy/repository.py`. Consent
+  refuses a deleted account (403), so it can't use the app during the 30 days. Deleting the
+  account needs sign-in but not consent.
+- **Why:** DPDP Act 2023 (erasure on request) and Rule 0. The 30 days protect against a mistaken
+  delete (docs/ANSWERS.md, rows 76-78). One place for all deletion SQL means one place to review
+  and one list to extend when a table is added.
+- **Consequence:** Both developers review every change to the feature before merge. A new table
+  with client data must be added to the job's lists. If Clerk fails, the user row stays and the
+  next run tries again. The consent text does not yet mention the 30 days; changing it means a
+  new `CONSENT_VERSION`, which makes every founder accept again (for Disha to decide). The KB,
+  Object Storage and backups are added when they hold client data.
+
+## 2026-12-18: Usage: tokens and cost per session, a daily limit on paid spending
+- **Decision:** A new `usage` feature. A Meter wraps the model client for each session and counts
+  every call's tokens per model; the session's usage is saved per model in `model_usage`, also
+  after a failure. Prices live in `usage/config.py` (dollars per million tokens, Decimal); a
+  model with no price can't be used. Paid spending is added to `daily_spend` (one row per day),
+  and a session on paid models starts only while today's total is below
+  `DAILY_SPEND_LIMIT_USD`, which is 0 by default (paid models off). Prepaid credit with
+  auto-recharge off is the hard ceiling at the provider.
+- **Why:** Rule 20 (record the cost of each session). Paid models must start costing only when
+  paying founders use them, and a bug or a busy day must not run up a bill (docs/ANSWERS.md,
+  row 72). A one-row daily total keeps the check fast and avoids adding up client rows.
+- **Consequence:** The check runs before a session, so sessions running at the same moment can
+  go over the limit by their own worst case (bounded by the token budget). One limit covers all
+  providers for now. Deep research and quick tasks will use the same Meter when built.
+
+## 2026-12-17: New plan table from Disha_plan2.pdf
+- **Decision:** The plans follow `Disha_plan2.pdf` ("Case A"): Free, Starter ₹299, **Growth ₹599**
+  (replaces the Pro pack; adds the CFO; same models as Starter), Pro monthly ₹2,999, Pro yearly ₹29,999.
+  Free gets 3 quick tasks a day. Ad images are a new allowance. A ₹59 Growth token is added, and
+  5 tokens of one type cost the price of 4.5, kept in paise as Decimal. The priority queue is only on
+  Pro yearly. The full consulting fee is not shown in the app; the ₹99 call (₹9 with a promo code) stays.
+- **Why:** The user's decision (docs/ANSWERS.md, rows 61-64).
+- **Consequence:** `quotas` counts each kind in its own period (Free: sessions per week, quick tasks
+  per day), read in one query. Still open: what Free keeps from "Included in every paid plan".
 
 ## 2026-12-04: Old `kb/` removed; the KB is rebuilt from scratch on `dev02`
 - **Decision:** The imported RAG pipeline (`kb/`, 98 files, SAMPLE content only) is deleted on `dev02`. A new
@@ -85,16 +179,6 @@ Ask the user before acting on any of these.
   Redis restart; daily fair-use counts don't need to.
 - **Consequence:** `reserve()` and `refund()` are what the boardroom calls. Paid plans' periods
   need billing data (purchase date, billing date).
-
-## 2026-12-17: New plan table from Disha_plan2.pdf
-- **Decision:** The plans follow `Disha_plan2.pdf` ("Case A"): Free, Starter ₹299, **Growth ₹599**
-  (replaces the Pro pack; adds the CFO; same models as Starter), Pro monthly ₹2,999, Pro yearly ₹29,999.
-  Free gets 3 quick tasks a day. Ad images are a new allowance. A ₹59 Growth token is added, and
-  5 tokens of one type cost the price of 4.5, kept in paise as Decimal. The priority queue is only on
-  Pro yearly. The full consulting fee is not shown in the app; the ₹99 call (₹9 with a promo code) stays.
-- **Why:** The user's decision (docs/ANSWERS.md, rows 61-64).
-- **Consequence:** `quotas` counts each kind in its own period (Free: sessions per week, quick tasks
-  per day), read in one query. Still open: what Free keeps from "Included in every paid plan".
 
 ## 2026-12-03: Plans replace stages; one sessions DB
 - **Decision:** The startup stage is removed. The founder's plan (Free, Starter, Pro pack, Pro monthly,

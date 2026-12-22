@@ -18,11 +18,10 @@ from app.features.agents import service
 from app.features.agents.config import MAX_BUSINESS_CHARS
 from app.features.agents.models import AgentResult
 from app.features.agents.service import get_llm, get_redactor
-from app.features.consent.service import require_consent
+from app.features.billing.service import ActivePlan, active_plan
 from app.features.plans import service as plans
 from app.features.plans.service import AgentRole
 from app.features.sessions.service import MAX_QUESTION_CHARS
-from app.features.users.service import CurrentUser
 
 router = APIRouter(prefix="/dev/agents", tags=["dev: agents"])
 
@@ -37,12 +36,12 @@ class TryAgentInput(InputModel):
 async def try_agent(
     role: AgentRole,
     data: TryAgentInput,
-    user: Annotated[CurrentUser, Depends(require_consent)],
+    active: Annotated[ActivePlan, Depends(active_plan)],  # needs sign-in and consent
     llm: Annotated[LLM, Depends(get_llm)],
     redactor: Annotated[Redactor, Depends(get_redactor)],
 ) -> AgentResult:
     """Run one executive on your question with your plan's model. Development only."""
-    plan = plans.current_plan(user.user_id)
+    plan = active.plan
     try:
         plans.check_board(plan.id, [role])
     except plans.PlanRuleError as exc:

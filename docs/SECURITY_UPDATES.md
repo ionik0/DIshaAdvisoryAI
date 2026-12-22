@@ -22,7 +22,7 @@ as any security work (CLAUDE.md rules 21-33). File paths are relative to `backen
 | SQL injection | The only way to run SQL is the `Database` port: bind variables, fixed SQL text (`LiteralString`), statement checks before each run, ruff S608. No tables or queries exist yet. |
 | Database safety | Done for the foundation: no DDL at runtime, no UPDATE/DELETE without WHERE, row limits, downgrades off, tests can't reach a real database. |
 | Input validation | Done for every current endpoint: unknown fields rejected, limits on every number. |
-| Sign-in and access control | Done: Clerk tokens checked on every endpoint except `/api/health` (deny by default). Ownership checks by `business_id` come with `businesses`. |
+| Sign-in and access control | Done: Clerk tokens checked on every endpoint except `/api/health` and the signed payment webhook (deny by default). Ownership checks by `business_id` come with `businesses`. |
 | Security headers, body limits, error handling, request log | Done. |
 | Secrets | Database passwords are `SecretStr` settings from env vars; never in code, URLs or logs. `.env.example` still to do. |
 | Rate limiting | Not yet (Cloudflare rules and the `quotas` feature). |
@@ -46,6 +46,57 @@ No new packages. Paths are relative to `kb/`. Approved by the user (ANSWERS row 
 |---|---|---|---|---|
 | Web pages never stored | Slice 6b (saving web pages into the KB) is not built: news sites are copyrighted and most government sites need permission to reuse; nobody is available to review. Every repeat question searches again or reuses the 24-hour memory cache. | `app/features/websearch/service.py` | Licence terms (K1) | (no storage path exists) |
 | Sites that forbid caching | RBI's terms prohibit caching its content: a result set with an RBI page is shown once with its link and never kept, so the same question searches again. | `app/features/websearch/trusted.py` (NO_CACHE, may_cache), `service.py` | Licence terms (K1) | `test_rbi_results_are_shown_but_never_cached`, `test_only_sites_that_forbid_caching_are_not_cached` |
+
+## 2026-12-21: Billing (buying a plan through Razorpay)
+
+No new packages (the Razorpay call uses the existing `httpx` adapter pattern).
+
+| Control | What it does | Files | Standards | Tests |
+|---|---|---|---|---|
+| Price set by the server | The browser sends only the plan's name. A price or any other unknown field is a 422. The amount comes from the plan table. | `features/billing/models.py`, `service.py` | Rule 25; API6; ASVS V2 | `test_bad_input_is_422`, `test_buy_uses_the_servers_price_and_saves_the_order_first` |
+| No card or UPI details | The founder pays on Razorpay's page. We store only Razorpay's payment ID. | `adapters/razorpay/payments.py` | ASVS V14 | n/a (design) |
+| Signed webhook | The only public endpoint besides health. HMAC-SHA256 over the raw body, compared with `hmac.compare_digest` (constant time). Missing or wrong signature, or no secret set: 400, and nothing is read from the database. | `adapters/razorpay/payments.py`, `features/billing/routes.py`, `main.py` | Rule 23, 27; API2 | `test_changed_or_unsigned_messages_are_refused`, `test_without_a_webhook_secret_everything_is_refused`, `test_webhook_needs_no_sign_in_but_a_good_signature`, `test_only_health_and_the_webhook_are_public` |
+| Browser never confirms a payment | The return page's address proves nothing. The backend asks Razorpay itself. | `features/billing/service.py`, `frontend/src/features/billing/` | ASVS V2 | `test_the_page_asks_the_provider_when_no_message_came`, `test_not_paid_yet_is_pending` |
+| Payment must match the order | Payment page, amount and currency must equal our order, or nothing starts and an error is logged. | `features/billing/service.py` | ASVS V2 | `test_a_payment_that_does_not_match_the_order_starts_nothing` |
+| Counted once | The UPDATE changes only an unpaid order, and `payment_id` is unique, so repeated messages or one payment for two orders start one plan. | `features/billing/repository.py`, `plan_orders` migration | Rule 25 (idempotency); API6 | `test_the_same_payment_twice_starts_the_plan_once`, `test_a_payment_already_used_for_another_order_is_logged_not_raised` |
+| Owner only, 404 for others | Orders are looked up by `order_id` and `user_id`. | `features/billing/repository.py` | Rule 9, 23; API1 | `test_someone_elses_order_is_404` (service), `test_someone_elses_order_is_404_and_bad_ids_are_422` |
+| Sign-in and consent | Needed on every billing endpoint except the webhook. | `features/billing/routes.py` | Rule 23 | `test_sign_in_and_consent_required` |
+| Test and live money kept apart | Development accepts only test keys. Production accepts only live keys, and needs the webhook secret and an `https://` `APP_URL`; otherwise the app doesn't start. | `core/config.py` | Rule 28 | `test_unsafe_payment_settings_stop_startup` |
+| No sale without delivery | Production refuses to sell a plan whose models are not approved or while paid models are off. | `features/billing/service.py` | ASVS V2 | `test_real_money_is_refused_while_the_plans_models_are_not_ready`, `test_real_money_is_refused_while_paid_models_are_switched_off` |
+| Outbound calls safe | HTTPS only, timeout, no retries (a retry could create a second payment page), keys as `SecretStr` in the header only, link IDs checked before they go in a URL, replies checked, payment pages must be `https://` (also checked in the browser). | `adapters/razorpay/payments.py`, `frontend/src/features/billing/components/BuyPlans.tsx` | Rule 27, 29 | `test_bad_replies_are_payment_errors`, `test_anything_but_a_link_id_never_reaches_the_url`, `test_only_https` |
+| Logs hold no person | Plan name and our order ID only. | `features/billing/service.py` | Rule 26 | `test_logs_hold_no_person_or_payment_id` |
+| Deleted accounts | Payment rows stay as records, with the user and the payment page removed. | `features/privacy/repository.py`, `service.py` | DPDP | the account test in `tests/features/privacy/test_service.py` |
+
+Autopay and tokens (added the same day):
+
+| Control | What it does | Files | Standards | Tests |
+|---|---|---|---|---|
+| Autopay charges checked | Each charge must match the amount and currency the founder agreed to. A repeated message adds nothing and can't switch autopay back on. | `features/billing/service.py` | Rule 25; ASVS V2 | `test_a_wrong_charge_starts_nothing`, `test_the_same_charge_twice_changes_nothing_after_cancelling` |
+| Autopay can always be stopped | Only the founder's own; reported as done only when Razorpay confirms it. Deleting an account stops it first, or stops the deletion. | `features/billing/service.py`, `features/privacy/service.py` | Rule 23; API1 | `test_cancel_stops_the_charges`, `test_a_failed_cancel_is_never_reported_as_done`, `test_delete_account_turns_autopay_off_first` |
+| Never two plans charging | No new plan while autopay is on. | `features/billing/service.py` | ASVS V2; API6 | `test_no_second_plan_while_autopay_runs` |
+| Tokens can't be spent twice | The UPDATE checks again that one is left; a database rule stops the count passing what was bought. | `features/billing/repository.py`, migration `9a4d2c6f81e7` | API6; ASVS V2 | `test_take_token_tries_again_when_another_request_took_the_last_one` |
+| Tokens spent only on request | `use_token` must be sent with the question; models are checked before the token is taken. | `features/boardroom/routes.py` | ASVS V2 | `test_a_token_is_taken_only_when_asked_for`, `test_a_token_runs_its_own_board_so_its_models_are_checked_first` |
+| Subscription IDs checked | Checked before they go in a URL; malformed messages are refused. | `adapters/razorpay/payments.py` | Rule 29 | `test_anything_but_a_subscription_id_never_reaches_the_url`, `test_broken_autopay_messages_are_refused` |
+
+Not done: a limit on how many payment pages one founder can open (an open page for the same plan is
+reused, which covers repeated clicks); refunds ending a plan; an alert when a payment doesn't match.
+
+## 2026-12-21: Privacy (DPDP deletion of a business or account)
+
+No new packages (the Clerk call uses the existing `httpx` adapter pattern).
+
+| Control | What it does | Files | Standards | Tests |
+|---|---|---|---|---|
+| Owner only, 404 for others | A founder can delete only their own business; anyone else's (or an already deleted one) is 404. The UPDATE filters by `business_id`, `user_id` and `deleted_at IS NULL`. | `features/privacy/service.py`, `repository.py` | Rule 9, 23; API1 (BOLA) | `test_someone_elses_business_is_404` (service and routes), `test_deleted_a_moment_ago_is_404` |
+| No delete by accident | The business name must be typed (422 `confirm_mismatch` otherwise, nothing changes); the account needs the exact word DELETE. Unknown fields and bad IDs are 422. | `features/privacy/models.py`, `routes.py` | ASVS V2; rule 22 | `test_the_typed_name_must_match`, `test_wrong_name_is_422_and_nothing_changes`, `test_account_deletion_needs_the_word_delete`, `test_bad_business_input_is_422`, `test_bad_account_input_is_422`, `test_malformed_business_id_is_422` |
+| Sign-in required | Both endpoints need a signed-in user; deleting a business also needs consent. | `features/privacy/routes.py`, `main.py` | ASVS V8; rule 23 | `test_sign_in_required`, `test_deleting_a_business_needs_consent`, `test_deleting_the_account_does_not_need_consent` |
+| Deleted accounts locked out | Consent refuses a deleted account (403 `account_deleted`), so every endpoint behind consent is closed to it. | `features/consent/service.py`, `repository.py` | ASVS V8 | `test_a_deleted_account_cant_use_the_app` |
+| Grace period, then removal | Removal only after 30 days; the business and user DELETEs check `deleted_at < cutoff` again in SQL, so a restore in the meantime wins. A dry run unless `--apply`. Capped per run. | `features/privacy/service.py`, `repository.py`, `purge.py` | Rule 0; NIST CSF PR.DS | `test_dry_run_counts_and_removes_nothing`, `test_a_business_restored_meanwhile_is_left_alone`, `test_each_run_is_capped`, `test_without_apply_it_is_a_dry_run` |
+| Removed everywhere | Sessions DB rows, then Alpha rows, then the Clerk account, then the user row. An account with a business that is not due is skipped (fail closed). A chat pointing at an unknown DB stops the job. | `features/privacy/service.py`, `repository.py` | DPDP Act (erasure); rule 15 | `test_a_business_is_removed_everywhere_children_first`, `test_an_accounts_businesses_go_with_it`, `test_an_account_with_a_live_business_is_skipped`, `test_an_accounts_business_inside_the_grace_period_blocks_it`, `test_an_unknown_sessions_db_stops_the_job` |
+| Clerk call safe | HTTPS only, timeout, capped retries (429, 5xx, network), secret key as `SecretStr` in the header only, and the user ID checked against Clerk's format before it goes in the URL. Failure keeps the user row for the next run. | `adapters/clerk/accounts.py`, `core/config.py`, `core/container.py` | Rule 27, 29; ASVS V13 | `test_only_https`, `test_anything_but_a_clerk_id_never_reaches_the_url`, `test_busy_is_retried_then_reported`, `test_other_errors_are_not_retried`, `test_clerk_failing_keeps_the_user_row_for_the_next_run`, `test_without_the_clerk_key_accounts_wait` |
+| Bind variables, narrow WHERE | Every DELETE and UPDATE has a WHERE on `business_id` or `user_id` (checked by the `Database` port); no SQL built from strings. | `features/privacy/repository.py` | Rule 21; Rule 0 | the `FakeDatabase` statement checks in every privacy test |
+| Logs hold counts only | Request and job logs carry counts, never IDs, names or text; the command prints counts only. | `features/privacy/service.py`, `purge.py` | Rule 26 | `test_the_log_holds_counts_only` |
+| Frontend | "Delete this business" on the business page and an `/account` page; both need typing to confirm. `/account` is guarded like the other private pages; the backend still checks everything. | `frontend/src/features/privacy/**`, `frontend/src/proxy.ts` | ASVS V8 | `pnpm typecheck` |
 
 ## 2026-12-20: KB Slice 6c (input tests) and one error shape
 
@@ -136,6 +187,20 @@ No new packages. Paths are relative to `kb/`.
 | ZIP files are untrusted | Each download is capped at 30 MB (header and while streaming); each table is checked to be under 60 MB unpacked before it is read (ZIP bombs); a file that is not a ZIP, or misses a table, is an error; rows that do not parse are skipped. Parsing runs in a worker thread. | `app/adapters/secformd/client.py` | Rule 29, 30, 37 | `test_oversized_files_are_refused`, `test_a_table_too_large_once_unpacked_is_refused`, `test_a_file_that_is_not_a_zip_is_an_error` |
 | Honest figures | Only new, live offerings by US issuers that are not funds and sold more than 0 count; groups with fewer than 30 offerings get no value; every figure is marked "about" and tagged US, so founders outside the US never get it. | `app/adapters/secformd/client.py`, `content/datasets.toml` | K7, rule 19 | `test_amendments_funds_foreign_test_and_zero_offerings_do_not_count`, `test_too_few_offerings_means_no_value` |
 
+## 2026-12-19: Clerk sign-in in the frontend
+
+New package (user approved, ANSWERS row 72): `@clerk/nextjs` 7.15.1, pinned exactly and locked
+with hashes in `frontend/pnpm-lock.yaml`. Chosen over 7.15.3 (released the same day) so the
+version had a few days in public; `pnpm audit`: no known vulnerabilities.
+
+| Control | What it does | Files | Standards |
+|---|---|---|---|
+| Real sign-in | Clerk signs founders in; every backend call carries the Clerk session token, which the backend verifies (signature, expiry, issuer, `azp`). No token, no data (401). | `frontend/src/features/auth/**`, `frontend/src/shared/lib/api.ts` | ASVS V6, V7; API2 |
+| Short-lived tokens | A fresh token is asked from Clerk for every call (Clerk refreshes them); tokens are never stored by our code or put in URLs. | `frontend/src/shared/lib/api.ts` | ASVS V7; rule 27 |
+| Private pages guarded | `/businesses`, `/sessions/...` and `/usage` need sign-in (Clerk redirects). The backend still checks every call: the frontend guard is for comfort, not security. | `frontend/src/proxy.ts` | ASVS V8; rule 23 |
+| Dev token only when asked | The development token is sent only with `NEXT_PUBLIC_DEV_SIGN_IN=true`; the backend accepts it only with `DEV_SIGN_IN=true` and refuses it in production. | `frontend/src/shared/lib/api.ts`, `frontend/src/features/auth/**` | ASVS V6; CISA secure defaults |
+| Secrets out of git | All `.env*` files in `frontend/` are gitignored (before, only `.env*.local` was). The Clerk secret key is read only by the Next.js server. | `frontend/.gitignore` | Rule 8; ASVS V13 |
+
 ## 2026-12-18: KB Slice 4b (data.gov.in loader)
 
 No new packages. Paths are relative to `kb/`.
@@ -181,6 +246,21 @@ No new packages. Paths are relative to `kb/`.
 |---|---|---|---|---|
 | Measured gate | The lowest reranker score a KB or web passage needs went from 0.2 to 0.1, chosen from the offline eval on the real models: hit@3 0.95, MRR 0.91. Lower gates were not used, to keep a wide margin over unrelated text. | `app/core/engines.py` | LLM09 (misinformation) | `scripts/eval_offline.py` (real models), `test_returns_cited_passages_that_pass_the_gate`, `test_nothing_passes_the_gate_means_not_found` |
 | Off-topic guard | The eval now runs 12 off-topic questions (general knowledge, a prompt-injection line, a tax question the KB does not cover) and fails if any KB passage passes the gate. At the chosen gate none did (highest score 0.004). The eval reports several gates from one run, so a later gate change is checked the same way. | `eval/questions.toml`, `scripts/eval_offline.py` | LLM01, LLM09 | `test_eval_set_has_off_topic_questions` |
+
+## 2026-12-18: Usage (model tokens, cost, daily spending limit)
+
+No new packages.
+
+| Control | What it does | Files | Standards | Tests |
+|---|---|---|---|---|
+| Spending ceiling | Sessions on paid models start only while today's paid spending is below `DAILY_SPEND_LIMIT_USD`; 0 (the default) keeps paid models off. Refused before any quota or model call. | `features/usage/service.py`, `features/boardroom/routes.py`, `core/config.py` | API4 (unrestricted resource use); LLM10 (unbounded consumption); CISA secure defaults | `test_paid_models_stop_at_the_limit_until_midnight_india_time`, `test_paid_models_are_off_while_the_limit_is_zero`, `test_paid_models_over_the_daily_limit_are_503_before_the_quota` |
+| Fail closed on unknown models | A model with no price in `usage/config.py` is refused, so a new model can't run up costs before its price is known. | `features/usage/service.py`, `config.py` | ASVS V15 (secure defaults); LLM10 | `test_a_model_without_a_price_is_refused`, `test_every_approved_model_has_a_price` |
+| Every call counted | The Meter wraps the model client for the whole session, so retries and refused agent answers are counted too. Usage is saved even when the session fails. | `features/usage/service.py`, `features/boardroom/service.py` | Rule 20; NIST CSF DE.CM | `test_every_model_call_of_a_session_is_saved_per_model`, `test_a_failed_session_still_saves_its_usage` |
+| Money as Decimal | Prices and costs are `Decimal` (to a millionth of a dollar), never float; the limit setting has fixed digits and range (0 to 1000, 2 decimals); a bad value stops startup. | `features/usage/models.py`, `service.py`, `core/config.py` | Rule 25; ASVS V2 | `test_cost_is_exact_decimal`, `test_bad_daily_limit_setting_stops_startup` |
+| No double counting | Today's total is added in one MERGE (retried once on a duplicate key), so two sessions ending together can't overwrite each other. | `features/usage/repository.py` | ASVS V2 (business logic) | `test_two_sessions_starting_the_day_at_once_retry_the_merge` |
+| Ownership and bind variables | Every usage row carries `business_id`, user and session; all SQL uses bind variables. `daily_spend` holds no client data. | `features/usage/repository.py`, migration `2026_12_18_7c3e91a2d5f4_create_model_usage.py` | Rule 9, rule 21 | `test_free_session_saves_one_row_per_model_and_no_spend` |
+| Refusals leak nothing | Every refusal is one fixed 503 message (`board_unavailable`), with no amounts, limits or model names. | `features/usage/service.py`, `features/boardroom/routes.py` | Rule 24; ASVS V16 | `test_paid_models_stop_at_the_limit_until_midnight_india_time` |
+| Logs hold counts only | "usage saved" logs models, calls, tokens and cost; no IDs or text. A failed save is logged as a warning and never hides the founder's answer. | `features/usage/service.py` | Rule 26 | `test_the_log_holds_counts_only`, `test_a_database_problem_is_logged_not_raised` |
 
 ## 2026-12-17: KB Slice 3c (web fallback)
 
@@ -345,7 +425,7 @@ day, approved by the user, for the coming quotas feature; nothing uses it yet.
 | Control | What it does | Files | Standards | Tests |
 |---|---|---|---|---|
 | Agent allow-list per plan | `check_board` refuses the Strategist itself, a repeated agent, or any agent the founder's plan doesn't include, before any agent runs. Replaces `stages.check_plan`. | `features/plans/service.py` | LLM06 (excessive agency); rule 30 | `test_invalid_boards` |
-| One source of truth for plans | Plans, prices and allowances live only in `plans/config.py` and are served read-only; nothing in a request can change them. Everyone counts as Free until billing records purchases. | `features/plans/` | ASVS V2 (business logic); API6 | `test_everyone_is_on_free_until_billing_exists`, `test_catalogue` |
+| One source of truth for plans | Plans, prices and allowances live only in `plans/config.py` and are served read-only; nothing in a request can change them. Which plan a founder is on comes from paid orders only (`billing`, 2026-12-21). | `features/plans/` | ASVS V2 (business logic); API6 | `test_free_without_a_paid_order` (billing), `test_catalogue` |
 | Sign-in for the plan list | `/api/plans` needs sign-in like every other endpoint (rule 23). | `main.py` | ASVS V8 | `test_sign_in_required` (plans) |
 | Old fields refused | A request still sending `stage` or `messages_db` to create a business gets a 422. | `features/businesses/models.py` | API6 (mass assignment) | `test_bad_input_is_422` (businesses) |
 | Routing only to known sessions DBs | Chats record `messages_db`; code accepts only `sessions`, and a database constraint does too. | `features/sessions/service.py`, chats migration | rule 30 | `test_a_chat_pointing_at_a_non_sessions_database_is_refused` |

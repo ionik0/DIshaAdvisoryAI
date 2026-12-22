@@ -21,7 +21,7 @@ MAX_TOKEN_CHARS = 4096
 # Clock difference allowed between Clerk's servers and ours, in seconds.
 LEEWAY_S = 5
 # Clerk user IDs look like "user_2NNEqL2nrIRdJ194ndJqAHwEfxC"; the Alpha column holds 64.
-_USER_ID = re.compile(r"user_[A-Za-z0-9]{1,59}")
+USER_ID = re.compile(r"user_[A-Za-z0-9]{1,59}")
 _REQUIRED_CLAIMS = ["exp", "nbf", "iat", "iss", "sub", "azp"]
 
 
@@ -58,6 +58,6 @@ class ClerkTokenVerifier(TokenVerifier):
         if claims["azp"] not in self._authorized_parties:
             raise InvalidTokenError("wrong_azp")
         user_id = claims["sub"]
-        if not isinstance(user_id, str) or not _USER_ID.fullmatch(user_id):
+        if not isinstance(user_id, str) or not USER_ID.fullmatch(user_id):
             raise InvalidTokenError("bad_sub")
         return VerifiedToken(user_id=user_id)

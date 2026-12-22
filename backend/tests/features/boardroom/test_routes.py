@@ -15,7 +15,9 @@ from app.core.config import Settings
 from app.core.counters import get_counters
 from app.core.db import Databases, get_databases
 from app.features.agents.service import get_llm, get_redactor
+from app.features.billing.service import FREE, ActivePlan, active_plan
 from app.features.consent.config import CONSENT_VERSION
+from app.features.plans.service import get_plan
 from app.main import create_app
 from tests.clerk_test_keys import auth_header
 
@@ -51,6 +53,7 @@ def client(fakes) -> TestClient:
     app.dependency_overrides[get_counters] = lambda: fakes.counters
     app.dependency_overrides[get_llm] = lambda: fakes.llm
     app.dependency_overrides[get_redactor] = lambda: FakeRedactor()
+    app.dependency_overrides[active_plan] = lambda: FREE  # reading the plan: tests/.../billing
     return TestClient(app, headers=auth_header())
 
 
@@ -97,12 +100,28 @@ def test_week_used_up_is_429_before_any_model_call(client, fakes):
 
 @pytest.mark.parametrize(
     "body", [{"question": ""}, {"question": "   "}, {"question": "x" * 2001},
-             {"question": "ok", "plan": "pro_yearly"}, {}]
+             {"question": "ok", "plan": "pro_yearly"}, {"question": "ok", "use_token": "x"}, {}]
 )
 def test_bad_input_is_422(client, fakes, body):
     fakes.alpha.answers.append(CONSENTED)
     assert client.post(URL, json=body).status_code == 422
     assert fakes.llm.calls == []
+
+
+def test_a_token_is_taken_only_when_asked_for(client, fakes):
+    fakes.alpha.answers.extend([CONSENTED, CHAT_ROW, None])  # no token of this type
+    response = client.post(URL, json={"question": "Q?", "use_token": "free_board"})
+    assert (response.status_code, response.json()["code"]) == (403, "no_token")
+    assert not any(c.sql.startswith("MERGE") for c in fakes.alpha.calls)
+    assert fakes.llm.calls == []
+
+
+def test_a_token_runs_its_own_board_so_its_models_are_checked_first(client, fakes):
+    fakes.alpha.answers.extend([CONSENTED, CHAT_ROW])
+    response = client.post(URL, json={"question": "Q?", "use_token": "pro_board"})
+    # Pro's models are not approved yet: refused before the token is touched.
+    assert (response.status_code, response.json()["code"]) == (503, "board_unavailable")
+    assert not any("tokens_used" in c.sql for c in fakes.alpha.calls)
 
 
 def test_malformed_session_id_is_422(client, fakes):
@@ -138,6 +157,7 @@ def test_paid_models_over_the_daily_limit_are_503_before_the_quota(fakes, monkey
     app.dependency_overrides[get_databases] = lambda: Databases({"alpha": fakes.alpha})
     app.dependency_overrides[get_counters] = lambda: fakes.counters
     app.dependency_overrides[get_llm] = lambda: fakes.llm
+    app.dependency_overrides[active_plan] = lambda: FREE
     fakes.alpha.answers.extend([CONSENTED, CHAT_ROW, {"cost_usd": Decimal("5.20")}])
 
     response = TestClient(app, headers=auth_header()).post(URL, json={"question": "Q?"})
@@ -148,10 +168,9 @@ def test_paid_models_over_the_daily_limit_are_503_before_the_quota(fakes, monkey
     assert fakes.llm.calls == []
 
 
-def test_plan_without_an_approved_model_is_503_before_the_quota(client, fakes, monkeypatch):
-    from app.features.plans import service as plans
-
-    monkeypatch.setattr(plans, "current_plan", lambda user_id: plans.get_plan("pro_monthly"))
+def test_plan_without_an_approved_model_is_503_before_the_quota(client, fakes):
+    pro = ActivePlan(plan=get_plan("pro_monthly"), started_at=WHEN)
+    client.app.dependency_overrides[active_plan] = lambda: pro
     fakes.alpha.answers.extend([CONSENTED, CHAT_ROW])
     response = client.post(URL, json={"question": "Q?"})
     assert (response.status_code, response.json()["code"]) == (503, "board_unavailable")

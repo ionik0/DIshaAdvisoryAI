@@ -7,9 +7,11 @@ from typing import LiteralString
 
 from app.core.ports import Database, Row
 
+# Also reads whether the account is deleted (privacy feature), in the same round trip.
 _LATEST: LiteralString = (
-    "SELECT version, anonymised_use, created_at FROM consent_records "
-    "WHERE user_id = :user_id ORDER BY created_at DESC FETCH FIRST 1 ROWS ONLY"
+    "SELECT c.version, c.anonymised_use, c.created_at, u.deleted_at AS account_deleted_at "
+    "FROM consent_records c JOIN users u ON u.user_id = c.user_id "
+    "WHERE c.user_id = :user_id ORDER BY c.created_at DESC FETCH FIRST 1 ROWS ONLY"
 )
 
 _INSERT: LiteralString = (

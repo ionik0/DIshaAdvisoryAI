@@ -39,5 +39,16 @@ founder's plan now decides who sits on the boardroom (see [BOARD.md](BOARD.md)).
 number is configured: "Calling turns on once the real number is added"). Contact details card: phone, email,
 and "Share your business name and plan when you get in touch…". Phone and email come from config, not code.
 
+## 7. Buying a plan (first version, not the final design)
+- Plans page: the current plan and its end date, tokens left, a choice of the plans on sale (Starter, Growth,
+  Pro monthly, Pro yearly), an optional college code, and **Pay with Razorpay**. With a paid plan running, a box must be ticked first: "Replace my
+  Starter plan now. What is left on it is lost."
+- Session tokens: choose 1 or 5 of a type, and **Pay with Razorpay**.
+- With autopay on, the plan choice is replaced by **Turn off autopay**, which asks once more.
+- Razorpay's own page: UPI or card. The autopay page opens in a new tab from our payment page.
+- In a session, a founder with tokens can choose "one Starter board token (4 left)" for that question.
+- Payment page (after paying): "Checking your payment...", then "Payment received", or "We have not received this
+  payment yet... Do not pay twice." with **Check again**.
+
 ## Not yet designed
-Plans and Tokens pages (content in BOARD.md, from the pricing PDF v4), All Sessions page, sign-in / sign-up, verdict rendering inside a session.
+The final look of the Plans page, All Sessions page, sign-in / sign-up, verdict rendering inside a session.

@@ -20,6 +20,7 @@ from app.core.db import Databases, get_databases
 from app.core.ports import LLM, Counters, Redactor
 from app.core.security import ApiError
 from app.features.agents.service import get_llm, get_redactor
+from app.features.billing.service import ActivePlan, active_plan
 from app.features.boardroom import service
 from app.features.boardroom.models import AskInput
 from app.features.consent.service import require_consent
@@ -46,14 +47,19 @@ async def ask(
     counters: Annotated[Counters, Depends(get_counters)],
     llm: Annotated[LLM, Depends(get_llm)],
     redactor: Annotated[Redactor, Depends(get_redactor)],
+    active: Annotated[ActivePlan, Depends(active_plan)],
     settings: Annotated[Settings, Depends(app_settings)],
 ) -> StreamingResponse:
     """Ask the board one question. Streams `status`, `agent_started`, `agent_done`, then
     `verdict` (or `clarify`, or `error`) as server-sent events."""
     chat = await sessions.get_chat(databases, user, chat_id)
+    # The founder's plan decides the board, or the token they chose to spend.
+    plan = active.plan
+    if data.use_token is not None:
+        plan = plans.get_plan(plans.get_token(data.use_token).runs)
     # Paid models only while today's spending is below the limit (usage feature, rule 20).
     try:
-        models = service.models_for(plans.current_plan(user.user_id))
+        models = service.models_for(plan)
     except service.BoardFailedError as exc:
         raise ApiError(503, "board_unavailable",
                        "The board is not available right now. Please try again later.") from exc
@@ -62,13 +68,15 @@ async def ask(
         databases,
         counters,
         user,
+        active,
         Kind.BOARD_SESSION,
         settings.fair_use_sessions_per_day,
         settings.fair_use_quick_tasks_per_day,
+        token=data.use_token,
     )
     board = service.Board(databases=databases, counters=counters, llm=llm, redactor=redactor)
     return StreamingResponse(
-        service.run(board, user, chat, data.question, reservation),
+        service.run(board, user, chat, data.question, reservation, plan),
         media_type="text/event-stream",
         headers={"X-Accel-Buffering": "no"},  # proxies must pass events on at once
     )

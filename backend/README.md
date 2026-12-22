@@ -5,8 +5,8 @@ read the "Code structure" section of the root `CLAUDE.md` first.
 
 Status: features are built one at a time. Built so far: `calculators`, the security baseline in
 `app/core/` (see docs/SECURITY_UPDATES.md), the DB foundation, `users` (Clerk sign-in; every
-endpoint except `/api/health` needs it), `consent`, `businesses`, `sessions`, `plans`, `quotas`,
-`agents`, `boardroom` + `verdicts` and `memory`.
+endpoint except `/api/health` and the signed payment webhook needs it), `consent`, `businesses`, `sessions`, `plans`, `quotas`,
+`agents`, `boardroom` + `verdicts`, `memory`, `usage`, `privacy` and `billing`.
 Stages were removed on 2026-12-03 and replaced by plans (docs/DECISIONS.md).
 
 ## Build order
@@ -14,31 +14,34 @@ Stages were removed on 2026-12-03 and replaced by plans (docs/DECISIONS.md).
 One feature at a time; each is tested and approved before the next (CLAUDE.md, "Feature loop").
 
 Built: calculators -> DB foundation -> users -> consent -> businesses -> sessions -> plans (replaced
-the earlier `stages` feature) -> quotas -> agents -> boardroom + verdicts -> memory.
+the earlier `stages` feature) -> quotas -> agents -> boardroom + verdicts -> memory -> usage ->
+privacy -> billing.
 
-Next: KB client (once the teammate building `kb/` confirms its API) -> 12. uploads -> 13. voice ->
-14. consultant (calls per plan) -> 15. privacy. Later: billing (Topmate purchases, tokens), team seats.
+Next: paid models (the user decides which) -> consultant (calls per plan, Topmate) -> voice ->
+admin dashboard (folders only so far). KB client and uploads wait for the teammate building `kb/` to
+confirm its API. Later: team seats.
 
-## Not done yet (as of 2026-12-17)
+## Not done yet (as of 2026-12-21)
 
 Features not built:
 - **KB client**: the boardroom has no knowledge-base answers or citations yet (waits for the
   teammate's `kb/` API). Searching past sessions by meaning also waits for the KB.
-- **uploads**, **voice** (Groq Whisper), **consultant** (booking the calls each plan includes),
-  **privacy** (DPDP deletion of a business or account).
-- **billing**: no purchases, so everyone is on Free (`plans.current_plan()`); tokens can't be bought.
-  How a Topmate payment reaches the backend is still open. **Team seats** are not built.
+- **uploads**, **voice** (Groq Whisper), **consultant** (booking the calls each plan includes).
+- **privacy** is built, but the daily run of the deletion job waits for `infra/`, and it does not
+  yet reach the KB (document chunks), Object Storage (uploads) or old backups (none exist yet).
+- **billing**: no refunds (made by hand in Razorpay; a refund does not end the plan), invoices,
+  payment history page, reminder before a plan ends, or use of the college code beyond saving it. **Team seats** are not built.
 - **Deep research** and **quick tasks**: the allowances are counted, but there are no endpoints that
   use them yet. **Ad images** and the plan **services** (financial model, Excel download, alerts,
   decision log, share links, weekly check-in and so on) are catalogue text only.
 
 Parts of built features that wait for something:
-- **Paid plans**: their allowance periods (purchase date, billing date) need billing; quotas refuse
-  to count them until then. Carry-over of unused sessions, the plan expiry (Starter 3 months,
-  Growth 3 months + 15 days) and the yearly free month are not enforced.
+- **Pro plans**: unused sessions don't carry over yet, and after the 50 premium sessions the board
+  stops until the next month instead of going on with standard models. Both must be built with the
+  paid models, before Pro is sold for real.
 - **Paid models**: only the Groq free models are wired up. Starter, Growth and Pro models need your
-  yes for each paid API (CLAUDE.md rule 3). Model swap and the priority queue are not built.
-- **Session cost**: the cost of each board session is not recorded yet (CLAUDE.md rule 20).
+  yes for each paid API (CLAUDE.md rule 3). Until then a founder on Starter or Growth gets a 503
+  from the board, so production refuses to sell those plans. Model swap and the priority queue are not built.
 - **Verdict judge**: verdicts are checked by code (shape and numbers); a second model check is later.
 - **Free plan extras**: what Free keeps from "Included in every paid plan" is undecided.
 - **Celery workers**: none yet; every board session runs inside the request.
@@ -78,8 +81,9 @@ Instead of setting `APP_ENV` in each terminal, you can put `APP_ENV=development`
    a password, starts a local TEST Oracle database (`disha-oracle-test`, port 1521 on this PC only,
    users `DISHA_TEST` and `DISHA_SESSIONS_TEST`), applies the migrations, and prints the lines to
    put in `backend/.env`. It never deletes anything. Stop it with `docker stop disha-oracle-test`.
-2. Put those lines in `backend/.env` (with your password), including `APP_ENV=development` and
-   `DEV_SIGN_IN=true`.
+2. Put those lines in `backend/.env` (with your password), including `APP_ENV=development`.
+   Keep `DEV_SIGN_IN=false` to sign in with Clerk through the frontend. Set it to `true` only to
+   test in Swagger with the token `dev`: while it is on, Clerk tokens are not accepted.
 3. From `backend/`, start the server: `.\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --port 8000`
    (or, if the virtual environment is switched on, `python -m uvicorn ...`; `python -m uv` only
    works with the main Python, where uv is installed).
@@ -114,6 +118,16 @@ From env vars or `backend/.env` (gitignored). With none set, the app runs as pro
 | `REDIS_URL` | empty | Redis (Valkey) for fair-use counters, for example `redis://localhost:6379/0`. Required in production; empty in development keeps counts in memory |
 | `FAIR_USE_SESSIONS_PER_DAY` | `10` | Board sessions per founder per day (pricing PDF, Suggested) |
 | `FAIR_USE_QUICK_TASKS_PER_DAY` | `30` | Quick tasks per founder per day (Suggested) |
+| `DAILY_SPEND_LIMIT_USD` | `0` | Most US dollars sessions on paid models may spend per India-time day, all founders together (0 to 1000, 2 decimals). 0 keeps paid models off. Free models are never limited by it |
+| `CLERK_SECRET_KEY` | empty | Clerk secret key (`sk_...`, dashboard, API keys). Used only by the deletion job to delete sign-in accounts. Empty: account deletions wait (logged), everything else works |
+| `CLERK_API_URL` | `https://api.clerk.com/v1` | Clerk Backend API. Must be `https://` |
+| `CLERK_TIMEOUT_S` | `10` | Seconds one Clerk call may take |
+| `CLERK_MAX_RETRIES` | `2` | Retries on 429, 5xx and network errors (waits at most 30 s) |
+| `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` | empty | Razorpay API keys. Development accepts only test keys (`rzp_test_`), production only live keys (`rzp_live_`). Empty: buying answers 503, everything else works |
+| `RAZORPAY_WEBHOOK_SECRET` | empty | The secret you choose when you add the webhook in Razorpay's dashboard. Required in production once the keys are set. Empty: every webhook message is refused |
+| `RAZORPAY_API_URL` | `https://api.razorpay.com/v1` | Must be `https://` |
+| `RAZORPAY_TIMEOUT_S` | `10` | Seconds one Razorpay call may take |
+| `APP_URL` | `http://localhost:3000` | The frontend's address, where founders return after paying. `https://` in production once the Razorpay keys are set |
 | `DEV_SIGN_IN` | `false` | Development only: the token `dev` signs in as `user_dev`. Production refuses to start with it on |
 | `MAX_BUSINESSES_PER_USER` | `20` | Most businesses one founder may have (also the list page size) |
 | `MAX_SESSIONS_PER_BUSINESS` | `1000` | Most sessions one business may have |
@@ -168,6 +182,7 @@ backend/
       verdicts/        Viable / Viable with conditions / Not viable, pivots on request
       memory/          confirmed business facts, rolling window
       quotas/          plan sessions left, tokens, fair-use limits
+      usage/           model tokens and cost per session, daily limit on paid spending
       voice/           voice questions (English, Hinglish)
       uploads/         founder documents
       consultant/      Personalised Call requests
@@ -186,6 +201,112 @@ Each feature folder holds `models.py`, `service.py` (the only entry point for ot
 `repository.py`, and `routes.py` / `tasks.py` when needed.
 
 ## Built features
+
+### billing
+Everything a founder can buy in the app, through Razorpay (docs/ANSWERS.md, rows 82, 84 and 85), and
+which plan a founder is on. They pay on Razorpay's own page, so no card or UPI details reach us.
+
+| Sold | How it is paid |
+|---|---|
+| Starter, Growth | one payment; the plan ends after 3 months, or 3 months + 15 days |
+| Pro yearly | one payment for 13 months of use. Not autopay: UPI autopay stops at ₹15,000 a charge |
+| Pro monthly | autopay (Razorpay Subscriptions): the first month now, then every month |
+| Session tokens | one payment for 1, or 5 for the price of 4.5; valid 6 months |
+
+- `GET /api/billing/me`: the current plan and when it ends, whether autopay is on, tokens left, and
+  what can be bought now.
+- `POST /api/billing/orders`, body `{"plan": "starter", "college_code": "RVCE", "replace_current":
+  false}`. Only `plan` is needed. College code: 2 to 20 capital letters, digits or hyphens. Returns
+  `order_id`, `payment_url` and `comes_back` (false for autopay, whose page doesn't send the founder
+  back, so open it in a new tab). The price comes from the plan table; a price in the body is a 422.
+  Asking again while a payment page is still open gives the same page back.
+  409 `plan_active` if a paid plan is running and `replace_current` is not true (what is left on
+  the old plan is lost); 409 `autopay_on` until autopay is turned off; 503 `payments_unavailable`.
+- `POST /api/billing/tokens`, body `{"token": "starter_board", "quantity": 5}` (1 or 5).
+- `POST /api/billing/orders/{order_id}/check`: has my order been paid? Asks Razorpay if we don't
+  know yet. `pending` or `paid`. Anyone else's order is a 404.
+- `POST /api/billing/autopay/cancel`: no more charges. The plan runs until the paid month ends.
+- `POST /api/billing/webhook`: Razorpay's own message. Public, but refused (400 `bad_webhook`)
+  unless it is signed with `RAZORPAY_WEBHOOK_SECRET`. Not listed in Swagger. Events to turn on in
+  Razorpay: `payment_link.paid`, `subscription.charged`, `subscription.cancelled`,
+  `subscription.completed`, `subscription.halted`.
+- A payment counts only if the payment page (or subscription), the amount and the currency match
+  our row, and only once, however many times it is reported.
+- Every paid month of Pro monthly is saved as its own row, which also gives the month's new
+  sessions. If the next charge is late, the founder keeps the plan for up to 4 days (Razorpay
+  retries for 3) without new sessions, then is on Free.
+- Using a token: `use_token` in `POST /api/sessions/{chat_id}/ask`. The token's own board answers.
+  It is taken only when asked for, and given back if the session fails.
+- Deleting an account turns autopay off first. If Razorpay can't confirm it, the deletion stops
+  with a 503, so nobody pays for a deleted account.
+- Production sells a plan or token only when its models are approved and `DAILY_SPEND_LIMIT_USD` is
+  above 0 (Free board tokens run on the free models, so they need neither).
+- Logs: what was sold, and problems with our own order ID. Never the founder, the payment ID or
+  the payment page.
+- Tables `plan_orders`, `subscriptions`, `payment_plans` (migrations `5e1c7a94b3d2` and
+  `9a4d2c6f81e7`).
+
+To try it: create a Razorpay account, switch to **Test Mode**, make API keys, and put
+`RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` in `backend/.env` yourself. For Pro monthly, Razorpay
+must have **Subscriptions** turned on for your account. Apply the migrations
+(`alembic --name alpha upgrade head`), restart both servers and buy something at
+http://localhost:3000/plans. No real money moves. Razorpay can't send webhooks to `localhost`; the
+payment page asks for the result instead. To try the next month of autopay, press "Charge this now"
+on the subscription in Razorpay's test dashboard, then call `/check` for that order again. Test
+mode allows 30 payment pages in total.
+
+### privacy
+DPDP deletion of a business or a whole account (docs/ANSWERS.md, rows 76-78). This is the only
+code that removes client data for good (CLAUDE.md Rule 0); both developers review every change
+to it before merge.
+- `POST /api/privacy/businesses/{business_id}/delete`, body `{"confirm_name": "..."}` (1 to 80
+  characters, must equal the business name; spaces around it are ignored). Needs consent. 404 for
+  a business that isn't yours or is already deleted; 422 `confirm_mismatch` for a wrong name.
+- `POST /api/privacy/account/delete`, body `{"confirm": "DELETE"}` (exactly that word). Needs
+  sign-in only, not consent, so a founder who never accepted can still leave. Asking again
+  changes nothing.
+- Both answer `{"deletes_on": "YYYY-MM-DD", "message": "..."}`. The data is hidden at once
+  (`deleted_at` is set; every list and the board already skip deleted rows). A deleted account
+  gets 403 `account_deleted` from every endpoint that needs consent.
+- For 30 days Disha can bring it back on request, from `backend/`:
+  `python -m app.features.privacy.purge restore-business <business_id>` or
+  `restore-account <user_id>` (an account comes back with the businesses deleted with it).
+- After 30 days the deletion job removes it for good:
+  `python -m app.features.privacy.purge due` (or `run`) shows what is due and changes nothing;
+  `run --apply` removes it. Order: the sessions DB (agent outputs, verdicts, messages) in each
+  sessions DB the business's chats point to, then Alpha (model usage, facts, chats, the business).
+  For an account also quotas (`allowance_usage`), consent records, the link between the person and
+  their payments (`plan_orders` rows stay as payment records, without the user), the Clerk sign-in
+  account, and last the user row. If Clerk fails, the user row stays and the next run tries again. At most 100
+  businesses and 100 accounts per run. The business row is removed only if it is still deleted
+  and past the 30 days, checked again inside the DELETE.
+- Logs: "business deletion requested", "account deletion requested", "deletion job done" with
+  counts only; no IDs, names or text.
+- Not yet: running the job daily (infra), the KB, Object Storage and backups, an email to the
+  founder when it is done.
+
+### usage
+Records what each session costs in model tokens, and keeps paid-model spending under a daily limit
+(CLAUDE.md rule 20). No endpoints: founders don't see costs, and there is no admin role yet.
+- Every model call of a board session goes through `usage.Meter`, which counts calls and tokens
+  per model, including verdict retries and agents whose answers were refused.
+- At the end of the session, also after a failure, one `model_usage` row per model is saved in
+  Alpha (business, user, session, kind, model, calls, tokens in and out, cost). One round trip.
+- Cost = tokens x the model's price in `app/features/usage/config.py` (US dollars per million
+  tokens, `Decimal`, kept to a millionth of a dollar). The Groq free models cost 0. A paid model
+  gets its price there only after the user approves that API.
+- Paid spending is added to `daily_spend` (one row per India-time day, no client data).
+- Before a session starts, `POST /api/sessions/{chat_id}/ask` checks the plan's models: free models
+  always pass (no DB call). Paid models pass only while today's spending is below
+  `DAILY_SPEND_LIMIT_USD` (0 by default, so paid models are off). A model with no price is
+  refused. Refusals are 503 `board_unavailable` with one fixed message, before any quota is used.
+- The limit is checked before each session, so sessions running at the same time can go over it
+  by their own worst-case cost (bounded by the token budget). The hard ceiling is prepaid credit
+  at the provider with auto-recharge off.
+- Logs: counts and cost only (models, calls, tokens, cost), no IDs or text. A failed save is
+  logged and never hides the founder's answer.
+- Not yet: deep research and quick tasks (they will use the same Meter), cost reports, a separate
+  limit per provider.
 
 ### memory
 Business facts the board remembers, and short summaries of earlier answers.
@@ -208,7 +329,8 @@ Business facts the board remembers, and short summaries of earlier answers.
 Ask the board one question and get one checked verdict, streamed.
 - `POST /api/sessions/{chat_id}/ask` (sign-in and consent), body `{"question"}` (1-2,000
   characters, trimmed). Before the stream starts: your own session (else 404), a model API set
-  up (else 503), and a board session left in your quota (else 429 or 403).
+  up and paid-model spending under today's limit (else 503, see "usage"), and a board session
+  left in your quota (else 429 or 403).
 - Then server-sent events: `status` (reading, planning, discussing, writing), `agent_started`,
   `agent_done`, and finally `verdict`, `clarify` or `error` (`board_busy`, `board_failed`,
   `unavailable`).
@@ -254,8 +376,9 @@ boardroom (next feature) runs the ones its Strategist picks and the Strategist w
   names and amounts are kept). Fakes: `FakeLLM`, `FakeRedactor`.
 
 ### quotas
-What a founder has used and has left. Tokens come with billing (docs/ANSWERS.md, row 47).
-- `GET /api/quotas/me` (sign-in and consent): the plan, each allowance (board sessions, deep
+What a founder has used and has left. A session can also be taken from a token they bought
+(`token=` in `reserve`; the tokens themselves are in `billing`). No token left: 403 `no_token`.
+- `GET /api/quotas/me` (sign-in and consent): the plan and when it ends, each allowance (board sessions, deep
   research, quick tasks) with limit, used, left and `refills_at`, and fair use today.
 - For the boardroom: `service.reserve(...)` before a board session, deep research or quick task,
   and `service.refund(...)` if it then fails on our side.
@@ -266,7 +389,10 @@ What a founder has used and has left. Tokens come with billing (docs/ANSWERS.md,
   - Fair use per day, counted in Redis: 10 sessions and 30 quick tasks (settings). Over it:
     429 `fair_use` with `Retry-After` until midnight India time, and the plan unit is given back.
   - Redis down: 503, and nothing stays taken.
-- Paid plans' periods (purchase date, billing date) come with billing; until then everyone is Free.
+  - Starter and Growth: one period from the moment of purchase, no refill. Used up: 403
+    `plan_used_up`, because waiting does not help.
+  - Pro monthly: one period per paid month. Pro yearly: a new period on the same day of each
+    month.
 
 ### plans
 The plan table from docs/BOARD.md (`Disha_plan2.pdf`), in `app/features/plans/config.py`, the only
@@ -281,7 +407,7 @@ copy. Every value is an editable default there; `DRAFT = True` until Disha confi
 - `service.check_board(plan_id, executives)`: the boardroom checks the Strategist's picks with this
   before running any agent (rule 30): never the Strategist itself, each agent once, only the
   plan's agents.
-- `service.current_plan(user_id)`: Free for everyone until billing records purchases.
+- Which plan a founder is on is `billing`'s job (`billing.service.active_plan`).
 - Both endpoints need sign-in (deny by default). A public pricing page would need them public.
 
 ### sessions

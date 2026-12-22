@@ -19,6 +19,7 @@ from app.core.config import Settings, get_settings
 from app.core.container import (
     build_counters,
     build_llm,
+    build_payment_gateway,
     build_redactor,
     build_token_verifier,
     check_counters,
@@ -37,12 +38,15 @@ from app.core.security import (
     validation_error,
 )
 from app.features.agents.routes import router as dev_agents_router
+from app.features.billing.routes import router as billing_router
+from app.features.billing.routes import webhook_router
 from app.features.boardroom.routes import router as boardroom_router
 from app.features.businesses.routes import router as businesses_router
 from app.features.calculators.routes import router as calculators_router
 from app.features.consent.routes import router as consent_router
 from app.features.memory.routes import router as memory_router
 from app.features.plans.routes import router as plans_router
+from app.features.privacy.routes import router as privacy_router
 from app.features.quotas.routes import router as quotas_router
 from app.features.sessions.routes import router as sessions_router
 from app.features.users.routes import router as users_router
@@ -66,6 +70,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         api.state.databases = await open_databases(settings)
         await check_counters(api.state.counters)
         api.state.llm = build_llm(settings)
+        api.state.payments = build_payment_gateway(settings)
         try:
             yield
         finally:
@@ -73,6 +78,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             await api.state.counters.close()
             if api.state.llm is not None:
                 await api.state.llm.close()
+            if api.state.payments is not None:
+                await api.state.payments.close()
 
     api = FastAPI(
         title=settings.app_name,
@@ -86,6 +93,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     api.state.token_verifier = build_token_verifier(settings)
     api.state.counters = build_counters(settings)
     api.state.llm = None  # opened at startup
+    api.state.payments = None  # opened at startup
     api.state.redactor = build_redactor()
 
     # The last middleware added is the outermost, so SecurityMiddleware sees every request first.
@@ -111,7 +119,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     api.add_exception_handler(ApiError, api_error)
 
     # Deny by default (CLAUDE.md rule 23): every router goes inside `protected`, which needs a
-    # signed-in user. The only public endpoint is the health check below.
+    # signed-in user. Only two endpoints are public: the health check, and the payment webhook,
+    # which Razorpay calls and which accepts only messages signed with our webhook secret.
     protected = APIRouter(dependencies=[Depends(current_user)])
     protected.include_router(plans_router)
     protected.include_router(calculators_router)
@@ -122,9 +131,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     protected.include_router(quotas_router)
     protected.include_router(boardroom_router)
     protected.include_router(memory_router)
+    protected.include_router(privacy_router)
+    protected.include_router(billing_router)
     if not settings.is_production:
         protected.include_router(dev_agents_router)  # development only: try one agent
     api.include_router(protected, prefix=API_PREFIX)
+    api.include_router(webhook_router, prefix=API_PREFIX)
 
     @api.get(f"{API_PREFIX}/health")
     async def health() -> dict[str, str]:

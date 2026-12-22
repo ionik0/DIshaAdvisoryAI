@@ -1,5 +1,6 @@
 """The Oracle adapter, tested with a stand-in pool: no database, no network."""
 
+from datetime import UTC, date, datetime, timedelta, timezone
 from decimal import Decimal
 from types import SimpleNamespace
 
@@ -19,7 +20,9 @@ LIST = "SELECT n FROM t WHERE b = :b FETCH FIRST :limit ROWS ONLY"
 
 class _Cursor:
     def __init__(self, columns, rows, rowcount=0):
-        self.description = [SimpleNamespace(name=c) for c in columns]
+        # A column is a name, or a (name, Oracle type) pair.
+        pairs = [c if isinstance(c, tuple) else (c, None) for c in columns]
+        self.description = [SimpleNamespace(name=n, type=t) for n, t in pairs]
         self.rows = rows
         self.rowcount = rowcount
         self.prefetchrows = 2
@@ -140,6 +143,63 @@ async def test_fetch_all_binds_the_limit_and_fetches_in_one_round_trip(monkeypat
     assert rows == [{"n": 1}, {"n": 2}]
     assert cursor.executed[0][1] == {"b": "b1", "limit": 25}
     assert (cursor.prefetchrows, cursor.arraysize) == (26, 25)
+
+
+# --- time zones -----------------------------------------------------------------------------
+
+IST = timezone(timedelta(hours=5, minutes=30))
+
+
+async def test_times_with_a_zone_come_back_as_utc(monkeypatch):
+    # The driver drops the zone; comparing such a time with a UTC one would crash.
+    plain = datetime(2026, 12, 21, 17, 52)
+    columns = [("DELETED_AT", oracledb.DB_TYPE_TIMESTAMP_TZ),
+               ("RESTORED_AT", oracledb.DB_TYPE_TIMESTAMP_TZ),
+               ("PAID_AT", oracledb.DB_TYPE_TIMESTAMP)]
+    pool, _, _ = _with_rows(columns, [(plain, None, plain)])
+    db, _ = _make(monkeypatch, pool)
+    expected = {
+        "deleted_at": plain.replace(tzinfo=UTC), "restored_at": None, "paid_at": plain
+    }
+    assert await db.fetch_one("SELECT x FROM t WHERE a = :a", {"a": 1}) == expected
+    assert await db.fetch_all(LIST, {"b": 1}, limit=5) == [expected]
+
+
+async def test_times_are_sent_as_utc(monkeypatch):
+    pool, _, cursor = _with_rows([], [])
+    db, _ = _make(monkeypatch, pool)
+    india = datetime(2026, 12, 21, 23, 22, tzinfo=IST)
+    utc = datetime(2026, 12, 21, 17, 52)
+    params = {"at": india, "plain": utc, "day": date(2026, 12, 21), "n": 1}
+    sent = {"at": utc, "plain": utc, "day": date(2026, 12, 21), "n": 1}
+
+    await db.fetch_one("SELECT x FROM t WHERE a = :at", params)
+    await db.fetch_all(LIST, params, limit=5)
+    await db.execute("UPDATE t SET a = :at WHERE n = :n", params)
+    await db.execute_many("INSERT INTO t (a) VALUES (:at)", [params])
+
+    assert [executed[1] for executed in cursor.executed] == [
+        sent, {**sent, "limit": 5}, sent, [sent]
+    ]
+    assert params["at"] is india  # the caller's own values are not changed
+
+
+async def test_every_new_connection_is_set_to_utc(monkeypatch):
+    _, created = _make(monkeypatch, _Pool())
+    statements = []
+
+    class PlainCursor:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc_info):
+            return None
+
+        async def execute(self, sql):
+            statements.append(sql)
+
+    await created["session_callback"](SimpleNamespace(cursor=PlainCursor), None)
+    assert statements == ["ALTER SESSION SET TIME_ZONE = '+00:00'"]
 
 
 # --- writes ---------------------------------------------------------------------------------

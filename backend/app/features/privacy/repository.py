@@ -1,0 +1,214 @@
+"""DB access for privacy: marking businesses and accounts deleted, restoring them, and the only
+statements in the app that remove client data for good (DPDP deletion, CLAUDE.md Rule 0).
+
+This is the single place that knows every table holding a founder's data
+(docs/DATA_MODEL.md, "Data protection"). When a feature adds a table with client data, add it
+here too, or the deletion job will fail on its foreign key and say so.
+
+Every statement is keyed by one business_id or one user_id, never more (Rule 0). The final
+DELETE of a business or a user row also checks that it is still marked deleted and older than
+the grace period, so a row restored in the meantime is never removed.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import LiteralString
+
+from app.core.ports import Database, Row
+
+# --- marking deleted (from the API) -----------------------------------------------------------
+
+_MARK_BUSINESS: LiteralString = (
+    "UPDATE businesses SET deleted_at = :now, updated_at = :now "
+    "WHERE business_id = :business_id AND user_id = :user_id AND deleted_at IS NULL"
+)
+
+# All of an account's businesses get the account's exact time, so restoring the account brings
+# back these businesses and not ones the founder deleted earlier on their own.
+_MARK_ALL_BUSINESSES: LiteralString = (
+    "UPDATE businesses SET deleted_at = :now, updated_at = :now "
+    "WHERE user_id = :user_id AND deleted_at IS NULL"
+)
+
+_MARK_USER: LiteralString = (
+    "UPDATE users SET deleted_at = :now WHERE user_id = :user_id AND deleted_at IS NULL"
+)
+
+
+async def mark_business_deleted(
+    alpha: Database, user_id: str, business_id: str, now: datetime
+) -> int:
+    params = {"business_id": business_id, "user_id": user_id, "now": now}
+    return await alpha.execute(_MARK_BUSINESS, params)
+
+
+async def mark_account_deleted(alpha: Database, user_id: str, now: datetime) -> None:
+    """Hide all of the founder's businesses, then the account itself."""
+    await alpha.execute(_MARK_ALL_BUSINESSES, {"user_id": user_id, "now": now})
+    await alpha.execute(_MARK_USER, {"user_id": user_id, "now": now})
+
+
+# --- restoring (by Disha, within the grace period) ---------------------------------------------
+
+_GET_DELETED_BUSINESS: LiteralString = (
+    "SELECT b.deleted_at, u.deleted_at AS owner_deleted_at FROM businesses b "
+    "JOIN users u ON u.user_id = b.user_id "
+    "WHERE b.business_id = :business_id AND b.deleted_at IS NOT NULL"
+)
+
+_RESTORE_BUSINESS: LiteralString = (
+    "UPDATE businesses SET deleted_at = NULL, updated_at = :now "
+    "WHERE business_id = :business_id AND deleted_at IS NOT NULL AND deleted_at >= :cutoff"
+)
+
+_GET_DELETED_USER: LiteralString = (
+    "SELECT deleted_at FROM users WHERE user_id = :user_id AND deleted_at IS NOT NULL"
+)
+
+_RESTORE_USER: LiteralString = (
+    "UPDATE users SET deleted_at = NULL "
+    "WHERE user_id = :user_id AND deleted_at IS NOT NULL AND deleted_at >= :cutoff"
+)
+
+_RESTORE_ACCOUNT_BUSINESSES: LiteralString = (
+    "UPDATE businesses SET deleted_at = NULL, updated_at = :now "
+    "WHERE user_id = :user_id AND deleted_at = :deleted_at"
+)
+
+
+async def get_deleted_business(alpha: Database, business_id: str) -> Row | None:
+    return await alpha.fetch_one(_GET_DELETED_BUSINESS, {"business_id": business_id})
+
+
+async def restore_business(
+    alpha: Database, business_id: str, cutoff: datetime, now: datetime
+) -> int:
+    params = {"business_id": business_id, "cutoff": cutoff, "now": now}
+    return await alpha.execute(_RESTORE_BUSINESS, params)
+
+
+async def get_deleted_user(alpha: Database, user_id: str) -> Row | None:
+    return await alpha.fetch_one(_GET_DELETED_USER, {"user_id": user_id})
+
+
+async def restore_account(
+    alpha: Database, user_id: str, deleted_at: datetime, cutoff: datetime, now: datetime
+) -> int:
+    """The account first (it is the check that the grace period hasn't passed), then the
+    businesses that were hidden with it. Returns the businesses restored."""
+    restored = await alpha.execute(_RESTORE_USER, {"user_id": user_id, "cutoff": cutoff})
+    if restored == 0:
+        return 0
+    params = {"user_id": user_id, "deleted_at": deleted_at, "now": now}
+    return await alpha.execute(_RESTORE_ACCOUNT_BUSINESSES, params)
+
+
+# --- what is due --------------------------------------------------------------------------------
+
+_BUSINESSES_DUE: LiteralString = (
+    "SELECT business_id FROM businesses WHERE deleted_at IS NOT NULL AND deleted_at < :cutoff "
+    "ORDER BY deleted_at FETCH FIRST :limit ROWS ONLY"
+)
+
+_USERS_DUE: LiteralString = (
+    "SELECT user_id FROM users WHERE deleted_at IS NOT NULL AND deleted_at < :cutoff "
+    "ORDER BY deleted_at FETCH FIRST :limit ROWS ONLY"
+)
+
+_IS_BUSINESS_DUE: LiteralString = (
+    "SELECT business_id FROM businesses "
+    "WHERE business_id = :business_id AND deleted_at IS NOT NULL AND deleted_at < :cutoff"
+)
+
+_BUSINESSES_OF_USER: LiteralString = (
+    "SELECT business_id, deleted_at FROM businesses WHERE user_id = :user_id "
+    "ORDER BY created_at FETCH FIRST :limit ROWS ONLY"
+)
+
+_SESSIONS_DBS_OF_BUSINESS: LiteralString = (
+    "SELECT DISTINCT messages_db FROM chats WHERE business_id = :business_id "
+    "FETCH FIRST :limit ROWS ONLY"
+)
+
+
+async def businesses_due(alpha: Database, cutoff: datetime, limit: int) -> list[str]:
+    rows = await alpha.fetch_all(_BUSINESSES_DUE, {"cutoff": cutoff}, limit=limit)
+    return [row["business_id"] for row in rows]
+
+
+async def users_due(alpha: Database, cutoff: datetime, limit: int) -> list[str]:
+    rows = await alpha.fetch_all(_USERS_DUE, {"cutoff": cutoff}, limit=limit)
+    return [row["user_id"] for row in rows]
+
+
+async def is_business_due(alpha: Database, business_id: str, cutoff: datetime) -> bool:
+    params = {"business_id": business_id, "cutoff": cutoff}
+    return await alpha.fetch_one(_IS_BUSINESS_DUE, params) is not None
+
+
+async def businesses_of_user(alpha: Database, user_id: str, limit: int) -> list[Row]:
+    return await alpha.fetch_all(_BUSINESSES_OF_USER, {"user_id": user_id}, limit=limit)
+
+
+async def sessions_dbs_of_business(alpha: Database, business_id: str) -> list[str]:
+    rows = await alpha.fetch_all(_SESSIONS_DBS_OF_BUSINESS, {"business_id": business_id}, limit=10)
+    return [row["messages_db"] for row in rows]
+
+
+# --- removing for good ------------------------------------------------------------------------
+# Children before parents (foreign keys). Each statement commits on its own; if a run stops
+# half way, the business row is still there and the next run finishes the job.
+
+# The sessions DB: agent outputs point at verdicts, so they go first.
+SESSIONS_DB_DELETES: tuple[tuple[str, LiteralString], ...] = (
+    ("agent_outputs", "DELETE FROM agent_outputs WHERE business_id = :business_id"),
+    ("verdicts", "DELETE FROM verdicts WHERE business_id = :business_id"),
+    ("messages", "DELETE FROM messages WHERE business_id = :business_id"),
+)
+
+# Alpha: everything that points at the business, then the business itself (guarded).
+ALPHA_BUSINESS_DELETES: tuple[tuple[str, LiteralString], ...] = (
+    ("model_usage", "DELETE FROM model_usage WHERE business_id = :business_id"),
+    ("business_facts", "DELETE FROM business_facts WHERE business_id = :business_id"),
+    ("chats", "DELETE FROM chats WHERE business_id = :business_id"),
+    (
+        "businesses",
+        "DELETE FROM businesses WHERE business_id = :business_id "
+        "AND deleted_at IS NOT NULL AND deleted_at < :cutoff",
+    ),
+)
+
+# Alpha: an account's own rows, after all its businesses are gone. The user row last (guarded).
+ALPHA_ACCOUNT_DELETES: tuple[tuple[str, LiteralString], ...] = (
+    ("allowance_usage", "DELETE FROM allowance_usage WHERE user_id = :user_id"),
+    ("consent_records", "DELETE FROM consent_records WHERE user_id = :user_id"),
+)
+
+# Payment records are kept for the accounts, but no longer say who paid (docs/DECISIONS.md).
+_UNLINK_PAYMENTS: LiteralString = (
+    "UPDATE plan_orders SET user_id = NULL, link_url = NULL WHERE user_id = :user_id"
+)
+_UNLINK_SUBSCRIPTIONS: LiteralString = (
+    "UPDATE subscriptions SET user_id = NULL, link_url = NULL WHERE user_id = :user_id"
+)
+
+_DELETE_USER: LiteralString = (
+    "DELETE FROM users WHERE user_id = :user_id "
+    "AND deleted_at IS NOT NULL AND deleted_at < :cutoff"
+)
+
+
+async def delete_rows(database: Database, sql: LiteralString, params: dict[str, object]) -> int:
+    """Run one of the DELETE statements above. Returns the rows removed."""
+    return await database.execute(sql, params)
+
+
+async def unlink_payments(alpha: Database, user_id: str) -> int:
+    """Remove the person from their payments and subscriptions. Returns how many payments."""
+    await alpha.execute(_UNLINK_SUBSCRIPTIONS, {"user_id": user_id})
+    return await alpha.execute(_UNLINK_PAYMENTS, {"user_id": user_id})
+
+
+async def delete_user(alpha: Database, user_id: str, cutoff: datetime) -> int:
+    return await alpha.execute(_DELETE_USER, {"user_id": user_id, "cutoff": cutoff})

@@ -5,6 +5,10 @@ more with the same schema if it fills, docs/ANSWERS.md row 41). Knowledge lives 
 in **Maintenance** (structure to be finalised).
 Where each DB physically runs: [ARCHITECTURE.md](ARCHITECTURE.md#logical-databases).
 
+**Times are UTC.** The Oracle adapter sets every connection to UTC and converts times both ways
+(`adapters/oracle/database.py`). Every database server must also run on UTC, because `SYSTIMESTAMP`
+defaults use its clock (the Docker image already does).
+
 Stages were removed on 2026-12-03. The `businesses` and `chats` migrations were rewritten without stage
 columns (docs/ANSWERS.md row 42); no database had run them.
 
@@ -27,10 +31,30 @@ decisions      (decision_id PK, business_id FK, chat_id, text, follow_up_on, out
 ```
 allowance_usage (user_id FK, kind, period_start, used)   built; PK (user_id, kind, period_start);
                 kind board_session|deep_research|quick_task; Free periods start Monday, India time
+model_usage    (usage_id PK, user_id FK, business_id FK, chat_id FK, kind, model, calls,
+                input_tokens, output_tokens, cost_usd, created_at)   built; one row per session and
+                model; cost_usd NUMBER(12,6), NULL only if a model had no price; index
+                (business_id, created_at); the DPDP deletion job must include it
+daily_spend    (spend_day PK, cost_usd)   built; paid-model spending per India-time day, all
+                founders together (no client data), for DAILY_SPEND_LIMIT_USD
+plan_orders    (order_id PK, user_id FK, plan, tokens, tokens_used, amount_paise, college_code, status,
+                link_id, link_url, link_expires_at, payment_id UNIQUE, subscription_id FK, created_at,
+                paid_at, plan_ends_at)   built; one row per payment, status created|paid; index
+                (user_id, status, plan_ends_at). tokens = 0: a plan, or one month of autopay when
+                subscription_id is set. tokens > 0: tokens that run the board of `plan`, valid until
+                plan_ends_at
+subscriptions  (subscription_id PK, user_id FK, plan, amount_paise, college_code, status, provider_id
+                UNIQUE, link_url, link_expires_at, created_at)   built; one row per autopay
+                permission, status created|active|ended
+payment_plans  (plan, amount_paise, provider_plan_id, created_at)   built; PK (plan, amount_paise);
+                monthly prices Razorpay already knows (no client data)
 ```
 
-Still to design with `billing`: the founder's current plan and its validity, tokens bought (type,
-count, expiry, used, refunded), calls, and team seats. Daily fair-use counts live in Redis
+The founder's current plan is their latest `paid` row in `plan_orders` with `tokens = 0` whose
+`plan_ends_at` has not passed (4 days longer while autopay is active), else Free. Times there are plain UTC. On Starter and Growth `allowance_usage.period_start`
+is the exact moment of purchase, so a second plan bought the same day has its own allowance.
+
+Still to design: calls and team seats. Daily fair-use counts live in Redis
 (keys `fair:<kind>:<user_id>:<date>`, kept 2 days).
 
 `size` (Solo founder / Micro / Small / Medium) and `employees` come from the New Business form; see
@@ -115,3 +139,18 @@ Maintenance, Object Storage and the copies/dumps lifecycle. Keep a single deleti
 For the KB it calls `POST /privacy/hide`, `/privacy/restore` and `/privacy/delete` (kb/CLAUDE.md); the job, not the
 KB, owns the keep-or-delete choice, the 1-year timer and the reminder email. Nightly KB dumps still hold deleted rows
 until they roll over; that lifecycle is part of the job.
+
+Built (2026-12-21, `privacy` feature): the founder's request sets `deleted_at` on the business (or the
+user and all their businesses) at once. After 30 days the job in `app/features/privacy/` removes:
+
+| DB | Tables, in this order | Key |
+|---|---|---|
+| each sessions DB the business's chats point to | `agent_outputs`, `verdicts`, `messages` | `business_id` |
+| Alpha | `model_usage`, `business_facts`, `chats`, then `businesses` (only if still deleted and past 30 days) | `business_id` |
+| Alpha | `plan_orders` and `subscriptions`: rows are kept as payment records; `user_id` and `link_url` are set to NULL, so they no longer point to the person | `user_id` |
+| Alpha, account only | `allowance_usage`, `consent_records`, then the Clerk account, then `users` (same guard) | `user_id` |
+
+Indexes `ix_businesses_deleted` and `ix_users_deleted` (on `deleted_at`) let the job find what is due
+without a full scan. Not yet reached: KB document chunks, Object Storage, Maintenance and backups
+(none hold client data yet). Every table that later stores client data must be added to the job's
+lists in `privacy/repository.py`.

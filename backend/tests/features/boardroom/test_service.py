@@ -80,13 +80,14 @@ class World:
             [1, _message_row(1, "founder", QUESTION), 1, _message_row(2, "board", "answer")]
         )
 
-    async def run(self, question=QUESTION) -> list[tuple[str, dict]]:
+    async def run(self, question=QUESTION, plan=None) -> list[tuple[str, dict]]:
+        plan = plan or plans.get_plan("free")
         board = service.Board(
             databases=Databases({"alpha": self.alpha, "sessions": self.sessions_db}),
             counters=self.counters, llm=self.llm, redactor=self.redactor,
         )
         events = []
-        async for text in service.run(board, ME, _chat(), question, RESERVATION):
+        async for text in service.run(board, ME, _chat(), question, RESERVATION, plan):
             name = text.split("\n")[0].removeprefix("event: ")
             data = json.loads(text.split("\n")[1].removeprefix("data: "))
             events.append((name, data))
@@ -291,11 +292,10 @@ async def test_database_down_is_reported_and_quota_given_back(world):
 # --- round 2 (paid plans) ---------------------------------------------------------------------
 
 
-async def test_round_two_on_plans_that_have_it(world, monkeypatch):
+async def test_round_two_on_plans_that_have_it(world):
     # Growth (has the CFO), pointed at the free models only for this test (paid models aren't
     # approved).
     growth = plans.get_plan("growth").model_copy(update={"models": ModelTier.FREE})
-    monkeypatch.setattr(service.plans, "current_plan", lambda user_id: growth)
     world.llm.answers.extend([
         _plan(["cmo", "cfo"]),
         _finding(summary="CMO round one"), _finding(summary="CFO round one"),
@@ -304,7 +304,7 @@ async def test_round_two_on_plans_that_have_it(world, monkeypatch):
     ])
     world.saves_two_messages()
 
-    events = await world.run()
+    events = await world.run(plan=growth)
 
     assert ("status", {"step": "discussing"}) in events
     round_two = world.llm.calls[3:5]
@@ -312,9 +312,8 @@ async def test_round_two_on_plans_that_have_it(world, monkeypatch):
     assert "round two" in world.llm.calls[5].user  # the verdict used the round-2 findings
 
 
-async def test_paid_plan_without_an_approved_model_fails_cleanly(world, monkeypatch):
-    monkeypatch.setattr(service.plans, "current_plan", lambda user_id: plans.get_plan("starter"))
-    events = await world.run()
+async def test_paid_plan_without_an_approved_model_fails_cleanly(world):
+    events = await world.run(plan=plans.get_plan("starter"))
     assert events[-1][1]["code"] == "board_failed"
     assert world.refunded()
 

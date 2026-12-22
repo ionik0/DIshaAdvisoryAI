@@ -3,12 +3,19 @@ install needed).
 
 One small pool per logical database (CLAUDE.md rule 16). Every call has a time limit: to
 connect, to wait for a free connection, and for each round trip to the database (rule 37).
+
+Times are UTC everywhere. python-oracledb drops the time zone both ways: it sends 17:52 UTC as a
+plain 17:52, which Oracle then reads in the connection's own time zone (India time on our PCs), and
+it returns TIMESTAMP WITH TIME ZONE values without their zone. So every connection is set to UTC,
+times are turned into UTC before they are sent, and UTC is put back on the ones that come back.
+The database server's clock must also be on UTC, because SYSTIMESTAMP uses it (docs/DATA_MODEL.md).
 """
 
 from __future__ import annotations
 
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 from typing import Any, LiteralString
 
 import oracledb
@@ -43,6 +50,7 @@ class OracleDatabase(Database):
             getmode=oracledb.POOL_GETMODE_TIMEDWAIT,
             wait_timeout=round(settings.db_timeout_s * 1000),  # milliseconds
             tcp_connect_timeout=settings.db_timeout_s,  # seconds
+            session_callback=_use_utc,  # runs once for each new connection
         )
 
     @asynccontextmanager
@@ -65,7 +73,7 @@ class OracleDatabase(Database):
     async def fetch_one(self, sql: LiteralString, params: Params) -> Row | None:
         check_read(sql)
         async with self._connection() as connection, connection.cursor() as cursor:
-            await cursor.execute(sql, params, fetch_decimals=True, fetch_lobs=False)
+            await cursor.execute(sql, _to_utc(params), fetch_decimals=True, fetch_lobs=False)
             row = await cursor.fetchone()
             return None if row is None else _as_dicts(cursor, [row])[0]
 
@@ -75,7 +83,7 @@ class OracleDatabase(Database):
             # Bring back all `limit` rows in the same round trip as the query (rule 36).
             cursor.prefetchrows = limit + 1
             cursor.arraysize = limit
-            binds = {**params, "limit": limit}
+            binds = {**_to_utc(params), "limit": limit}
             await cursor.execute(sql, binds, fetch_decimals=True, fetch_lobs=False)
             return _as_dicts(cursor, await cursor.fetchall())
 
@@ -83,7 +91,7 @@ class OracleDatabase(Database):
         check_write(sql)
         async with self._connection() as connection, connection.cursor() as cursor:
             try:
-                await cursor.execute(sql, params)
+                await cursor.execute(sql, _to_utc(params))
             except oracledb.IntegrityError as exc:
                 if _error_code(exc) == "ORA-00001":  # unique key: the row already exists
                     raise DuplicateRowError(self.name) from exc
@@ -95,17 +103,41 @@ class OracleDatabase(Database):
         if not rows:
             return 0
         async with self._connection() as connection, connection.cursor() as cursor:
-            await cursor.executemany(sql, list(rows))
+            await cursor.executemany(sql, [_to_utc(row) for row in rows])
             return cursor.rowcount
 
     async def close(self) -> None:
         await self._pool.close(force=True)
 
 
+async def _use_utc(connection: oracledb.AsyncConnection, requested_tag: str | None) -> None:
+    """Set a new connection to UTC. The pool calls this; requested_tag is not used."""
+    with connection.cursor() as cursor:
+        await cursor.execute("ALTER SESSION SET TIME_ZONE = '+00:00'")
+
+
+def _to_utc(params: Params) -> dict[str, Any]:
+    """The same values, with every time that has a zone turned into plain UTC. Times without a
+    zone are already UTC (billing) and dates are left alone."""
+    values = dict(params)
+    for name, value in values.items():
+        if isinstance(value, datetime) and value.tzinfo is not None:
+            values[name] = value.astimezone(UTC).replace(tzinfo=None)
+    return values
+
+
 def _as_dicts(cursor: oracledb.AsyncCursor, rows: list[Any]) -> list[Row]:
-    """Turn row tuples into dicts keyed by lower-case column name."""
+    """Turn row tuples into dicts keyed by lower-case column name. TIMESTAMP WITH TIME ZONE
+    values get their UTC zone back."""
     columns = [column.name.lower() for column in cursor.description]
-    return [dict(zip(columns, row, strict=True)) for row in rows]
+    dicts = [dict(zip(columns, row, strict=True)) for row in rows]
+    for column in cursor.description:
+        if column.type is oracledb.DB_TYPE_TIMESTAMP_TZ:
+            name = column.name.lower()
+            for row in dicts:
+                if row[name] is not None:
+                    row[name] = row[name].replace(tzinfo=UTC)
+    return dicts
 
 
 def _error_code(exc: oracledb.Error) -> str:

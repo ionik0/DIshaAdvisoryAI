@@ -47,8 +47,8 @@ Code uses logical names only. Physical placement lives in env/config.
 |---|---|---|---|---|
 | `alpha` | `DB_ALPHA_DSN` | A, DB Free | C, every 6 h | users, consent, businesses, chat index and routing, plans, tokens, facts, decisions |
 | `sessions` | `DB_SESSIONS_DSN` | B, PDB | C, nightly | every business's messages, verdicts, agent outputs, summaries (replaces `stage1`-`stage4`, 2026-12-03) |
-| `kb` | `DB_KB_DSN` | C, Autonomous DB #1 | dump to B2 nightly | knowledge chunks, schemes, client document chunks (all with vectors) |
-| `maint` | `DB_MAINT_DSN` | C, Autonomous DB #2 | dump to B2 nightly | usage, costs, eval results, feedback, job logs |
+| `kb` | `DB_KB_DSN` | C, Autonomous DB #1 | dump to B nightly; public content also to R2 | knowledge chunks, schemes, client document chunks (all with vectors) |
+| `maint` | `DB_MAINT_DSN` | C, Autonomous DB #2 | dump to B nightly | usage, costs, eval results, feedback, job logs |
 
 Each `DB_<NAME>_DSN` has matching `DB_<NAME>_USER` and `DB_<NAME>_PASSWORD` vars (backend
 `app/core/db.py`). The backend has no `kb` settings: it reaches the KB through the `kb/` service.
@@ -79,15 +79,22 @@ C's shared 12 GB is not a practical limit for a long time. Alerts fire at 80% of
 |---|---|---|---|
 | Alpha DB | C (Alpha copy) | every 6 h | Data Pump export → import |
 | Sessions DB | C (sessions copy) | nightly | Data Pump export → import |
-| KB DB | B2 (and C block volume) | nightly | KB backup job (JSONL with vectors; built in KB Slice 7); source files are kept so the KB can be re-ingested |
-| Maintenance DB | B2 | nightly | Data Pump export |
-| All dumps, compressed | Backblaze B2 | nightly, latest kept | upload |
+| KB DB, everything | B (Object Storage) and C block volume | nightly | `python -m app.cli backup` in `kb/` (JSONL with vectors); source files are kept so the KB can be re-ingested |
+| KB DB, public content only (no client documents) | Cloudflare R2 | nightly | the same backup, filtered; the filter is still to be built with the `kb/` owner |
+| Maintenance DB | B (Object Storage) | nightly | Data Pump export |
+| Alpha and sessions dumps, compressed | Object Storage of an account other than the primary's | nightly, latest kept | upload |
 | Restore test | C | monthly | restore a dump into a test schema |
 
 Dumps are staged on each VM's block volume, keeping the last 7.
 
 Every primary has a copy in a **different account** from itself. Losing A or B: restore from C. Losing C:
-primaries are intact; re-create copies, restore KB/Maintenance from B2.
+primaries are intact; re-create copies, restore KB/Maintenance from B.
+
+**Client data never goes to R2.** Cloudflare can't guarantee storage in India (its location hints are "best
+effort"), and client data stays in India (CLAUDE.md rule 10). So all client-data backups stay on our Oracle
+accounts in India for now. The gap: if Oracle suspended every account at once, there would be no copy left.
+Encrypted copies on R2, with the key kept by us, could close it once a lawyer says that is allowed
+(docs/QUESTIONS_FOR_LATER.md, question 15). Use R2 bucket locks, so backups can't be deleted or overwritten.
 
 ## Migration path: 3 accounts → 1
 
@@ -98,8 +105,9 @@ no billing upgrades (no Oracle Pay As You Go, no billing details on Groq).
    several roles on one VM and pointing env vars at the new locations.
 2. A single Oracle DB Free instance caps at 12 GB, so on one account the sessions DB and Alpha will not all fit
    one DB Free; expect to move the larger ones to paid Autonomous DB at that point.
-3. **Copies in the same account don't protect against losing that account.** Before consolidating, B2 dumps
-   must be verified by restore tests, because they become the only off-account copy.
+3. **Copies in the same account don't protect against losing that account.** Before consolidating,
+   client data needs a copy outside that account (encrypted on R2 if allowed, or paid storage in India), proven by
+   a restore test.
 4. Order: move C's roles first (copies are rebuildable), then B, then A (identity) last.
 
 ## Upgrade order as usage grows
@@ -110,11 +118,11 @@ Groq (or a paid model for the Strategist only) → Tavily → Langfuse. Oracle c
 
 | Risk | Mitigation |
 |---|---|
-| An account is suspended | One owner per account, cross-account copies, B2 dumps, infra scripted (Compose + Terraform) so it can be rebuilt in hours |
+| An account is suspended | One owner per account, cross-account copies and dumps, infra scripted (Compose + Terraform) so it can be rebuilt in hours |
 | A1 capacity unavailable | Try both regions, retry; Pay As You Go gets priority |
 | A1 allowance halved | Design for 2 OCPU / 12 GB per VM; anything more is headroom |
 | No built-in DB backups (DB Free) | Data Pump jobs, monthly restore test |
 | Weaker reasoning from open models | Strict schemas, tools for numbers, verification gate; paid Strategist first |
 | Groq rate limits | Queue sessions, show estimated wait, spread agents across models |
 | Client data on a teammate's account | Data stays in India, IAM limited to admin, DPDP deletion job covers every DB and Object Storage |
-| C holds all copies + KB + maintenance | Primaries remain on A and B; KB and maintenance also dumped to B2 |
+| C holds all copies + KB + maintenance | Primaries remain on A and B; KB and maintenance also dumped to B |
