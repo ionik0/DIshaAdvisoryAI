@@ -184,8 +184,11 @@ empty, rebuild the window from the last four `verdicts` rows.
 - Ask clarifying questions when the input is too vague to judge.
 - All numbers come from tools, never from model text.
 - Every verdict passes code checks before it is shown: its exact shape, and every money amount,
-  percentage and large number traced to the founder or a calculator (one fix-up retry). The judge
-  model is added with paid plans (docs/ANSWERS.md, row 52).
+  percentage and large number traced to the founder or a calculator (one fix-up retry). A number
+  one step of arithmetic away from those also passes, because the code works it out: a sum,
+  difference, product or ratio of two of them, a ratio as a percentage, or one of them per day,
+  week, month or year (ANSWERS 104). The judge model is added with paid plans (docs/ANSWERS.md,
+  row 52).
 - KB benchmark figures: a number that matches a `benchmarks[].value` returned by the KB's
   `/retrieve` call **in the same session** also passes the number check. Rules:
   - the source tag the KB gave it must be next to it in the verdict, in the form

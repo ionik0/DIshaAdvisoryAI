@@ -40,12 +40,25 @@ Ask the user before acting on any of these.
 18. **Old deletion records:** `deletion_records` grows by one row per removed business or account.
     Rows could be removed once no backup can still hold that business (the longest backup
     retention). Not decided; nothing is removed for now.
-19. **Number check versus simple sums:** with a real model the verdict often adds a number it
-    worked out itself from allowed ones (rent + other costs; 3,334 cups a month as "about 111 a
-    day"; price minus cost per cup). Rule 19 blocks these, so after the one retry the session fails
-    (about 3 of 4 tries on such questions on 2026-12-23). To decide: let the code accept a number
-    that is exactly a sum, difference, product or ratio of two allowed numbers (code checks the
-    maths, so rule 19 still holds), add calculators for these, or keep the check as it is.
+19. ~~Number check versus simple sums~~ Answered 2026-12-23: code-checked sums (see below).
+
+## 2026-12-23: The number check accepts one step of arithmetic, worked out in code
+
+- **Decision:** a verdict number passes if the code finds it one step away from the allowed
+  numbers (founder, business details, calculator results, history): the sum, difference, product
+  or ratio of two of them, a ratio as a percentage, or one of them times or divided by a time
+  factor (4, 7, 12, 30, 52, 365). Ratios may be rounded to a whole number (nearest, down, up) or
+  to one or two decimals. Time factors are never combined with each other. At most the first 100
+  numbers are combined; the history is listed last. Two steps or more are still refused.
+- **Why:** the user chose this (ANSWERS 104). With a real model the verdict kept writing simple
+  sums (rent + other costs, a month's break-even per day), which failed about 3 of 4 sessions on
+  questions with numbers. Every number the founder sees is still worked out by code (rule 19);
+  the model only picks which sum to show. A wrong sum is still caught (seen on 2026-12-23:
+  "Rs 24,000 (3334 x 8)" was refused; the right answer is 26,672).
+- **Consequence:** in tests with real Groq, 3 of 4 such sessions passed instead of 1 of 4. A
+  made-up number can now pass if it happens to equal a one-step sum of the founder's numbers;
+  the judge model (paid plans) is the later safeguard. The verdict prompt tells the model it may
+  do one simple step and no more.
 
 ## 2026-12-23: Helpful/Wrong feedback is saved on the verdict row and sent to the KB
 

@@ -29,6 +29,15 @@ as any security work (CLAUDE.md rules 21-33). File paths are relative to `backen
 | Dependency vulnerability scanning | Not yet (a new tool needs the user's OK). |
 | Infra hardening (CIS) | Not yet (no infra built). |
 
+## 2026-12-23: Number check accepts one code-checked step of arithmetic
+
+No new packages.
+
+| Control | What it does | Files | Standards |
+|---|---|---|---|
+| Numbers still come from code | A verdict number passes only if it appears in the founder's numbers or calculator results, or the code itself finds it one step away (sum, difference, product, ratio, percentage, per day/week/month/year). Two steps or more, and time factors combined with each other, are refused. | `features/verdicts/numbers.py` | rule 19, 30; LLM05, LLM09 |
+| Bounded work | At most 100 numbers are combined (10,000 pairs), only when a number is not allowed as it is; a test checks a full set takes under 2 s (measured well under 0.1 s). Rounding of very large ratios can't raise. | `features/verdicts/numbers.py`, `features/boardroom/service.py` | rule 39; API4 |
+
 ## 2026-12-23: Helpful/Wrong feedback; model refusals and fitted agent answers
 
 No new packages.

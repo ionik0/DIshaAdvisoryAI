@@ -404,7 +404,11 @@ Ask the board one question and get one checked verdict, streamed.
 - Number check: every money amount, percentage and number of 100 or more (or with decimals) in
   the verdict must appear in your question, the business details, the session history or a
   calculator result, or be a KB benchmark figure from this session with its tag next to it
-  (see "knowledge"). Otherwise the Strategist gets one fix-up retry, then the session fails.
+  (see "knowledge"), or be one step of arithmetic from those numbers, worked out by the code: a
+  sum, difference, product or ratio of two of them (ratios and percentages may be rounded), or
+  one of them times or divided by 4, 7, 12, 30, 52 or 365 (per week, day, month or year). Only the
+  first 100 numbers are combined; the history comes last. Otherwise the Strategist gets one
+  fix-up retry, then the session fails.
 - Saved in the sessions DB: your question and the board's answer (`messages`), the verdict
   (`verdicts`) and each agent's work (`agent_outputs`). If no verdict is saved (busy model,
   failure, lost connection, or a clarifying question), the board session goes back to your quota.

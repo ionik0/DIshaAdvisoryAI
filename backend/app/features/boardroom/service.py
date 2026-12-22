@@ -187,13 +187,15 @@ def _number_sources(
     question: str, profile: str, history: str, results: list[AgentResult]
 ) -> list[str]:
     """Where the verdict's numbers may come from: the founder and the calculators, never the
-    agents' own text (rule 19)."""
-    sources = [question, profile, history]
+    agents' own text (rule 19). The history goes last: the check combines only the first
+    numbers it finds (verdicts.numbers.MAX_OPERANDS)."""
+    sources = [question, profile]
     for result in results:
         for calc in result.calculations:
             if calc.result is not None:
                 inputs = " ".join(str(value) for value in calc.request.inputs.values())
                 sources.append(f"{calc.result.message} {calc.result.value} {inputs}")
+    sources.append(history)
     return sources
 
 
