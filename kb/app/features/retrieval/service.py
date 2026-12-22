@@ -30,7 +30,8 @@ from app.features.retrieval.models import (
 from app.features.retrieval.shared import SharedWork
 from app.features.websearch.service import WebFallback, WebPassage
 
-__all__ = ["Profile", "RetrieveRequest", "RetrieveResponse", "SharedWork", "retrieve"]
+__all__ = ["Profile", "RetrieveRequest", "RetrieveResponse", "SharedWork", "retrieve",
+           "score_candidates"]
 
 log = logging.getLogger(__name__)
 
@@ -98,7 +99,9 @@ async def _search(
         if request.include_benchmarks else _nothing(),
     )
 
-    scored = await _score(reranker, request, by_meaning, by_keyword, candidates)
+    scored = await score_candidates(
+        reranker, request.query, profile, by_meaning, by_keyword, candidates)
+    scored = [pair for pair in scored if pair[0] >= GATE]
     pages: list[WebPassage] = []
     if web is not None and not ranking.fit(scored, _text, 1):
         pages = await web.find(request.query, reranker, today, request_id)
@@ -113,17 +116,20 @@ def _text(pair: tuple[float, Row]) -> str:
     return pair[1]["text"]
 
 
-async def _score(reranker: Reranker, request: RetrieveRequest, by_meaning: list[Row],
-                 by_keyword: list[Row], candidates: int) -> list[tuple[float, Row]]:
-    """The best candidates of both searches that pass the gate, with their reranker scores."""
+async def score_candidates(
+    reranker: Reranker, query: str, profile: Profile, by_meaning: list[Row],
+    by_keyword: list[Row], candidates: int = repository.CANDIDATES,
+) -> list[tuple[float, Row]]:
+    """The best candidates of both searches with their reranker scores, before the gate.
+    scripts/eval_offline.py calls this too, so the eval measures the search founders get."""
     rows = {row["chunk_id"]: row for row in (*by_meaning, *by_keyword)}
     fused = ranking.rrf([[r["chunk_id"] for r in by_meaning], [r["chunk_id"] for r in by_keyword]])
     best = sorted(rows, reverse=True, key=lambda cid: fused[cid] * ranking.boost(
-        rows[cid], request.profile, None))[:candidates]
+        rows[cid], profile, None))[:candidates]
     if not best:
         return []
-    scores = await reranker.score(request.query, [rows[cid]["text"] for cid in best])
-    return [(score, rows[cid]) for score, cid in zip(scores, best, strict=True) if score >= GATE]
+    scores = await reranker.score(query, [rows[cid]["text"] for cid in best])
+    return [(score, rows[cid]) for score, cid in zip(scores, best, strict=True)]
 
 
 def _kb_passages(scored: list[tuple[float, Row]], request: RetrieveRequest) -> list[Passage]:
@@ -176,6 +182,8 @@ def _web_passages(found: list[WebPassage], top_k: int, today: dt.date) -> list[P
         )
         for label, item in zip(ranking.number_repeats(tags), chosen, strict=True)
     ]
+
+
 def _figures(rows: list[Row], request: RetrieveRequest, budget: int) -> list[BenchmarkFigure]:
     picked = ranking.pick_benchmarks(rows, ranking.query_words(request.query),
                                      request.profile.country, MAX_BENCHMARKS)

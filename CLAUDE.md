@@ -36,11 +36,10 @@ Disha has no consultant time for the build, so knowledge-base building, evaluati
 
 ## What already exists
 
-- **`kb/`: RAG knowledge base service**, being rebuilt from scratch on branch `dev02` (the earlier
-  version was removed; it stays in git history). Zero-budget: bge-m3 embeddings, Oracle AI Vector Search,
+- **`kb/`: RAG knowledge base service** (rebuilt from scratch; the earlier version stays in git
+  history). Not yet run on a real Oracle database or server. Zero-budget: bge-m3 embeddings, Oracle AI Vector Search,
   hybrid search, reranker, source tags. API called by the backend: `/retrieve`, `/embed`, `/ask`, `/documents`, `/feedback` and
-  `/privacy/*` (docs/ANSWERS.md, row 74 and later rows; details in kb/CLAUDE.md). **When working in `kb/`, also follow [kb/CLAUDE.md](kb/CLAUDE.md)**
-  (added with the new KB's first slice).
+  `/privacy/*` (docs/ANSWERS.md, row 74 and later rows; details in kb/CLAUDE.md). **When working in `kb/`, also follow [kb/CLAUDE.md](kb/CLAUDE.md)**.
 - **Prototype website** (separate repo): https://github.com/farhangit12/protoype2, live at
   https://dishaprotoype2.vercel.app. Next.js 16, Clerk, Groq from a server route, localStorage. Upload and voice
   are simulated; no RAG, no memory. Reference only for now.
@@ -85,7 +84,7 @@ Disha has no consultant time for the build, so knowledge-base building, evaluati
 frontend/   Next.js app (vertical slices under src/features/)
 admin/      admin dashboard website, a separate Vercel project (folders only, not built yet)
 backend/    FastAPI API, orchestrator, agents, Celery workers, Alembic migrations (slices under app/features/)
-kb/         RAG knowledge base service (ingestion, retrieval, KB answers); called by backend over HTTP
+kb/         RAG knowledge base service (ingestion, retrieval, KB answers); called by backend over HTTPS
 infra/      compose files per role (app, sessions, backup), Caddyfile, terraform, backup jobs
 docs/       design docs (this file links them)
 ```

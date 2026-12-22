@@ -20,7 +20,6 @@ class AskRequest(InputModel):
     include_private: bool = False
 
 
-
 class Citation(BaseModel):
     label: str
     name: str

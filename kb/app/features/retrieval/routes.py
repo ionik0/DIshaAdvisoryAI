@@ -16,7 +16,6 @@ from app.features.retrieval.models import RetrieveRequest, RetrieveResponse
 router = APIRouter()
 
 
-
 @router.post("/retrieve")
 async def retrieve(
     body: RetrieveRequest,

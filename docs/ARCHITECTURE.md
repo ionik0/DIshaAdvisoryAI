@@ -28,7 +28,7 @@ Errors go to **Sentry free** (the old plan self-hosted GlitchTip on account D, w
 Browser ─pages─> Vercel (Next.js)
 Browser ─API──> Cloudflare (DNS, TLS, rate limit) ─> VM-A Caddy ─/api/*─> FastAPI
 FastAPI ─> Alpha DB (A) · sessions DB (B) · Redis (A) · Groq / Tavily / Firecrawl
-FastAPI ─HTTP, HMAC-signed (kb/CLAUDE.md)─> KB service on VM-B ─> KB DB (C) · Tavily (web fallback)
+FastAPI ─HTTPS, HMAC-signed (kb/CLAUDE.md)─> KB service on VM-B ─> KB DB (C) · Tavily (web fallback)
 FastAPI ─SSE─> browser
 FastAPI ─Celery job via Redis─> workers on VM-B ─> sessions DB, Maintenance DB
 ```

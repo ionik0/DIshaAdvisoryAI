@@ -29,12 +29,13 @@ as any security work (CLAUDE.md rules 21-33). File paths are relative to `backen
 | Dependency vulnerability scanning | Not yet (a new tool needs the user's OK). |
 | Infra hardening (CIS) | Not yet (no infra built). |
 
-## 2026-12-22: KB shares one search between calls for the same question
+## 2026-12-22: KB shares one search between calls for the same question; file names checked
 
 No new packages.
 
 | Control | What it does | Files | Standards |
 |---|---|---|---|
+| File names checked too | A founder's file name is stored at the top of each passage, so it passes the same check for instructions to the AI as the text; if it fails, nothing is stored. | `kb/app/features/documents/service.py` | LLM01; rule 30 |
 | Never shared across businesses | Calls share a search only when everything it depends on is equal: business ID, private files on or off, question, profile and day. Tests prove that another business or another access setting gets its own search. | `kb/app/features/retrieval/service.py` | rule 9; API1 |
 | Nothing kept | The result is dropped when the search ends (no cache), so no founder text stays in memory. | `kb/app/features/retrieval/shared.py` | DPDP |
 
@@ -110,7 +111,7 @@ New dev-only tool, approved by the user (ANSWERS row 126): `pip-audit` 2.10.1 (n
 | Known-vulnerability check | `uv run pip-audit` before every deploy. First run: 1 finding, below. | `pyproject.toml`, `CLAUDE.md` | NIST SSDF RV.1 | the run itself |
 | Server checklist | What to check on VM-B and the KB database before going live. Nothing on it is done yet. | `CLAUDE.md` | CIS; root rule 33 | manual |
 
-**Open finding: Pillow 13.0.0, CVE-2026-137940 (medium, crash only).** Dividing pixels with `ImageMath` can crash on a crafted TIFF. It can't reach us today: uploads open only as JPG or PNG, and neither our code nor any installed package outside Pillow uses `ImageMath`. The fix is in 13.1.0, which was not on PyPI on 2026-12-22. Upgrade when it is; until then `pip-audit` keeps showing it on purpose.
+**Open finding: Pillow 13.0.0, CVE-2026-137940 (medium, crash only).** Dividing pixels with `ImageMath` can crash on a crafted TIFF. It can't reach us today: uploads open only as JPG or PNG, and neither our code nor any installed package outside Pillow uses `ImageMath`. Two tests keep it that way: `test_a_tiff_under_another_name_is_never_opened` and `test_the_kb_never_uses_imagemath`. No fixed version was on PyPI on 2026-12-22 (13.0.0 was the newest). Upgrade when there is one; until then `pip-audit` keeps showing it on purpose.
 
 ## 2026-12-22: KB server files (Docker)
 

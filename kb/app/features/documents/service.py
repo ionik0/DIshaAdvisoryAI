@@ -80,7 +80,10 @@ async def upload(
         raise DocumentError("The file is empty.")
     text = await asyncio.to_thread(engines.reader.read, request.kind, data)
     redacted = await asyncio.to_thread(engines.redactor.redact, text, request.keep_names)
-    flagged = flagged_lines(redacted.text)
+    stem = PurePath(request.file_name).stem or "Document"
+    title = (await asyncio.to_thread(engines.redactor.redact, stem, request.keep_names)).text[:300]
+    # The file name is stored with every passage, so it is checked for instructions too.
+    flagged = flagged_lines(f"{title}\n{redacted.text}")
     if flagged:
         log.info("document needs changes", extra={"document_id": request.document_id,
                                                   "flagged": len(flagged)})
@@ -88,15 +91,13 @@ async def upload(
                             passages=0, personal_details_removed=redacted.removed,
                             flagged_lines=flagged)
 
-    stem = PurePath(request.file_name).stem or "Document"
-    title = (await asyncio.to_thread(engines.redactor.redact, stem, request.keep_names)).text[:300]
-    passages = split_text(redacted.text)
+    passages = split_text(title, redacted.text)
     if not passages:  # the real reader already refuses this; never store an empty document
         raise DocumentError("No text was found in the file.")
     vectors: list[list[float]] = []
     for start in range(0, len(passages), EMBED_GROUP):
         group = passages[start : start + EMBED_GROUP]
-        vectors += await engines.embedder.embed([f"{title}\n\n{text}" for text in group])
+        vectors += await engines.embedder.embed(group)
 
     rows = [
         repository.chunk_row(str(uuid.uuid4()), UPLOADS.id, request.document_id,

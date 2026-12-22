@@ -165,6 +165,7 @@ async def ask(
                        citations=[by_label[tag] for tag in check.cited(text, sources)],
                        usage=usage)
 
+
 def _answer(reply: str, sources: dict[str, str]) -> tuple[str, str, str | None]:
     """(kind, text as shown, None) when it may be shown, else ("fixed", "", reason).
     kind "sources": checked against the sources; "general": guidance with no numbers."""
@@ -185,6 +186,7 @@ def _answer(reply: str, sources: dict[str, str]) -> tuple[str, str, str | None]:
     if reason is not None:
         return "fixed", "", reason
     return "general", f"{GENERAL_INTRO} {' '.join(general)}", None
+
 
 def _sources(found: RetrieveResponse) -> dict[str, str]:
     """Source tag -> text the answer may use: passages and figures. Figures

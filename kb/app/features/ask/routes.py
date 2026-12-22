@@ -16,7 +16,6 @@ from app.features.ask.models import AskRequest, AskResponse
 router = APIRouter()
 
 
-
 @router.post("/ask")
 async def ask(
     body: AskRequest,

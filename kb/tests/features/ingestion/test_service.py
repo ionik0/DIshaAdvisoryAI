@@ -52,6 +52,10 @@ async def test_batch_is_saved_for_review_in_one_transaction() -> None:
     assert chunk["batch_id"] == result.batch_id
     assert "status" not in chunk  # the column default puts it in the review queue
     assert len(chunk["embedding"]) == 1024
+    # The title is the question in the FAQ: it is stored, embedded and searched with the text.
+    assert chunk["text"].startswith("Problem validation\n\nTalk to ten customers")
+    assert list(chunk["embedding"]) == pytest.approx(
+        (await FakeEmbedder().embed([chunk["text"]]))[0], abs=1e-6)
 
 
 async def test_unknown_source_is_refused() -> None:

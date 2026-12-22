@@ -18,7 +18,8 @@ app/
               documents/ (pypdf, python-docx, pypdfium2: file text; RapidOCR: scanned pages and photos), presidio/ (personal-detail removal,
               large spaCy model), http.py (shared call: one retry, 200 only), fake/ (tests)
   features/
-    ingestion/  register and content files, chunking, load/approve/expire
+    ingestion/  register and content files, chunking (every stored passage starts with its title:
+                in the FAQ the title is the question), load/approve/expire
     retrieval/  POST /retrieve: meaning + keyword search, RRF, profile boosts, reranker,
                 gate (0.1), token cap (1,000), source tags, benchmark figures. Calls that differ only
                 in agent_role or top_k and arrive together share one search (shared.py)
@@ -111,7 +112,7 @@ Requests older or newer than `SIGNATURE_MAX_AGE_S` (60) are refused, and a nonce
   page 3 of this file because the text is blurry..."); it never contains file text.
   Limits (ANSWERS 93): 10 MB and 25 pages per file; the upload screen can check the size before sending.
   An answer with `"status": "needs_changes"` means lines that try to instruct the AI were found and
-  nothing was stored: show the founder `flagged_lines`, ask them to remove those lines and upload again.
+  nothing was stored (the file's own name is checked too): show the founder `flagged_lines`, ask them to remove those lines and upload again.
 - **Nobody at Disha reads private files** (ANSWERS 93): the originals the backend keeps in Object Storage
   are for the founder only; no staff screen, export or admin path may open them.
 - **Removing a file (`POST /documents/delete`, ANSWERS 106):** when the founder removes a file, send
@@ -326,7 +327,8 @@ Never query text in logs: log only a hash, time and counts.
     that exists, never restore a real database from a backup older than the newest deletion.
 - Figures: `uv run python scripts/kb_datasets.py check` (offline), `preview` (fetches, saves nothing),
   `load --actor NAME` (into the review queue; approve with `kb_content.py approve`).
-- Quality without a DB: `uv run python scripts/eval_offline.py` (real models, ~2 GB RAM): hit@3 and
+- Quality without a DB: `uv run python scripts/eval_offline.py` (real models, ~2 GB RAM; it runs the
+  same passages, ranking and gate as `/retrieve`, only the two searches are stand-ins): hit@3 and
   MRR on `eval/questions.toml` against 0.80 and 0.60 at several gates, plus off-topic questions that
   must return nothing. `--only TEXT` reruns matching questions. On a low-RAM laptop run it in your
   own terminal (Claude Code stops its background jobs when memory runs short).
