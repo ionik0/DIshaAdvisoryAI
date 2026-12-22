@@ -1,0 +1,446 @@
+# Figure list for the dataset loaders (scripts/kb_datasets.py). One entry = one benchmark:
+# the latest value of `series` from `source` for `geography` (ISO code or GLOBAL).
+# industry "all" = useful to every founder; otherwise the founder's industry must match.
+# indicative = true for estimates and modelled values (shown as "about").
+# low and high = the normal range (ANSWERS 130), from the past values plus room to grow. A new value
+# outside it waits for a person; if the value is right, widen the range here.
+# Every source must be in sources.toml first (K1). Nothing goes live until it is approved.
+
+# World Bank, World Development Indicators (CC BY 4.0)
+
+[[figure]]
+source = "world-bank"
+series = "NY.GDP.MKTP.KD.ZG"  # GDP growth (annual %)
+metric = "gdp-growth"
+unit = "percent"
+low = -14
+high = 18
+industry = "all"
+geography = "IN"
+
+[[figure]]
+source = "world-bank"
+series = "NY.GDP.MKTP.KD.ZG"
+metric = "gdp-growth"
+unit = "percent"
+low = -8
+high = 12
+industry = "all"
+geography = "GLOBAL"
+
+[[figure]]
+source = "world-bank"
+series = "FP.CPI.TOTL.ZG"  # Inflation, consumer prices (annual %)
+metric = "inflation"
+unit = "percent"
+low = -3
+high = 17
+industry = "all"
+geography = "IN"
+
+[[figure]]
+source = "world-bank"
+series = "FP.CPI.TOTL.ZG"
+metric = "inflation"
+unit = "percent"
+low = -4
+high = 14
+industry = "all"
+geography = "GLOBAL"
+
+[[figure]]
+source = "world-bank"
+series = "NY.GDP.PCAP.CD"  # GDP per person (current US$)
+metric = "gdp-per-person"
+unit = "USD"
+low = 540
+high = 4300
+industry = "all"
+geography = "IN"
+
+[[figure]]
+source = "world-bank"
+series = "SP.POP.TOTL"  # Population, total
+metric = "population"
+unit = "count"
+low = 850000000
+high = 1900000000
+industry = "all"
+geography = "IN"
+
+[[figure]]
+source = "world-bank"
+series = "SP.URB.TOTL.IN.ZS"  # Urban population (% of total)
+metric = "urban-population"
+unit = "percent"
+low = 25
+high = 41
+industry = "all"
+geography = "IN"
+
+[[figure]]
+source = "world-bank"
+series = "IT.NET.USER.ZS"  # Individuals using the Internet (% of population)
+metric = "internet-users"
+unit = "percent"
+low = 0
+high = 100
+industry = "all"
+geography = "IN"
+
+[[figure]]
+source = "world-bank"
+series = "SL.UEM.TOTL.ZS"  # Unemployment (% of labour force, ILO modelled estimate)
+metric = "unemployment"
+unit = "percent"
+low = 0
+high = 13
+industry = "all"
+geography = "IN"
+indicative = true
+
+[[figure]]
+source = "world-bank"
+series = "SL.UEM.1524.ZS"  # Youth unemployment, ages 15-24 (ILO modelled estimate)
+metric = "youth-unemployment"
+unit = "percent"
+low = 10
+high = 32
+industry = "all"
+geography = "IN"
+indicative = true
+
+[[figure]]
+source = "world-bank"
+series = "NE.CON.PRVT.ZS"  # Household consumption spending (% of GDP)
+metric = "household-spending-gdp-share"
+unit = "percent"
+low = 49
+high = 67
+industry = "all"
+geography = "IN"
+
+[[figure]]
+source = "world-bank"
+series = "NV.AGR.TOTL.ZS"  # Agriculture, forestry and fishing (% of GDP)
+metric = "agriculture-gdp-share"
+unit = "percent"
+low = 11
+high = 24
+industry = "agritech"
+geography = "IN"
+
+[[figure]]
+source = "world-bank"
+series = "SL.AGR.EMPL.ZS"  # Employment in agriculture (% of employment, ILO modelled)
+metric = "agriculture-jobs-share"
+unit = "percent"
+low = 35
+high = 58
+industry = "agritech"
+geography = "IN"
+indicative = true
+
+[[figure]]
+source = "world-bank"
+series = "NV.IND.MANF.ZS"  # Manufacturing (% of GDP)
+metric = "manufacturing-gdp-share"
+unit = "percent"
+low = 8
+high = 23
+industry = "manufacturing"
+geography = "IN"
+
+[[figure]]
+source = "world-bank"
+series = "NV.SRV.TOTL.ZS"  # Services (% of GDP)
+metric = "services-gdp-share"
+unit = "percent"
+low = 40
+high = 56
+industry = "services"
+geography = "IN"
+
+[[figure]]
+source = "world-bank"
+series = "SH.XPD.CHEX.GD.ZS"  # Current health spending (% of GDP)
+metric = "health-spending-gdp-share"
+unit = "percent"
+low = 0
+high = 9
+industry = "healthtech"
+geography = "IN"
+
+[[figure]]
+source = "world-bank"
+series = "SH.XPD.OOPC.CH.ZS"  # Out-of-pocket health spending (% of health spending)
+metric = "out-of-pocket-health-spending"
+unit = "percent"
+low = 31
+high = 82
+industry = "healthtech"
+geography = "IN"
+
+[[figure]]
+source = "world-bank"
+series = "SE.TER.ENRR"  # College enrolment (% gross, tertiary)
+metric = "college-enrolment"
+unit = "percent"
+low = 7
+high = 44
+industry = "edtech"
+geography = "IN"
+
+[[figure]]
+source = "world-bank"
+series = "FX.OWN.TOTL.ZS"  # Account ownership at a bank or mobile money (% age 15+)
+metric = "bank-account-ownership"
+unit = "percent"
+low = 8
+high = 100
+industry = "fintech"
+geography = "IN"
+
+
+# data.gov.in (GODL: credit the provider, source and dataset web address).
+# Dataset: "Industry-wise Number of entities which have been recognised as startups by Department
+# for Promotion of Industry and Internal Trade (DPIIT) from 2020 to 2024" (Rajya Sabha answer).
+# Web address (for the credits page): https://api.data.gov.in/resource/4e0ea34b-b0cd-41d9-a616-b789dd26541b
+# One DPIIT industry per Disha industry; consumer-brands and manufacturing have no clean match.
+
+[[figure]]
+source = "data-gov-in"
+series = "4e0ea34b-b0cd-41d9-a616-b789dd26541b"
+row = "industry_=Total"
+metric = "dpiit-startups"
+unit = "count"
+low = 7400
+high = 55000
+industry = "all"
+geography = "IN"
+
+[[figure]]
+source = "data-gov-in"
+series = "4e0ea34b-b0cd-41d9-a616-b789dd26541b"
+row = "industry_=Agriculture"
+metric = "dpiit-startups"
+unit = "count"
+low = 310
+high = 3900
+industry = "agritech"
+geography = "IN"
+
+[[figure]]
+source = "data-gov-in"
+series = "4e0ea34b-b0cd-41d9-a616-b789dd26541b"
+row = "industry_=Education"
+metric = "dpiit-startups"
+unit = "count"
+low = 470
+high = 2700
+industry = "edtech"
+geography = "IN"
+
+[[figure]]
+source = "data-gov-in"
+series = "4e0ea34b-b0cd-41d9-a616-b789dd26541b"
+row = "industry_=Finance Technology"
+metric = "dpiit-startups"
+unit = "count"
+low = 240
+high = 1600
+industry = "fintech"
+geography = "IN"
+
+[[figure]]
+source = "data-gov-in"
+series = "4e0ea34b-b0cd-41d9-a616-b789dd26541b"
+row = "industry_=Food and Beverages"
+metric = "dpiit-startups"
+unit = "count"
+low = 320
+high = 3500
+industry = "food-beverage"
+geography = "IN"
+
+[[figure]]
+source = "data-gov-in"
+series = "4e0ea34b-b0cd-41d9-a616-b789dd26541b"
+row = "industry_=Healthcare and Lifesciences"
+metric = "dpiit-startups"
+unit = "count"
+low = 710
+high = 5100
+industry = "healthtech"
+geography = "IN"
+
+[[figure]]
+source = "data-gov-in"
+series = "4e0ea34b-b0cd-41d9-a616-b789dd26541b"
+row = "industry_=Enterprise Software"
+metric = "dpiit-startups"
+unit = "count"
+low = 130
+high = 740
+industry = "saas-software"
+geography = "IN"
+
+[[figure]]
+source = "data-gov-in"
+series = "4e0ea34b-b0cd-41d9-a616-b789dd26541b"
+row = "industry_=Professional and Commercial Services"
+metric = "dpiit-startups"
+unit = "count"
+low = 400
+high = 3000
+industry = "services"
+geography = "IN"
+
+[[figure]]
+source = "data-gov-in"
+series = "4e0ea34b-b0cd-41d9-a616-b789dd26541b"
+row = "industry_=Social Impact"
+metric = "dpiit-startups"
+unit = "count"
+low = 44
+high = 340
+industry = "social-impact"
+geography = "IN"
+
+[[figure]]
+source = "data-gov-in"
+series = "4e0ea34b-b0cd-41d9-a616-b789dd26541b"
+row = "industry_=Logistics"
+metric = "dpiit-startups"
+unit = "count"
+low = 9
+high = 510
+industry = "logistics"
+geography = "IN"
+
+[[figure]]
+source = "data-gov-in"
+series = "4e0ea34b-b0cd-41d9-a616-b789dd26541b"
+row = "industry_=Travel and Tourism"
+metric = "dpiit-startups"
+unit = "count"
+low = 100
+high = 1100
+industry = "travel-hospitality"
+geography = "IN"
+
+[[figure]]
+source = "data-gov-in"
+series = "4e0ea34b-b0cd-41d9-a616-b789dd26541b"
+row = "industry_=Media and Entertainment"
+metric = "dpiit-startups"
+unit = "count"
+low = 120
+high = 760
+industry = "media-content"
+geography = "IN"
+
+
+# SEC Form D data sets (public information; cite the SEC). US only, so only founders whose
+# business is in the US get these. Value: the median amount sold in new private offerings over
+# the last four quarters, by Form D industry group (funds excluded); "about" because amounts are
+# self-reported. "operating-companies" = every group except funds, investing, real estate, Other.
+
+[[figure]]
+source = "sec-form-d"
+series = "operating-companies"
+metric = "typical-raise"
+unit = "USD"
+low = 850000
+high = 2800000
+industry = "all"
+geography = "US"
+indicative = true
+
+[[figure]]
+source = "sec-form-d"
+series = "Other Technology"
+metric = "typical-raise"
+unit = "USD"
+low = 740000
+high = 3600000
+industry = "saas-software"
+geography = "US"
+indicative = true
+
+[[figure]]
+source = "sec-form-d"
+series = "Other Health Care"
+metric = "typical-raise"
+unit = "USD"
+low = 590000
+high = 2800000
+industry = "healthtech"
+geography = "US"
+indicative = true
+
+[[figure]]
+source = "sec-form-d"
+series = "Other Banking and Financial Services"
+metric = "typical-raise"
+unit = "USD"
+low = 570000
+high = 4900000
+industry = "fintech"
+geography = "US"
+indicative = true
+
+[[figure]]
+source = "sec-form-d"
+series = "Manufacturing"
+metric = "typical-raise"
+unit = "USD"
+low = 750000
+high = 1900000
+industry = "manufacturing"
+geography = "US"
+indicative = true
+
+[[figure]]
+source = "sec-form-d"
+series = "Retailing"
+metric = "typical-raise"
+unit = "USD"
+low = 260000
+high = 1600000
+industry = "consumer-brands"
+geography = "US"
+indicative = true
+
+[[figure]]
+source = "sec-form-d"
+series = "Restaurants"
+metric = "typical-raise"
+unit = "USD"
+low = 320000
+high = 1100000
+industry = "food-beverage"
+geography = "US"
+indicative = true
+
+[[figure]]
+source = "sec-form-d"
+series = "Business Services"
+metric = "typical-raise"
+unit = "USD"
+low = 490000
+high = 1100000
+industry = "services"
+geography = "US"
+indicative = true
+
+[[figure]]
+source = "sec-form-d"
+series = "Agriculture"
+metric = "typical-raise"
+unit = "USD"
+low = 250000
+high = 3200000
+industry = "agritech"
+geography = "US"
+indicative = true

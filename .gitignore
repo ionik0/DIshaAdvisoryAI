@@ -41,3 +41,9 @@ dumps/
 .DS_Store
 Thumbs.db
 .idea/
+
+# Model files (downloaded by scripts/download_models.py, pinned by hash)
+kb/models/
+
+# hypothesis test cache (saved failing examples, local only)
+.hypothesis/

@@ -1,99 +1,180 @@
-from __future__ import annotations
+"""Ingestion: register check (K1), drafts (K2), all-or-nothing (K12), approval, expiry (K8)."""
 
-from pathlib import Path
+from datetime import date
+from decimal import Decimal
 
-from app.core.container import Container
-from app.features.ingestion import service
-from tests.conftest import write
+import pytest
 
-FAQ = """---
-title: "Seed funding basics"
-type: faq
-people: [Sara]
-founder_stage: idea
-sector: general
-topics: [funding]
-date: 2026-05
-visibility: public
----
+from app.adapters.fake.database import FakeDatabase
+from app.adapters.fake.embedder import FakeEmbedder
+from app.core.vocab import Collection, Industry, Refresh, TagType
+from app.features.ingestion import repository, service
+from app.features.ingestion.models import Benchmark, Item, Source
 
-# Seed funding
+pytestmark = pytest.mark.anyio
 
-Seed funding is the first outside money a startup raises.
-"""
-
-
-def test_ingest_is_incremental_and_removes_deleted_files(kb_container: Container) -> None:
-    root = kb_container.settings.content_dir
-    write(root / "faq" / "seed.md", FAQ)
-    pricing = FAQ.replace("Seed funding", "Pricing").replace("faq", "framework")
-    write(root / "frameworks" / "pricing.md", pricing)
-
-    first = service.ingest_content(kb_container)
-    assert first.count("indexed") == 2
-    assert kb_container.vector_store.count() == 2
-
-    second = service.ingest_content(kb_container)
-    assert second.count("unchanged") == 2
-
-    (root / "faq" / "seed.md").unlink()
-    third = service.ingest_content(kb_container)
-    assert third.count("removed") == 1
-    assert kb_container.vector_store.count() == 1
+REGISTER = {
+    "disha-website": Source(
+        id="disha-website", name="Disha Advisory", url="https://disha-advisory-vert.vercel.app",
+        licence="Disha's own content", terms_checked_on=date(2026, 12, 9), reviewer="lead",
+        tag_type=TagType.DISHA_METHOD, refresh=Refresh.ON_UPDATE,
+    )
+}
 
 
-def test_internal_files_are_never_indexed(kb_container: Container) -> None:
-    write(kb_container.settings.content_dir / "faq" / "notes.md",
-          FAQ.replace("visibility: public", "visibility: internal"))
-    report = service.ingest_content(kb_container)
-    assert report.count("internal") == 1
-    assert kb_container.vector_store.count() == 0
+def _item(**changes: object) -> Item:
+    values = {
+        "source": "disha-website", "collection": Collection.PLAYBOOKS,
+        "title": "Problem validation", "published_on": date(2026, 12, 9), "country": "IN",
+        "text": "Talk to ten customers before you build.\n\nWrite down what they say.",
+        "key": "playbooks/problem-validation",
+    }
+    return Item(**{**values, **changes})
 
 
-def test_duplicates_and_bad_metadata_are_reported(kb_container: Container) -> None:
-    root = kb_container.settings.content_dir
-    write(root / "faq" / "a.md", FAQ)
-    write(root / "faq" / "b.md", FAQ)
-    write(root / "schemes" / "old.txt", "Some scheme text.")
-    write(root / "schemes" / "old.txt.meta.yaml", "valid_until: tomorrow\n")
-    report = service.ingest_content(kb_container)
-    assert report.count("indexed") == 1
-    assert report.count("duplicate") == 1
-    assert [r.source for r in report.failed] == ["schemes/old.txt"]
+def _benchmark(**changes: object) -> Benchmark:
+    values = {
+        "source": "disha-website", "industry": Industry.SAAS_SOFTWARE, "metric": "gross-margin",
+        "value": Decimal("72.5"), "unit": "percent", "year": 2026, "geography": "IN",
+        "indicative": True, "published_on": date(2026, 1, 15),
+    }
+    return Benchmark(**{**values, **changes})
 
 
-def test_chunk_metadata_is_scalar_and_complete(kb_container: Container) -> None:
-    write(kb_container.settings.content_dir / "faq" / "seed.md", FAQ)
-    service.ingest_content(kb_container)
-    [(chunk, vector)] = list(kb_container.vector_store.export_items())
-    assert chunk.id == "faq/seed.md#0"
-    assert all(isinstance(v, str | int | float | bool) for v in chunk.metadata.values())
-    for key in ("title", "type", "visibility", "chunk_index", "token_count", "content_sha256",
-                "source_sha256", "embed_model"):
-        assert key in chunk.metadata
-    assert chunk.metadata["people"] == "Sara"
+async def test_batch_is_saved_for_review_in_one_transaction() -> None:
+    db = FakeDatabase()
+    result = await service.load_batch(
+        db, FakeEmbedder(), REGISTER, [_item()], [_benchmark()], actor="loader"
+    )
+    assert (result.chunk_count, result.benchmark_count) == (1, 1)
+    assert [call.method for call in db.calls] == ["execute_batch"] * 4  # one transaction
+    chunk = db.saved["kb_chunks"][0]
+    assert chunk["batch_id"] == result.batch_id
+    assert "status" not in chunk  # the column default puts it in the review queue
+    assert len(chunk["embedding"]) == 1024
 
 
-def test_csv_and_txt_with_sidecar(kb_container: Container) -> None:
-    root = kb_container.settings.content_dir
-    rows = "\n".join(f"City{i},{i * 10}" for i in range(5))
-    write(root / "datasets" / "prices.csv", "city,price\n" + rows)
-    write(root / "datasets" / "prices.csv.meta.yaml", "title: Chai prices\nsector: foodtech\n")
-    report = service.ingest_content(kb_container)
-    assert report.count("indexed") == 1
-    [(chunk, _)] = list(kb_container.vector_store.export_items())
-    assert chunk.metadata["type"] == "dataset"
-    assert chunk.metadata["title"] == "Chai prices"
-    assert "| city | price |" in chunk.text
+async def test_unknown_source_is_refused() -> None:
+    db = FakeDatabase()
+    with pytest.raises(service.IngestError, match="source register"):
+        await service.load_batch(db, FakeEmbedder(), REGISTER, [_item(source="blog-x")], [], "l")
+    assert db.calls == []
 
 
-def test_upload_is_private_to_its_business(kb_container: Container) -> None:
-    folder = kb_container.settings.data_dir / "uploads" / "biz-1"
-    path = write(Path(folder) / "pnl.txt", "Monthly revenue was 4 lakh in March.")
-    result = service.ingest_upload(kb_container, path, "biz-1", title="P&L")
-    assert result.status == "indexed"
-    [(chunk, _)] = list(kb_container.vector_store.export_items())
-    assert chunk.metadata["visibility"] == "private"
-    assert chunk.metadata["business_id"] == "biz-1"
-    service.delete_source(kb_container, chunk.source)
-    assert kb_container.vector_store.count() == 0
+async def test_draft_content_is_refused() -> None:
+    db = FakeDatabase()
+    with pytest.raises(service.IngestError, match="DRAFT"):
+        await service.load_batch(db, FakeEmbedder(), REGISTER, [_item(draft=True)], [], "l")
+    assert db.calls == []
+
+
+async def test_failed_batch_leaves_nothing() -> None:
+    db = FakeDatabase()
+    db.answers.append(RuntimeError("ORA-12345 halfway"))
+    with pytest.raises(RuntimeError):
+        await service.load_batch(db, FakeEmbedder(), REGISTER, [_item()], [_benchmark()], "l")
+    assert db.saved == {}
+
+
+async def test_duplicate_benchmark_ids_are_refused() -> None:
+    with pytest.raises(service.IngestError, match="twice"):
+        await service.load_batch(
+            FakeDatabase(), FakeEmbedder(), REGISTER, [], [_benchmark(), _benchmark()], "l"
+        )
+
+
+async def test_long_text_is_split_and_embedded_in_groups() -> None:
+    embedder = FakeEmbedder()
+    text = "\n\n".join(f"Paragraph {i}. " + "word " * 200 for i in range(40))
+    result = await service.load_batch(
+        FakeDatabase(), embedder, REGISTER, [_item(text=text)], [], "l"
+    )
+    assert result.chunk_count == 40
+    assert embedder.calls == 3  # 16 + 16 + 8
+
+
+async def test_approve_retires_old_versions_then_goes_live() -> None:
+    db = FakeDatabase()
+    await service.approve_batch(db, "b1", reviewer="lead", today=date(2026, 12, 9))
+    sqls = [call.sql for call in db.calls]
+    assert sqls.index(repository.RETIRE_OLD_CHUNKS) < sqls.index(repository.APPROVE_CHUNKS)
+    assert db.saved["kb_ingest_log"][0]["actor"] == "lead"
+
+
+async def test_hold_keeps_a_batch_from_going_live() -> None:
+    db = FakeDatabase()
+    await service.hold_batch(db, "b1", reviewer="lead")
+    sqls = [call.sql for call in db.calls]
+    assert repository.HOLD_CHUNKS in sqls and repository.HOLD_BENCHMARKS in sqls
+    assert all("status = 'pending'" in sql for sql in (repository.HOLD_CHUNKS,
+                                                       repository.HOLD_BENCHMARKS))
+    assert db.saved["kb_ingest_log"][0]["action"] == "hold"
+
+
+async def test_expiry_moves_only_live_rows_past_their_date() -> None:
+    db = FakeDatabase()
+    await service.expire_due(db, date(2026, 12, 9))
+    assert [call.sql for call in db.calls] == [
+        repository.EXPIRE_CHUNKS, repository.EXPIRE_BENCHMARKS
+    ]
+    assert "status = 'approved' AND valid_until < :today" in repository.EXPIRE_CHUNKS
+
+
+async def test_a_figures_only_batch_needs_no_embedding_model() -> None:
+    db = FakeDatabase()
+    result = await service.load_batch(db, None, REGISTER, [], [_benchmark()], actor="loader")
+    assert (result.chunk_count, result.benchmark_count) == (0, 1)
+
+
+async def test_text_without_the_embedding_model_is_refused() -> None:
+    with pytest.raises(service.IngestError, match="embedding model"):
+        await service.load_batch(FakeDatabase(), None, REGISTER, [_item()], [], actor="loader")
+
+
+# --- content versions by file, and retire (ANSWERS 114) ----------------------------------------
+
+
+async def test_content_without_a_file_key_is_refused() -> None:
+    with pytest.raises(service.IngestError, match="read from a file"):
+        service.check_batch(REGISTER, [_item(key=None)], [])
+
+
+async def test_the_same_file_twice_is_refused() -> None:
+    with pytest.raises(service.IngestError, match="twice"):
+        service.check_batch(REGISTER, [_item(), _item(title="Other")], [])
+
+
+async def test_load_saves_each_passage_with_its_file_key() -> None:
+    db = FakeDatabase()
+    await service.load_batch(db, FakeEmbedder(), REGISTER, [_item()], [], actor="lead")
+    assert {row["content_key"] for row in db.saved["kb_chunks"]} == {"playbooks/problem-validation"}
+
+
+def test_a_new_version_replaces_the_old_one_by_file_even_if_the_title_changed() -> None:
+    sql = repository.RETIRE_OLD_CHUNKS
+    assert "content_key IN" in sql and "title" not in sql
+    assert "business_id IS NULL" in sql  # founder uploads are never retired by content
+    assert "status IN ('approved', 'expired')" in sql
+
+
+async def test_retire_takes_one_page_offline_in_one_transaction() -> None:
+    db = FakeDatabase()
+    db.answers.append([3, 1])
+    changed = await service.retire_item(db, "about/02-consulting-model", reviewer="lead")
+    assert changed == 3
+    [update, log] = db.calls
+    assert update.method == log.method == "execute_batch"  # one transaction
+    assert update.params == [{"content_key": "about/02-consulting-model"}]
+    assert "SET status = 'retired'" in update.sql and "business_id IS NULL" in update.sql
+    assert not update.sql.lstrip().startswith("DELETE")  # marked, never deleted
+    row = db.saved["kb_ingest_log"][0]
+    assert (row["action"], row["actor"], row["content_key"]) == (
+        "retire", "lead", "about/02-consulting-model")
+
+
+@pytest.mark.parametrize("key", ["", "about", "../etc/passwd", "About/X", "a/b c", "x" * 200])
+async def test_retire_refuses_a_bad_key_and_changes_nothing(key: str) -> None:
+    db = FakeDatabase()
+    with pytest.raises(service.IngestError):
+        await service.retire_item(db, key, reviewer="lead")
+    assert db.calls == []

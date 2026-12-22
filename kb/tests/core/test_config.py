@@ -1,43 +1,48 @@
-from __future__ import annotations
+"""Fail closed: unsafe production settings stop the service at startup."""
 
 import pytest
+from pydantic import ValidationError
 
 from app.core.config import Settings
 
-
-def test_defaults_match_spec() -> None:
-    s = Settings(_env_file=None)
-    assert s.vector_store == "oracle"
-    assert s.embedder == "bge_m3"
-    assert s.reranker == "bge"
-    assert s.llm == "groq"
-    assert s.groq_model == "openai/gpt-oss-120b"
-    assert s.chunk_size == 500
-    assert s.chunk_overlap == 75
-    assert s.embed_dim == 1024
-    assert s.cors_origins == ["https://disha-advisory-vert.vercel.app"]
+SAFE = {
+    "app_env": "production",  # conftest sets development for every other test
+    "kb_api_key": "k" * 43,
+    "db_kb_dsn": "dbhost:1522/kb_tp",
+    "db_kb_read_user": "KB_READ",
+    "db_kb_write_user": "KB_WRITE",
+}
 
 
-def test_env_vars_override(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("VECTOR_STORE", "memory")
-    monkeypatch.setenv("TOP_K", "9")
-    monkeypatch.setenv("CORS_ORIGINS", '["https://a.example", "https://b.example"]')
-    s = Settings(_env_file=None)
-    assert s.vector_store == "memory"
-    assert s.top_k == 9
-    assert s.cors_origins == ["https://a.example", "https://b.example"]
+def test_defaults_are_production() -> None:
+    assert Settings.model_fields["app_env"].default == "production"
 
 
-def test_api_key_is_secret(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("GROQ_API_KEY", "sk-test-123")
-    s = Settings(_env_file=None)
-    assert s.groq_api_key is not None
-    assert s.groq_api_key.get_secret_value() == "sk-test-123"
-    assert "sk-test-123" not in repr(s)
+def test_safe_production_settings_start() -> None:
+    assert Settings(_env_file=None, **SAFE).is_production
 
 
-def test_invalid_values_rejected() -> None:
-    with pytest.raises(ValueError):
-        Settings(_env_file=None, chunk_size=10)
-    with pytest.raises(ValueError):
-        Settings(_env_file=None, chunk_size=200, chunk_overlap=200)
+def test_production_refuses_short_key() -> None:
+    with pytest.raises(ValidationError, match="KB_API_KEY"):
+        Settings(_env_file=None, **{**SAFE, "kb_api_key": "short"})
+
+
+def test_production_refuses_missing_database() -> None:
+    with pytest.raises(ValidationError, match="DB_KB_DSN"):
+        Settings(_env_file=None, **{**SAFE, "db_kb_dsn": ""})
+
+
+def test_error_does_not_print_secrets() -> None:
+    with pytest.raises(ValidationError) as error:
+        Settings(_env_file=None, **{**SAFE, "kb_api_key": "short-secret-value"})
+    assert "short-secret-value" not in str(error.value)
+
+
+def test_production_turns_docs_off() -> None:
+    from fastapi.testclient import TestClient
+
+    from app.main import create_app
+
+    with TestClient(create_app(Settings(_env_file=None, **SAFE), open_db=False)) as client:
+        assert client.get("/docs").status_code == 404
+        assert "Strict-Transport-Security" in client.get("/health").headers

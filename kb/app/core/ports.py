@@ -1,150 +1,232 @@
-"""Ports: small interfaces for every external dependency.
+"""Ports: interfaces feature code uses to reach outside services (like Java interfaces).
 
-Feature code depends only on these Protocols and data types, never on a concrete
-library. Concrete adapters live in ``app/adapters`` and are chosen in config.
+Feature code depends only on these, never on oracledb. Adapters in app/adapters/ implement
+them; each has a fake in app/adapters/fake/ for tests.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass, field
+import datetime as dt
+from abc import ABC, abstractmethod
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from decimal import Decimal
 from pathlib import Path
-from typing import Any, Protocol, runtime_checkable
+from typing import Any, LiteralString
 
-MetadataValue = str | int | float | bool
-"""Chunk metadata values must be scalars so every vector store can filter on them."""
+Row = dict[str, Any]
+"""One result row: lower-case column name -> value."""
 
-Filter = Mapping[str, MetadataValue | Sequence[MetadataValue]]
-"""Metadata filter: ``{"type": "faq"}`` means equals; ``{"type": ["faq", "story"]}`` means
-"one of". All keys must match (AND). Adapters translate this to their own query syntax."""
+Params = Mapping[str, Any]
+"""Values for the :name bind variables of a statement."""
+
+Step = tuple[LiteralString, Sequence[Params]]
+"""One statement and the rows to run it for, inside an all-or-nothing batch."""
 
 
-@dataclass(frozen=True)
-class Document:
-    """One loaded source file: its text plus metadata (from frontmatter or inferred).
+class ReadDatabase(ABC):
+    """Read-only access, used by /retrieve and /ask (signed in as the KB_READ user).
 
-    ``text`` is markdown. Loaders for PDF and DOCX add ``<!-- page: N -->`` lines so chunks
-    can cite page numbers.
+    SQL is a fixed string in code (LiteralString) with :name bind variables; values travel
+    separately, so input can never change the SQL. Statements are checked by app/core/db.py.
+
+    `business_id` names the business a statement works for. The database's privacy lock (VPD,
+    migration 0002) then shows and changes only that business's private rows plus shared rows;
+    with no business_id, only shared rows. It is a second layer: queries still filter by
+    business_id in SQL (K3).
     """
 
-    source: str
-    text: str
-    metadata: dict[str, Any] = field(default_factory=dict)
+    @abstractmethod
+    async def fetch_one(self, sql: LiteralString, params: Params,
+                        business_id: str | None = None) -> Row | None:
+        """The first row of a SELECT, or None."""
+
+    @abstractmethod
+    async def fetch_all(self, sql: LiteralString, params: Params, limit: int,
+                        business_id: str | None = None) -> list[Row]:
+        """Rows of a SELECT ending with FETCH FIRST :limit ROWS ONLY; :limit is bound for you."""
+
+    @abstractmethod
+    async def close(self) -> None:
+        """Close every connection. Called once, at shutdown."""
+
+
+class WriteDatabase(ReadDatabase):
+    """Read and write access (signed in as the KB_WRITE user): ingestion, founder uploads and
+    the privacy endpoints the backend's deletion job calls."""
+
+    @abstractmethod
+    async def execute(self, sql: LiteralString, params: Params,
+                      business_id: str | None = None) -> int:
+        """Run one INSERT, UPDATE, DELETE or MERGE and commit. Returns rows changed."""
+
+    @abstractmethod
+    async def execute_many(self, sql: LiteralString, rows: Sequence[Params],
+                           business_id: str | None = None) -> int:
+        """Run one statement for many rows in one round trip, then commit."""
+
+    @abstractmethod
+    async def execute_batch(self, steps: Sequence[Step],
+                            business_id: str | None = None) -> list[int]:
+        """Run every step in ONE transaction: all rows are saved, or none are (K12).
+        Returns the rows changed by each step."""
+
+
+EMBEDDING_DIMS = 1024
+"""bge-m3 vector size; the kb_chunks.embedding column has the same size."""
+
+
+class Embedder(ABC):
+    """Turns texts into vectors (bge-m3, int8 ONNX)."""
+
+    @abstractmethod
+    async def embed(self, texts: Sequence[str]) -> list[list[float]]:
+        """One EMBEDDING_DIMS-long, normalised vector per text, in the same order."""
+
+
+class Reranker(ABC):
+    """Scores how well each passage answers a query (bge-reranker-v2-m3, int8 ONNX)."""
+
+    @abstractmethod
+    async def score(self, query: str, texts: Sequence[str]) -> list[float]:
+        """One score from 0 to 1 per text, in the same order; higher is more relevant."""
 
 
 @dataclass(frozen=True)
-class Chunk:
-    """A piece of a document that gets embedded. ``id`` is ``{source}#{index}``."""
+class WebResult:
+    """One search hit as the provider returned it. Untrusted until checked."""
 
-    id: str
-    source: str
-    text: str
-    metadata: dict[str, MetadataValue] = field(default_factory=dict)
+    url: str
+    title: str
+    content: str
+    published: dt.date | None = None
+
+
+class WebSearchError(Exception):
+    """The search provider did not answer usefully. Callers carry on without web results."""
+
+
+class WebSearch(ABC):
+    """Searches the web on a fixed list of sites (Tavily). Raises WebSearchError on failure."""
+
+    @abstractmethod
+    async def search(self, query: str, domains: Sequence[str], max_results: int) -> list[WebResult]:
+        """Up to max_results hits from the given domains only."""
+
+    @abstractmethod
+    async def close(self) -> None:
+        """Close the HTTP client. Called once, at shutdown."""
 
 
 @dataclass(frozen=True)
-class ScoredChunk:
-    """A chunk returned by a query. Higher ``score`` means more similar."""
+class Observation:
+    """The latest value of one data series as the provider published it; untrusted until checked."""
 
-    chunk: Chunk
-    score: float
-
-
-@runtime_checkable
-class Embedder(Protocol):
-    """Turns texts into vectors."""
-
-    def embed(self, texts: Sequence[str]) -> list[list[float]]:
-        """Return one vector per input text, in the same order."""
-        ...
+    year: int
+    value: Decimal
+    published_on: dt.date
+    doubt: str | None = None  # why the provider's own data contradicts this value
 
 
-@runtime_checkable
-class VectorStore(Protocol):
-    """Stores chunks with their vectors and finds the nearest ones."""
-
-    def upsert(self, chunks: Sequence[Chunk], embeddings: Sequence[Sequence[float]]) -> None:
-        """Insert or replace chunks (matched by ``chunk.id``)."""
-        ...
-
-    def delete_by_source(self, source: str) -> None:
-        """Remove every chunk that came from ``source``."""
-        ...
-
-    def query(
-        self, embedding: Sequence[float], top_k: int, where: Filter | None = None
-    ) -> list[ScoredChunk]:
-        """Return up to ``top_k`` chunks most similar to ``embedding`` matching ``where``."""
-        ...
-
-    def count(self) -> int:
-        """Return the number of stored chunks."""
-        ...
+class SeriesError(Exception):
+    """The data provider did not answer usefully. The load stops; nothing is saved."""
 
 
-@runtime_checkable
-class KeywordSearch(Protocol):
-    """Optional extra for a VectorStore: exact-word search (scheme names, company names)."""
+class SeriesSource(ABC):
+    """An official statistics API (World Bank, data.gov.in, ...). Raises SeriesError on failure."""
 
-    def keyword_query(
-        self, text: str, top_k: int, where: Filter | None = None
-    ) -> list[ScoredChunk]:
-        """Return up to ``top_k`` chunks containing the words of ``text``, best first."""
-        ...
+    @abstractmethod
+    async def latest(
+        self, series: str, geography: str, row: str | None = None,
+    ) -> Observation | None:
+        """The most recent non-empty value of a series for an ISO country code or GLOBAL;
+        None when the provider has no value. row ("field=value") picks one line of a table,
+        for sources whose series is a table (data.gov.in); others refuse it."""
 
-
-@runtime_checkable
-class Exportable(Protocol):
-    """Optional extra for a VectorStore: dump and reload everything (backups)."""
-
-    def export_items(self) -> Iterator[tuple[Chunk, list[float]]]:
-        """Yield every stored chunk with its vector."""
-        ...
+    @abstractmethod
+    async def close(self) -> None:
+        """Close the HTTP client."""
 
 
-@runtime_checkable
-class Reranker(Protocol):
-    """Scores how well each text answers a question (a cross-encoder)."""
+# --- Founder documents (Slice 5a) ---
 
-    def score(self, query: str, texts: Sequence[str]) -> list[float]:
-        """Return one score in [0, 1] per text, same order. Higher is better."""
-        ...
+class DocumentError(ValueError):
+    """The file can't be read: wrong type, damaged, locked, too long or no text. The message is
+    safe to show the founder; it never holds the file's contents."""
 
 
-@runtime_checkable
-class TokenCounter(Protocol):
-    """Counts tokens the way the embedding model sees them."""
+class DocumentReader(ABC):
+    """Plain text from a founder's file (PDF, DOCX, TXT, CSV)."""
 
-    def count(self, text: str) -> int:
-        """Return the number of tokens in ``text``."""
-        ...
-
-
-@runtime_checkable
-class LLM(Protocol):
-    """A text generation model."""
-
-    def generate(self, system: str, prompt: str) -> str:
-        """Return the full answer for ``prompt`` under ``system`` instructions."""
-        ...
-
-    def stream(self, system: str, prompt: str) -> Iterator[str]:
-        """Yield the answer as text pieces while it is generated."""
-        ...
+    @abstractmethod
+    def read(self, kind: str, data: bytes) -> str:
+        """The file's visible text. Raises DocumentError. Blocking: call it in a thread."""
 
 
-@runtime_checkable
-class DocumentLoader(Protocol):
-    """Reads one file into one or more Documents."""
-
-    extensions: tuple[str, ...]
-
-    def load(self, path: Path, root: Path) -> list[Document]:
-        """Load ``path``; ``source`` is the path relative to ``root`` (forward slashes)."""
-        ...
+@dataclass(frozen=True)
+class Redacted:
+    text: str
+    removed: int  # how many personal details were replaced
 
 
-def batched(items: Sequence[Any], size: int) -> Iterable[Sequence[Any]]:
-    """Split ``items`` into lists of at most ``size`` (used for embedding batches)."""
-    for i in range(0, len(items), size):
-        yield items[i : i + size]
+class PiiRedactor(ABC):
+    """Replaces personal details (names, phone numbers, emails, Aadhaar, PAN, ...) with labels
+    such as [NAME] before text is stored or sent to a model (rule 11)."""
+
+    @abstractmethod
+    def redact(self, text: str, keep: Sequence[str] = ()) -> Redacted:
+        """Blocking (CPU work): call it in a thread. Names in `keep` (the business's own
+        business and product names) are never treated as a person's name. Raises
+        DocumentError for text in a language it can't protect."""
+
+
+@dataclass(frozen=True)
+class ModelReply:
+    """What the answer model wrote, with the tokens it used (for the backend's usage feature)."""
+
+    text: str
+    model: str
+    input_tokens: int
+    output_tokens: int
+
+
+class AnswerModelError(Exception):
+    """The answer model did not answer (busy, limit reached, down or a bad reply). /ask: 503."""
+
+
+class AnswerModel(ABC):
+    """Writes the /ask answer from KB passages (Groq) as a JSON object. Raises AnswerModelError on
+    failure."""
+
+    @abstractmethod
+    async def answer(self, system: str, user: str, max_tokens: int) -> ModelReply:
+        """One chat completion. Nothing of the prompt or reply is logged."""
+
+    @abstractmethod
+    async def close(self) -> None:
+        """Close the HTTP client. Called once, at shutdown."""
+
+
+class StoreError(Exception):
+    """An upload failed. The message holds no link, key or address."""
+
+
+class BackupStore(ABC):
+    """Where finished backup files go: Oracle Object Storage (India) for the full backup,
+    Cloudflare R2 for the public content only."""
+
+    @abstractmethod
+    async def put(self, name: str, path: Path) -> None:
+        """Upload one file under `name`. Raises StoreError if it was not stored."""
+
+
+class MailError(Exception):
+    """An alert email was not sent. The message holds no address or key."""
+
+
+class Mailer(ABC):
+    """Sends alert emails to the one address in the settings, never to a founder."""
+
+    @abstractmethod
+    async def send(self, subject: str, text: str) -> None:
+        """Send one plain-text email. Raises MailError."""

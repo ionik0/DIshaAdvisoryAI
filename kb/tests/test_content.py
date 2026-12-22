@@ -1,39 +1,57 @@
-"""Checks the knowledge base files follow the content format."""
+"""The content and test questions in the repo are valid, and drafts can't go live."""
 
-from __future__ import annotations
-
+import datetime as dt
+import tomllib
 from pathlib import Path
 
-import frontmatter
-import pytest
+from app.features.datasets.service import check_figures, read_figures
+from app.features.ingestion.files import read_items, read_register
 
-from tests.conftest import REPO_ROOT
-
-CONTENT = REPO_ROOT / "content"
-FILES = sorted(CONTENT.rglob("*.md"))
-REQUIRED = {"title", "type", "people", "founder_stage", "sector", "topics", "date", "visibility"}
-TYPES = {"story", "framework", "case_study", "faq"}
-STAGES = {"idea", "early", "traction"}
+KB = Path(__file__).resolve().parents[1]
+CONTENT = KB / "content"
 
 
-def test_content_folders_exist() -> None:
-    for folder in ("stories", "frameworks", "case-studies", "faq"):
-        assert (CONTENT / folder).is_dir()
+def test_every_content_file_is_valid_and_registered() -> None:
+    register = read_register(CONTENT / "sources.toml")
+    items = read_items(CONTENT)
+    assert items
+    assert {item.source for item in items} <= register.keys()
 
 
-@pytest.mark.parametrize("path", FILES, ids=lambda p: p.relative_to(CONTENT).as_posix())
-def test_frontmatter_is_valid(path: Path) -> None:
-    meta = frontmatter.load(path).metadata
-    assert meta.keys() >= REQUIRED, f"missing: {REQUIRED - meta.keys()}"
-    assert meta["type"] in TYPES
-    assert meta["founder_stage"] in STAGES
-    assert meta["visibility"] in {"public", "internal"}
-    assert isinstance(meta["people"], list)
-    assert isinstance(meta["topics"], list)
+def test_illustrative_scenarios_say_so() -> None:
+    for item in read_items(CONTENT / "scenarios"):
+        assert "not a real Disha client" in item.text
 
 
-@pytest.mark.parametrize("path", FILES, ids=lambda p: p.relative_to(CONTENT).as_posix())
-def test_samples_are_marked(path: Path) -> None:
-    text = path.read_text(encoding="utf-8")
-    if "SAMPLE" in text:
-        assert "SAMPLE, replace with real content" in text
+def test_only_drafts_have_placeholders() -> None:
+    for item in read_items(CONTENT):
+        assert item.draft or "[PLACEHOLDER" not in item.text, item.title
+
+
+def test_eval_set_has_60_to_100_questions_with_real_targets() -> None:
+    questions = tomllib.loads((KB / "eval" / "questions.toml").read_text("utf-8"))["question"]
+    assert 60 <= len(questions) <= 100
+    for question in questions:
+        for file_id in [question["expected"], *question.get("also", [])]:
+            assert (CONTENT / f"{file_id}.md").is_file(), file_id
+        assert set(question) <= {"text", "expected", "also"}
+
+
+def test_every_faq_has_a_test_question() -> None:
+    questions = tomllib.loads((KB / "eval" / "questions.toml").read_text("utf-8"))["question"]
+    expected = {q["expected"] for q in questions}
+    for path in (CONTENT / "faq").glob("*.md"):
+        assert f"faq/{path.stem}" in expected
+
+
+def test_eval_set_has_off_topic_questions() -> None:
+    sets = tomllib.loads((KB / "eval" / "questions.toml").read_text("utf-8"))
+    assert len(sets["off_topic"]) >= 10
+    assert all(set(q) == {"text"} for q in sets["off_topic"])
+
+
+def test_the_figure_list_is_valid_and_registered() -> None:
+    register = read_register(CONTENT / "sources.toml")
+    figures = read_figures(CONTENT / "datasets.toml")
+    assert figures
+    check_figures(figures, register, dt.date.today())

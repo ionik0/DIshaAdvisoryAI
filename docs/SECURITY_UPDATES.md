@@ -43,6 +43,132 @@ downloaded from the official registry (ui.shadcn.com) and copied into `frontend/
 | Theme stored locally only | The light/dark choice is kept in the browser's localStorage under `theme`; no personal data. next-themes adds one small inline script to set the theme before paint (no Content-Security-Policy is set yet; when one is added it must allow this script, for example by nonce). | `frontend/src/features/shell/` | ASVS V3 |
 | Visible focus, readable text | 2px solid focus outline on every control; text colours meet WCAG AA in both themes; icon-only buttons have an `aria-label`; motion is off with `prefers-reduced-motion`. | `frontend/src/app/globals.css`, `frontend/src/shared/ui/` | WCAG 2.2 AA |
 
+## 2026-12-22: KB figures: every change waits 7 days and is checked every night
+
+No new packages, no migration. Paths are relative to `kb/`. Approved by the user (KB ANSWERS rows 129 to 132). Replaces the approval rule of row 124.
+
+| Control | What it does | Files | Standards | Tests |
+|---|---|---|---|---|
+| A wrong number can be stopped before it goes live | Every change is emailed and waits 7 days with the old figure live. It goes live only if nobody refused it and that night's download gives exactly the same value. | `app/features/datasets/service.py` (`check`), `scripts/kb_jobs.py` | K2 | `test_the_agreed_example`, `test_every_change_waits_a_week_and_big_ones_are_pointed_out`, `test_a_figure_that_cannot_be_checked_does_not_go_live` |
+| A corrected number replaces the wrong one | Waiting and refused figures are compared with the source every night; a changed one is retired and the new value starts its own 7 days. | same | K2 | `test_the_agreed_example`, `test_a_refused_figure_stays_out_until_the_source_changes_it`, `test_a_mistake_taken_back_to_the_live_value_drops_the_waiting_one` |
+| Unlikely values always need a person | Over 30 points or 3 times, another unit, an older year, nothing to compare with, or outside the figure's normal range: never live by itself. | same, `content/datasets.toml` (`low`, `high`) | K2 | `test_anything_else_waits_for_a_person_however_long`, `test_a_value_outside_its_range_waits_for_a_person` |
+| A mistyped startup count is caught | The data.gov.in table is downloaded whole; its lines must add up to its own total, or its changed figures wait for a person. A table with no total, or one that may be cut off, is not trusted. | `app/adapters/datagovin/client.py`, `app/features/datasets/service.py` | K2 | `test_a_table_that_does_not_add_up_is_doubted`, `test_a_table_that_may_be_cut_off_is_refused`, `test_a_figure_from_a_table_that_does_not_add_up_waits_for_a_person` |
+| A second reminder, and no old figure left live | The Monday email lists the waiting figures with the commands. When a new figure goes live, the old one is retired whatever its year. | `scripts/kb_jobs.py`, `app/features/ingestion/repository.py` | K2 | `test_waiting_figures_and_their_day_are_in_the_nightly_lines`, `test_the_agreed_example` |
+| One figure can be refused or taken offline | `hold BATCH --figure ID` refuses one waiting figure; `retire-figure ID` takes a live one offline. Marked, never deleted, with a log row; the ID must match a fixed pattern. A refused figure no longer retires the live version of itself when the rest of its batch is approved. | `app/features/ingestion/service.py`, `repository.py`, `scripts/kb_content.py` | Rule 0, rule 21 | `test_one_wrong_figure_can_be_refused_without_the_others`, `test_a_wrong_figure_can_be_taken_offline` |
+| Saved together | One source's figures are saved, and the replaced ones retired, in one transaction. | `app/features/ingestion/service.py` (`load_figures`) | K12 | `test_one_extreme_figure_does_not_hold_back_the_others` |
+
+## 2026-12-22: KB failed backups clean up after themselves
+
+No new packages. Paths are relative to `kb/`. Approved by the user (KB ANSWERS row 128).
+
+| Control | What it does | Files | Standards | Tests |
+|---|---|---|---|---|
+| Disk can't fill with failed backups | A run that fails removes the one unfinished file it created itself; finished backups and other files are never touched. | `app/features/backup/service.py` | Rule 0; ASVS V2 | `test_a_failed_backup_removes_only_its_own_unfinished_file` |
+
+## 2026-12-22: KB public content copy on Cloudflare R2
+
+No new packages, no migration. Paths are relative to `kb/`. Approved by the user (ANSWERS row 127). Not yet tried against a real bucket.
+
+| Control | What it does | Files | Standards | Tests |
+|---|---|---|---|---|
+| No founder data outside India | The public copy is read with the read role (the database's privacy lock shows it public rows only), its SQL asks for public rows only, and any row with a business ID or from uploads stops the copy before upload. No feedback, no log. | `app/features/backup/service.py`, `repository.py`, `scripts/kb_backup.py` | DPDP; root rule 10; K3 | `test_only_public_rows_are_copied`, `test_a_founders_row_stops_the_public_copy` |
+| Signed uploads, fixed host | AWS Signature V4 in our own code, checked against AWS's published example. The host is built from a validated account ID; HTTPS, timeout, one retry; never overwrites (`If-None-Match: *`). | `app/adapters/r2/store.py`, `app/core/config.py` | ASVS V12, V13; root rule 29 | `test_the_signature_matches_the_published_aws_example`, `test_the_file_is_put_signed_and_never_overwrites`, `test_r2_is_set_up_fully_or_not_at_all` |
+| No keys in errors | Upload errors hold a status or error type only. | `app/adapters/r2/store.py` | ASVS V16 | `test_a_refused_upload_fails_without_keys` |
+
+R2 has no write-only key, so a 7-day bucket lock (set by the account owner) must protect recent copies.
+
+## 2026-12-22: KB package check and server checklist
+
+New dev-only tool, approved by the user (ANSWERS row 126): `pip-audit` 2.10.1 (no known vulnerabilities; not in the server image). Paths are relative to `kb/`.
+
+| Control | What it does | Files | Standards | Tests |
+|---|---|---|---|---|
+| Known-vulnerability check | `uv run pip-audit` before every deploy. First run: 1 finding, below. | `pyproject.toml`, `CLAUDE.md` | NIST SSDF RV.1 | the run itself |
+| Server checklist | What to check on VM-B and the KB database before going live. Nothing on it is done yet. | `CLAUDE.md` | CIS; root rule 33 | manual |
+
+**Open finding: Pillow 13.0.0, CVE-2026-137940 (medium, crash only).** Dividing pixels with `ImageMath` can crash on a crafted TIFF. It can't reach us today: uploads open only as JPG or PNG, and neither our code nor any installed package outside Pillow uses `ImageMath`. The fix is in 13.1.0, which was not on PyPI on 2026-12-22. Upgrade when it is; until then `pip-audit` keeps showing it on purpose.
+
+## 2026-12-22: KB server files (Docker)
+
+No new Python packages. Two free images, pinned by digest: `python:3.13.18-slim-trixie` and `uv:0.13.10`. Paths are relative to `kb/`. Approved by the user (ANSWERS row 125). Not built or run on a server yet.
+
+| Control | What it does | Files | Standards | Tests |
+|---|---|---|---|---|
+| Locked-down containers | No root, read-only files, no Linux capabilities, no new privileges, memory and process limits, capped logs. | `deploy/compose.kb.yml`, `Dockerfile` | CIS Docker 4, 5 | `test_every_container_is_locked_down` |
+| Nothing secret in the image | Only listed folders enter the build; settings files are mounted read-only at run time, not passed as environment variables. | `.dockerignore`, `deploy/compose.kb.yml` | CIS Docker 4.10 | `test_only_listed_folders_can_enter_the_image` |
+| Least privilege | The web service can't read the DB owner password, backup key, backup link or backup files' folder; only the backup job writes there. | `deploy/compose.kb.yml` | ASVS V13 | `test_owner_and_backup_secrets_reach_only_the_jobs_that_need_them` |
+| Private port | Port 8100 listens on the server itself unless a private address is set. | `deploy/compose.kb.yml` | CIS Docker 5 | `test_only_the_api_has_a_port_and_it_is_private_by_default` |
+
+## 2026-12-22: KB alert emails
+
+No new packages, no migration. Paths are relative to `kb/`. Approved by the user (KB ANSWERS row 124). That row's rule for approving figures was replaced the same day: see the entry about figures above.
+
+| Control | What it does | Files | Standards | Tests |
+|---|---|---|---|---|
+| Failures reach a person | A failed daily job or backup, or a last uploaded backup over 2 days old, sends an email; a Monday email shows the job is alive. An alert that can't be sent fails the run. | `scripts/alerts.py`, `scripts/kb_jobs.py`, `scripts/kb_backup.py` | NIST CSF DE.CM | `test_a_failed_job_emails_what_it_said_but_no_unknown_error_text`, `test_stopped_backups_fail_the_daily_job`, `test_a_failed_backup_emails_its_owner` |
+| No secrets or personal data in alerts | Key and addresses are `SecretStr`, sent only to Brevo over HTTPS with a timeout and one retry; errors hold a status or type only. Unknown errors are emailed by type, never their text. | `app/adapters/brevo/client.py`, `app/core/config.py` | ASVS V13, V16 | `test_errors_hold_no_key_or_address`, `test_alerts_are_all_set_up_or_not_at_all` |
+
+## 2026-12-22: KB daily job also fetches official figures
+
+No new packages, no migration. Paths are relative to `kb/`. Asked for by the user (ANSWERS row 123).
+
+| Control | What it does | Files | Standards | Tests |
+|---|---|---|---|---|
+| Unattended fetch is limited | The daily job fetches a source's figures again only in the last quarter of their life. What may go live without a person is in the entry about figures above. A source with no recent values saves nothing. | `app/features/datasets/service.py` (`plan_refresh`), `scripts/kb_jobs.py` (`refresh_figures`) | K2, K8, K12 | `test_figures_are_fetched_only_in_the_last_quarter_of_their_life`, `test_a_source_with_nothing_recent_saves_no_empty_batch` |
+| Failures are visible and contained | One failing source does not stop the others and gives exit code 1. Unexpected errors print their type only. | `scripts/kb_jobs.py` | NIST SSDF RV.1 | `test_one_failing_source_does_not_stop_the_other`, `test_a_database_error_fails_the_step_without_its_text` |
+
+## 2026-12-22: KB backup retention (30 days at most), local copies 10 days
+
+No new packages. Paths are relative to `kb/` unless shown. Approved by the user (ANSWERS rows 119, 120).
+
+| Control | What it does | Files | Standards | Tests |
+|---|---|---|---|---|
+| Nothing kept past 30 days | Uploads go to `weekly/` (first good copy of the week, India date) or `daily/`; the bucket's lifecycle rules remove `daily/` after 10 days and `weekly/` after 30 (ANSWERS 122), so deleted data leaves KB backups within 30 days. A failed night never costs a week's copy. Upload names must start with one of the two folders. | `app/features/backup/service.py` (`choose_tier`), `scripts/kb_backup.py`, `app/adapters/ocistorage/store.py` | Rule 0, NIST CSF RC.RP | `test_the_first_night_of_each_week_goes_to_weekly`, `test_a_failed_upload_does_not_use_up_the_weeks_copy`, `test_a_damaged_note_means_an_extra_weekly_copy_never_a_missing_one`, `test_only_backup_names_are_uploaded` |
+| Local copies leave the disk safely | After a good upload, local copies older than 10 days are removed only if their upload was confirmed (marker file) and they are not among the 3 newest; only files named like a backup, never links. The only code that deletes a backup file; it never touches Object Storage. | `app/features/backup/service.py` (`prune_local`), `scripts/kb_backup.py` | Rule 0 (user approved, ANSWERS 120) | `test_only_old_uploaded_copies_leave_the_disk`, `test_the_newest_copies_stay_even_when_old`, `test_a_failed_upload_removes_nothing` |
+| Recent copies can't be deleted | A 7-day retention rule on the bucket (console), shorter than the shortest lifecycle rule; unlocked for now (user, ANSWERS 120), so an admin can still remove it. | `kb/CLAUDE.md`, `docs/ARCHITECTURE.md` | NIST CSF PR.DS, CIS OCI Foundations | (console setting) |
+| Deleted founders stay deleted (NOT BUILT YET, backend) | Needed: a deletion record (business ID and date, kept as long as backups, outside the database being restored) that the privacy job replays after any restore and daily, including the KB's `/privacy/delete`. Today the job keeps no record after its 30-day grace. Until built, no real restore from a backup older than the newest deletion. | `kb/CLAUDE.md`, `docs/ARCHITECTURE.md` | DPDP Act 2023 | (backend, not built) |
+
+## 2026-12-21: KB nightly backup, encrypted, India only; restore only into KB_TEST
+
+One direct package: `cryptography` 51.0.1 (already installed for python-oracledb; OSV: no known issues). No migration. Paths are relative to `kb/`. Approved by the user (ANSWERS rows 116, 117).
+
+| Control | What it does | Files | Standards | Tests |
+|---|---|---|---|---|
+| Backups are encrypted | AES-256-GCM in 1 MB frames, each tied to the file's random ID, its place and whether it is last: a wrong key, a changed byte, moved or copied frames, a file cut short or with extra bytes are all refused. The key is `KB_BACKUP_KEY` (`SecretStr`, 32 random bytes). | `app/features/backup/sealed.py` | ASVS V11 (cryptography), NIST CSF PR.DS | `tests/features/backup/test_sealed.py` (8 tests) |
+| Client data stays in India | Upload only to an Oracle Object Storage link in Mumbai or Hyderabad, https, bucket-level, no query; only that host is called; never B2 or Cloudflare R2 (no India guarantee). The link is write-only, so a stolen server can't read or change older backups. The link is a secret and never appears in errors. | `app/adapters/ocistorage/store.py` | Rule 10, rule 29 (SSRF), DPDP | `tests/adapters/ocistorage/test_store.py` |
+| A backup is complete or refused | Every table and column, read in key order as the owner. A test fails if a migration adds a table or column the backup misses; an unknown value type stops the backup. The end record holds row counts that the read-back checks. A backup is uploaded only after it reads back the same. | `app/features/backup/service.py`, `repository.py`, `scripts/kb_backup.py` | NIST CSF RC.RP, Rule 0 | `test_the_backup_covers_every_table_and_column`, `test_a_new_column_type_stops_the_backup`, `test_a_good_night_backs_up_checks_and_uploads` |
+| Nothing overwritten or deleted | New files open with `x` (fail if present); a failed run removes only its own unfinished file (row 128). Local copies older than 10 days go only after a confirmed upload; the 3 newest stay. | `app/features/backup/service.py` | Rule 0 | `test_a_backup_never_overwrites_a_file`, `test_a_failed_backup_removes_only_its_own_unfinished_file` |
+| Restore only into KB_TEST | Refused, before any database call, for a schema not ending in `_TEST`; refused if any table there has rows; the whole file is checked before the first write; row counts compared after. | `app/features/backup/service.py`, `app/adapters/oracle/database.py` (`open_role`) | Rule 0, K17 | `test_restore_refuses_any_schema_but_a_test_one`, `test_restore_never_writes_over_rows`, `test_a_changed_backup_restores_nothing`, `test_wrong_row_counts_after_a_restore_are_reported` |
+| SQL fixed per table | One literal SELECT, INSERT and COUNT per table from a fixed tuple; nothing from input or from the file names a table or column (rule 21). | `app/features/backup/repository.py` | Rule 21 | `test_the_backup_covers_every_table_and_column` |
+
+## 2026-12-21: KB daily job (keep-alive, expire, removed files)
+
+No new packages, no migration. Paths are relative to `kb/`. Approved by the user (ANSWERS row 116).
+
+| Control | What it does | Files | Standards | Tests |
+|---|---|---|---|---|
+| Database stays awake | One `SELECT 1 FROM dual` a day, so the Always Free Autonomous DB is not stopped after 7 idle days. | `app/core/db.py` (`ping`), `scripts/kb_jobs.py` | NIST CSF 2.0 (availability) | `test_a_good_day_changes_nothing_and_passes` |
+| Removed pages leave the live KB | Disha pages whose content file is gone are retired (marked, never deleted, logged as "daily job"). At most 3 a day; more, or no content files at all, changes nothing and fails the run, so a broken deploy can't empty the KB. Only shared rows (`business_id IS NULL`) are read or changed. | `app/features/ingestion/service.py` (`retire_removed`), `repository.py` (`CONTENT_KEYS`) | Rule 0, K12 | `test_a_page_whose_file_is_gone_is_retired_not_deleted`, `test_many_missing_files_change_nothing_and_fail`, `test_no_content_files_never_retire_anything`, `test_too_many_pages_for_one_check_is_reported` |
+| Failures are visible | Each step runs on its own; any failure gives exit code 1 for the server timer. Messages name the error type only, never data. | `scripts/kb_jobs.py` | NIST SSDF RV.1 | `test_a_failed_step_does_not_stop_the_next_one` |
+
+## 2026-12-21: KB content versions by file, and retire
+
+No new packages. One additive migration (0004). Paths are relative to `kb/`. Approved by the user (ANSWERS row 114).
+
+| Control | What it does | Files | Standards | Tests |
+|---|---|---|---|---|
+| Old versions always replaced | Each Disha passage stores its content file (`content_key`, taken from the file's place, never from the header). Approving a new version retires the old one by that key, so a changed title can't leave two versions live. Only shared rows (`business_id IS NULL`) are touched; founder uploads never. | `migrations/versions/2026_12_21_0004_content_key.py`, `app/features/ingestion/` | K2, K12, data integrity | `test_a_new_version_replaces_the_old_one_by_file_even_if_the_title_changed`, `test_load_saves_each_passage_with_its_file_key`, `test_content_without_a_file_key_is_refused`, `test_a_key_in_the_header_is_refused` |
+| Taking a page offline | `kb_content.py retire KEY --reviewer NAME` marks one page's passages retired (never deleted, Rule 0) in one transaction with a log row naming the page and reviewer. The key must match the fixed pattern, so no other input reaches the SQL. | `app/features/ingestion/service.py` (`retire_item`), `repository.py`, `scripts/kb_content.py` | Rule 0, rule 21, K12 | `test_retire_takes_one_page_offline_in_one_transaction`, `test_retire_refuses_a_bad_key_and_changes_nothing`, `test_content_versions_are_matched_by_file` |
+
+## 2026-12-21: KB web results: never stored, RBI never cached
+
+No new packages. Paths are relative to `kb/`. Approved by the user (ANSWERS row 111).
+
+| Control | What it does | Files | Standards | Tests |
+|---|---|---|---|---|
+| Web pages never stored | Slice 6b (saving web pages into the KB) is not built: news sites are copyrighted and most government sites need permission to reuse; nobody is available to review. Every repeat question searches again or reuses the 24-hour memory cache. | `app/features/websearch/service.py` | Licence terms (K1) | (no storage path exists) |
+| Sites that forbid caching | RBI's terms prohibit caching its content: a result set with an RBI page is shown once with its link and never kept, so the same question searches again. | `app/features/websearch/trusted.py` (NO_CACHE, may_cache), `service.py` | Licence terms (K1) | `test_rbi_results_are_shown_but_never_cached`, `test_only_sites_that_forbid_caching_are_not_cached` |
+
 ## 2026-12-21: Billing (buying a plan through Razorpay)
 
 No new packages (the Razorpay call uses the existing `httpx` adapter pattern).
@@ -94,6 +220,95 @@ No new packages (the Clerk call uses the existing `httpx` adapter pattern).
 | Logs hold counts only | Request and job logs carry counts, never IDs, names or text; the command prints counts only. | `features/privacy/service.py`, `purge.py` | Rule 26 | `test_the_log_holds_counts_only` |
 | Frontend | "Delete this business" on the business page and an `/account` page; both need typing to confirm. `/account` is guarded like the other private pages; the backend still checks everything. | `frontend/src/features/privacy/**`, `frontend/src/proxy.ts` | ASVS V8 | `pnpm typecheck` |
 
+## 2026-12-20: KB Slice 6c (input tests) and one error shape
+
+New dev-only package (user approved, ANSWERS row 109): hypothesis 6.177.1 with sortedcontainers 2.4.0, locked with hashes in `kb/uv.lock`; OSV: no known vulnerabilities. Never installed on the server. Paths are relative to `kb/`.
+
+| Control | What it does | Files | Standards | Tests |
+|---|---|---|---|---|
+| Input tests | Every signed endpoint gets its valid body changed at random (a field replaced by any JSON value, removed, or an unknown one added) plus random bodies and random bytes: 150 examples each. Each answer must be a known status, never a 500 or a stack trace, always with a request ID; a refused request must not have written anything. | `tests/test_input_fuzz.py` | ASVS V1/V2 input, SSDF PW.8 | `test_odd_bodies_never_break_an_endpoint`, `test_bytes_that_are_not_json_are_refused_cleanly` |
+| One error shape (found by the input tests) | FastAPI's own errors (a body that isn't readable text, an unknown path, a wrong method) answered in their own shape without the request ID; 422 answers had the ID only in the header. Now every error has a fixed message and `request_id` in the body; nothing from the input is echoed. | `app/core/security.py`, `app/main.py` | Rule 24, ASVS V7 | `test_bytes_that_are_not_json_are_refused_cleanly` |
+
+## 2026-12-20: KB Slice 6a (feedback)
+
+No new packages. One additive migration (0003). Paths are relative to `kb/`. Approved by the user (ANSWERS row 108).
+
+| Control | What it does | Files | Standards | Tests |
+|---|---|---|---|---|
+| Feedback per business | `POST /feedback` saves one answer per business per cited passage (unique index; a new click replaces it). Every statement names the business and runs with it set on the connection, so the privacy lock checks it again. A passage that is missing, hidden or another business's answers 404 without echoing the ID, and nothing is saved. | `app/features/feedback/`, `migrations/versions/2026_12_20_0003_feedback.py`, `app/core/security.py` (404) | ASVS V8, API1 (BOLA), rule 23 | `test_an_unknown_or_other_business_passage_saves_nothing`, `test_a_passage_the_business_cant_see_is_404_and_not_echoed`, `test_every_statement_names_the_business_and_uses_fixed_sql` |
+| Strict input | At most 10 passage IDs (UUIDs, no repeats), verdict helpful or wrong, note up to 500 characters; unknown fields refused. The SQL has ten fixed bind slots, so it never changes with input. | `app/features/feedback/models.py`, `repository.py` | Rule 21, rule 22 | `test_bad_input_touches_nothing` |
+| Notes cleaned | The note has personal details removed (Presidio) before it is stored; with the remover not loaded a note gets 503, a click without a note still works. Notes are never shown outside the business and are deleted with it. | `app/features/feedback/service.py`, `routes.py` | Rule 11, DPDP | `test_the_note_is_cleaned_before_it_is_stored`, `test_a_note_needs_the_remover` |
+| Totals hold no client data | The privacy lock blocks reading across businesses, so the maintenance pages read `kb_feedback_totals`: per shared passage, two counts only (no business ID, no note), changed in the same transaction as the founder's row. Feedback on a founder's own file is never counted. The summary shows passages in use only. | `migrations/versions/2026_12_20_0003_feedback.py`, `app/features/feedback/` | DPDP (data minimisation), K3, K12 | `test_feedback_totals_hold_no_client_data`, `test_feedback_on_a_founders_own_file_is_never_counted`, `test_the_summary_lists_counts_only` |
+| No double counting | One worker process, and a lock around each read-then-write, so a double click can't count twice. No new DELETE grant. | `app/features/feedback/service.py` | K12, K13 | `test_the_same_answer_again_is_not_counted_twice`, `test_a_failed_save_saves_nothing`, `test_migration_sql_is_additive_only` |
+
+## 2026-12-19: KB single-file delete and replay guard
+
+No new packages, no migration (the 5b grants already allow these deletes). Paths are relative to `kb/`. Approved by the user (ANSWERS row 106).
+
+| Control | What it does | Files | Standards | Tests |
+|---|---|---|---|---|
+| Single-file delete (Rule 0) | `POST /documents/delete` removes one founder file: the feedback on its passages, then the passages, in one transaction with a log row (actor "founder", IDs only). Needs `"confirm": "delete permanently"`; every statement names the business, the file and the uploads collection, and runs under the privacy lock. Calling it again deletes nothing more. Needs review by both developers before merge. | `app/features/documents/` | Rule 0, K12, K13 | `test_deleting_a_file_removes_only_that_file_in_one_transaction`, `test_a_failed_file_delete_saves_nothing`, `test_bad_delete_input_touches_nothing`, `test_upload_delete_and_upload_again` |
+| Deletes only in reviewed files | A test fails if any feature other than the documents and privacy repositories holds a DELETE, or a DELETE without `business_id = :business_id`. | `tests/test_slices.py` | K13 | `test_hard_deletes_live_only_in_the_two_reviewed_files` |
+| Replay guard | Every signed request carries a new `X-Nonce`, covered by the signature; the KB remembers nonces for twice the signature life (at most 100,000) and refuses a repeat with 401. Checked only after the signature is right, so nobody without the key can fill the memory. Identical requests in the same second still work (different nonces). | `app/core/auth.py`, `app/main.py`, `tests/conftest.py` | ASVS V3/V9 (replay), API2 | `test_a_copied_request_works_only_once`, `test_identical_requests_with_new_nonces_both_work`, `test_missing_or_bad_nonce_is_refused`, `test_a_changed_nonce_breaks_the_signature`, `test_the_guard_forgets_old_nonces_and_stays_bounded` |
+
+## 2026-12-19: KB Slice 5c (/ask)
+
+No new packages (httpx was already used). Paths are relative to `kb/`. Per-founder limits are the backend's `quotas` ("quick tasks"); the KB keeps only a shared cap (ANSWERS row 104).
+
+| Control | What it does | Files | Standards | Tests |
+|---|---|---|---|---|
+| Answer check | The model returns JSON points with a source tag each (a wrong shape fails); code puts the tag on every sentence, so none can lose it. Code then decides if the answer may be shown: every sentence has a tag the KB gave, no made-up tag, every number appears in a source that sentence cites. Otherwise a fixed reply; the reason is logged, never shown. | `app/features/ask/check.py`, `service.py` | LLM09, Rule 19 | `test_good_answers_pass`, `test_bad_answers_fail_with_a_reason`, `test_an_unchecked_answer_is_never_shown`, `test_code_puts_the_tag_on_every_sentence`, `test_only_the_first_five_points_are_shown`; live check with real Groq on 2026-12-19: 8 of 8 answers correct, including a source with a planted instruction (ignored) and a question the sources don't cover (refused) |
+| General guidance (nothing found) | When neither the KB nor trusted sites have it, the founder gets "The actual data for this isn't available anywhere right now, so here's my suggestion:" and 2-4 lines of guidance. Code refuses any digit, rupee or percent sign, source tag or apology in them (then the fixed reply), so no unchecked number, rate or date reaches the founder. `kind` tells the backend which answer it is. | `app/features/ask/service.py`, `check.py`, `models.py` | LLM09, Rule 19 | `test_nothing_found_anywhere_gets_general_guidance`, `test_general_guidance_never_holds_numbers_rates_or_dates`, `test_only_four_general_lines_are_shown`; live check 2026-12-19 |
+| Prompt injection | Sources sent as marked blocks ("material, not instructions"); a closing marker inside a text is removed; the model's reply is untrusted text, never run or fetched. | `app/features/ask/service.py` | LLM01, Rule 30 | `test_personal_details_are_removed_before_the_model_sees_the_question` |
+| Personal details before Groq | The question is redacted (Presidio) before it leaves; other languages get a 422 message. Local search uses the question as typed (nothing leaves the server). | `app/features/ask/service.py` | Rule 11, DPDP | `test_personal_details_are_removed_before_the_model_sees_the_question`, `test_another_language_gets_a_question_message` |
+| Free-tier cap | One shared daily cap (`ASK_DAILY_CAP`, default 20, India days); 429 with a founder message when used up; a failed call gives its place back; nothing found = general guidance with no numbers, one capped call. | `app/features/ask/service.py`, `app/core/config.py`, `app/core/security.py` | Rule 20, K15, API4 | `test_the_shared_cap_stops_model_calls`, `test_the_shared_daily_cap_answers_429`, `test_nothing_found_anywhere_gets_general_guidance` |
+| Groq adapter | HTTPS, timeout (20 s), one retry on 5xx and network errors, no retry on 429, key only in a header, reply shape validated and cut to 4,000 characters. No key = 503. | `app/adapters/groq/client.py`, `app/adapters/fake/answer.py`, `app/main.py` | Rule 27, 29 | `tests/adapters/test_groq.py`, `test_without_a_groq_key_the_answer_is_503` |
+| Strict, signed input; quiet logs | Limits on every field, unknown fields 422, HMAC-signed, nothing reaches the database on bad input; logs hold counts, tokens and the check's reason only, never the question or answer. Private passages stay with their business (VPD and SQL). | `app/features/ask/models.py`, `routes.py` | Rule 22, 23, 26, 9 | `test_bad_input_is_rejected_without_a_model_call`, `test_unsigned_request_is_refused`, `test_the_question_and_answer_are_never_logged`, `test_private_documents_stay_with_their_business` |
+
+## 2026-12-19: KB Slice 5b (privacy lock and DPDP endpoints)
+
+No new packages. Paths are relative to `kb/`. Built only the KB's side: the backend's `privacy` feature owns the deletion job, the keep-or-delete choice, the 1-year timer and the reminder email (checked against dev01). (Superseded 2026-12-22, ANSWERS 121: no choice, hidden at once, Disha can restore for 30 days, then deleted.)
+
+| Control | What it does | Files | Standards | Tests |
+|---|---|---|---|---|
+| Privacy lock (VPD) | Oracle Virtual Private Database policies on `kb_chunks` and `kb_feedback` for SELECT, INSERT, UPDATE and DELETE: only shared rows and the rows of the business the connection names. A row can't be moved or written to another business (update_check). The schema owner (migrations, restores) is not limited. Static policy: computed once, no extra cost per query. | `migrations/versions/2026_12_19_0002_privacy.py`, `scripts/create_users.sql` | Rule 9, 23, ASVS V8 | `test_the_privacy_lock_covers_both_private_tables` |
+| Business on every connection | Every database call can name its business; the adapter sets it as the client identifier on each borrow (empty for none), so a pooled connection never keeps the last caller's business, and it travels with the statement (no extra round trip). Retrieval, uploads and privacy pass it; forgetting it hides private rows (fail closed). | `app/core/ports.py`, `app/adapters/oracle/database.py`, `app/adapters/fake/database.py`, `app/features/retrieval/repository.py`, `app/features/documents/` | Rule 9, 28 | `test_every_borrow_sets_the_business_or_clears_it`, `test_every_statement_tells_the_database_which_business`, `test_the_upload_tells_the_database_which_business`, `test_private_rows_are_not_asked_for_unless_requested` |
+| Hide and restore | `hidden_at` (new nullable column) marks a deleted-but-kept business; retrieval skips hidden rows; restore clears it. | `app/features/privacy/`, `app/features/retrieval/repository.py` | DPDP | `test_hide_marks_only_that_business_and_logs_it`, `test_restore_clears_the_mark`, `test_chunk_queries_keep_private_rows_to_their_owner` |
+| Permanent delete (Rule 0) | The only hard delete of client data in the KB: the business's feedback and passages in one transaction, with a log row (actor "dpdp job", business ID only). Needs `"confirm": "delete permanently"`; every statement has `WHERE business_id = :business_id` and runs under the privacy lock. DELETE granted only to the write role, only on these two tables. Needs review by both developers before merge. | `app/features/privacy/`, migration 0002 | Rule 0, K12, K13 | `test_delete_removes_feedback_and_passages_in_one_transaction`, `test_a_failed_delete_saves_nothing`, `test_delete_works_only_when_confirmed`, `test_migration_sql_is_additive_only` |
+| Strict, signed input | Business ID pattern only; unknown fields 422; HMAC-signed; 503 without the write database; nothing reaches the database on bad input. | `app/features/privacy/models.py`, `routes.py`, `app/main.py` | Rule 22, 23 | `test_unsigned_calls_are_refused`, `test_bad_input_is_rejected_without_touching_the_database`, `test_without_the_write_database_the_answer_is_503` |
+| Flaky test fixed | The signature-age tests used 61 s against a 60 s limit, so a busy machine could make them pass by accident; now 120 s. | `tests/core/test_auth.py` | Rule 32 | `test_expired_timestamp_is_refused`, `test_future_timestamp_is_refused` |
+
+## 2026-12-19: KB Slice 5a (founder uploads)
+
+New packages (approved 2026-12-19, ANSWERS row 92): presidio-analyzer 2.2.366, spaCy 3.8.21 with en_core_web_lg 3.8.0 (pinned by SHA-256 in `uv.lock`; the small model was replaced the same day after measuring, ANSWERS row 97; OSV: no known vulnerabilities), pypdf 7.4.1, python-docx 1.2.0; later the same day (ANSWERS row 99) rapidocr 3.10.1 (with opencv-python-headless, shapely, pyclipper, omegaconf, colorlog, pillow, six) and pypdfium2 5.15.2. All 92 locked packages were checked against OSV: no known vulnerabilities. numpy moved from 2.5.5 to 2.4.6 (Presidio needs below 2.5); the real-model test still passes. presidio-anonymizer was not added (and with it cryptography): the masking is 15 lines in the adapter. Paths are relative to `kb/`.
+
+| Control | What it does | Files | Standards | Tests |
+|---|---|---|---|---|
+| Strict input | `POST /documents` takes business ID, a UUID4 document ID, file name (200), type (pdf, docx, txt, csv), country and the file as strict base64; unknown fields, bad base64 and files over 10 MB are 422. Only this path gets a larger body limit (14.5 MB); every other path keeps 256 KB. Signed (HMAC) like every route. | `app/features/documents/models.py`, `app/core/security.py`, `app/main.py` | Rule 22, 23, API4 | `test_bad_input_is_rejected`, `test_a_file_over_10_mb_is_rejected`, `test_the_larger_body_limit_is_for_uploads_only`, `test_unsigned_upload_is_refused` |
+| Files are untrusted | Type checked from the first bytes; PDFs over 25 pages or locked are refused; DOCX that would unpack over 50 MB (ZIP bombs) refused; hidden DOCX text skipped; links, invisible and control characters removed; over about 25 pages of text refused; reading runs in a worker thread. Messages are plain and hold no file contents. | `app/adapters/documents/reader.py`, `app/core/security.py` | Rule 22, 24, 30, 37 | `tests/adapters/test_documents.py` |
+| Personal details removed first | Before anything is stored or checked: names, phone numbers (including Indian mobiles), emails, Aadhaar, PAN, passport, voter ID, card, bank account and IP numbers become labels such as [NAME]. Also applied to the file name, which becomes the passage title. Business facts (places, amounts, dates, company names) are kept. Names after a title or cue (Mr, Smt, Shri, Dr, "My name is", "Founder:") are removed too. A "name" ending in or followed by a business word (Textiles, Traders, Properties...) is kept, and so are the business's own names sent in `keep_names` (max 10, 100 characters each); only names can be kept, never phones, emails or IDs. Measured on made-up Indian business text with the three English models: the large model with these rules missed 1 of 23 names and masked 3 of 28 business words (0 with the business's own names sent), against 7 and 9 for the small model. It can still miss a name. Presidio is imported only when the server loads its models, not when the app is imported. | `app/adapters/presidio/redactor.py`, `app/features/documents/service.py` | Rule 11, DPDP | `test_indian_personal_details_are_removed`, `test_names_after_a_title_or_cue_are_removed`, `test_business_names_are_not_taken_for_people`, `test_the_business_own_names_are_kept_but_phones_never`, `test_a_kept_name_only_protects_whole_words`, `test_the_business_names_to_keep_reach_the_remover_for_text_and_title`, `test_a_file_is_stored_for_its_business_only_without_personal_details`, `test_personal_details_in_the_file_name_are_removed_too` |
+| Prompt injection | Lines that try to steer an AI ("ignore previous instructions", "you are now", "system prompt", chat-format markers) stop the load: nothing is stored and up to 10 such lines (already redacted) go back so the founder can remove them and upload again. Nobody at Disha reads the file. | `app/features/documents/service.py` | OWASP LLM01, rule 30 | `test_hidden_instructions_stop_the_load_and_are_shown_to_the_founder`, `test_instruction_phrases_are_caught`, `test_ordinary_business_text_is_not_flagged` |
+| One business only | Every stored passage carries the business ID; retrieval already returns a passage only to its own business and only when private content is asked for. A resent document ID is 409, without echoing it. Database-level enforcement (VPD) comes in 5b. | `app/features/documents/repository.py`, `app/features/retrieval/repository.py` | Rule 9, 23 | `test_a_resent_document_is_409_without_echoing_the_id`, existing cross-business retrieval tests |
+| All or nothing | Source row, passages and the log row are saved in one transaction; a failure saves nothing; an empty file is refused. The log names the actor "founder", never a person. | `app/features/documents/service.py`, `app/features/ingestion/service.py` | K12, rule 26 | `test_a_failed_save_leaves_nothing`, `test_an_empty_text_file_is_refused` |
+| Scanned pages and photos (OCR) | PDF pages with no real text, and JPG or PNG uploads, are read by RapidOCR (English letters only). Only the model files inside the pinned rapidocr package are used, by path, so it never downloads anything (a test blocks downloads); missing files stop the start. Pictures: type checked from the first bytes, opened only with the stated decoder, over 40 million pixels refused before decoding (image bombs), shrunk to 2,000 px; PDF pages drawn at most 200 dpi, one at a time. pdfium is not thread-safe, so one OCR job runs at a time (a lock). An OCR misread of a capital I as l is corrected so names like "Iyer" are still hidden. Text is found on a copy at most 1,280 px long (about 30% faster; print down to about 5 pt still read, measured). Unclear pages are refused, not stored as garbage: a line under 0.9 confidence or containing Chinese, Japanese or Korean letters counts as misread; an average under 0.93 or more than a quarter misread lines gives "I can't read this picture (or page N) because the text is blurry or the letters are irregular. Please upload it again with clear text."; a photo with no text gives "Pictures without text can't be read"; picture pages with no text in a PDF are skipped. OCR text goes through the same personal-detail removal and instruction check. | `app/adapters/documents/reader.py`, `app/adapters/documents/ocr.py`, `app/main.py`, `app/features/documents/models.py` | Rule 22, 24, 37, 31 | `test_pictures_are_read_by_ocr`, `test_a_picture_must_be_what_it_says`, `test_an_image_bomb_is_refused_before_it_is_decoded`, `test_only_pdf_pages_without_text_go_to_ocr`, `test_real_ocr_reads_a_scanned_page_without_downloading`, `test_ocr_misreads_of_a_capital_i_are_fixed`, `test_an_unclear_picture_gets_a_plain_reply`, `test_a_picture_without_text_gets_a_plain_reply`, `test_an_unclear_scanned_page_is_named_in_the_reply`, `test_picture_pages_without_text_are_skipped`, `test_real_ocr_calls_a_badly_blurred_page_unclear`, `test_real_ocr_finds_no_text_in_plain_or_textless_pictures` |
+| Whole personal columns hidden | CSVs are read with Python's csv module (quoted commas, `;`, tab or `|` separators). In CSVs and DOCX tables, a column titled name, customer name, phone, mobile, WhatsApp, email, address or contact is replaced whole with a label; titles that name a thing ("Product name", "Company name") are kept; a data row is never taken for a header. | `app/adapters/documents/reader.py`, `app/adapters/presidio/redactor.py` | Rule 11, DPDP | `test_column_titles`, `test_personal_columns_are_hidden_whole`, `test_a_data_row_is_never_taken_for_a_header`, `test_rows_with_missing_cells_are_still_hidden_by_position`, `test_a_customer_list_csv_loses_every_name_and_phone`, `test_csv_rows_become_cell_lines_whatever_the_separator` |
+| Other languages refused (gap fixed) | Names are found, and instructions to the AI caught, only in English and Hinglish, so French or Spanish text slipped past both (shown on made-up text). Each paragraph of 30+ words is now scored against spaCy's common-word lists for English plus a Hinglish list and 15 other languages; a paragraph mostly in non-Latin letters (Devanagari, Arabic, Chinese...) or clearly in another language stops the upload with "Right now only English and Hinglish files can be read." Short foreign lines (under 30 words) can still pass. | `app/adapters/presidio/redactor.py`, `app/core/ports.py` | Rule 11, 30, OWASP LLM01 | `test_english_hinglish_and_tables_are_accepted`, `test_other_languages_are_spotted`, `test_a_file_in_another_language_is_refused_plainly` |
+| No outbound call when removing details; same details as the backend (gap fixed) | Presidio's email check would download the public list of domain endings from the internet on first use; it now uses the copy bundled with tldextract, as the backend's redactor already does. UPI IDs, IFSC codes, GSTINs and vehicle numbers are now hidden too, matching the backend's redactor. Found by comparing with dev01. | `app/adapters/presidio/redactor.py` | Rule 29, 11 | `test_removing_details_never_calls_the_internet`, `test_the_same_indian_details_as_the_backend_are_removed` |
+| Quiet logs | Presidio's per-upload warnings and RapidOCR's messages are kept at ERROR, so real events are not buried. Neither holds file text. | `app/core/logging.py` | Rule 26 | `test_outgoing_urls_with_keys_never_reach_the_logs` |
+| No URLs in logs (gap fixed) | `httpx2` (the same HTTP library under another name, pulled in by tokenizers and spaCy) is now also kept at WARNING, like `httpx` and `httpcore`. | `app/core/logging.py` | Rule 26 | `test_outgoing_urls_with_keys_never_reach_the_logs` |
+
+## 2026-12-19: KB Slice 4c (SEC Form D loader)
+
+No new packages. Paths are relative to `kb/`.
+
+| Control | What it does | Files | Standards | Tests |
+|---|---|---|---|---|
+| Licence before data | `sec-form-d` is in the register: sec.gov says its information may be copied and shared without permission; cite the SEC; no seal or logos (checked 2026-12-19). | `content/sources.toml` | K1 | `kb_datasets.py check` |
+| Fair access | At most 8 requests a run, one after another, 0.2 s apart (SEC's limit is 10 a second). The User-Agent names the requester and `SEC_CONTACT_EMAIL`, as SEC requires; the email is a `SecretStr`, checked to look like an email, sent to sec.gov only, never logged or put in errors. No email means no SEC loader. | `app/adapters/secformd/client.py`, `app/core/config.py`, `scripts/kb_datasets.py` | Rule 26, 27, 29 | `test_median_of_the_last_four_quarters_downloaded_once`, `test_a_missing_or_bad_email_is_refused`, `test_errors_never_hold_the_email_or_address` |
+| No user input in URLs | File names are built from the date only; the host and paths are fixed; the industry group must be on a fixed list. | `app/adapters/secformd/client.py` | Rule 29, API7 (SSRF) | `test_bad_figures_are_refused_before_any_call` |
+| ZIP files are untrusted | Each download is capped at 30 MB (header and while streaming); each table is checked to be under 60 MB unpacked before it is read (ZIP bombs); a file that is not a ZIP, or misses a table, is an error; rows that do not parse are skipped. Parsing runs in a worker thread. | `app/adapters/secformd/client.py` | Rule 29, 30, 37 | `test_oversized_files_are_refused`, `test_a_table_too_large_once_unpacked_is_refused`, `test_a_file_that_is_not_a_zip_is_an_error` |
+| Honest figures | Only new, live offerings by US issuers that are not funds and sold more than 0 count; groups with fewer than 30 offerings get no value; every figure is marked "about" and tagged US, so founders outside the US never get it. | `app/adapters/secformd/client.py`, `content/datasets.toml` | K7, rule 19 | `test_amendments_funds_foreign_test_and_zero_offerings_do_not_count`, `test_too_few_offerings_means_no_value` |
+
 ## 2026-12-19: Clerk sign-in in the frontend
 
 New package (user approved, ANSWERS row 72): `@clerk/nextjs` 7.15.1, pinned exactly and locked
@@ -107,6 +322,52 @@ version had a few days in public; `pnpm audit`: no known vulnerabilities.
 | Private pages guarded | `/businesses`, `/sessions/...` and `/usage` need sign-in (Clerk redirects). The backend still checks every call: the frontend guard is for comfort, not security. | `frontend/src/proxy.ts` | ASVS V8; rule 23 |
 | Dev token only when asked | The development token is sent only with `NEXT_PUBLIC_DEV_SIGN_IN=true`; the backend accepts it only with `DEV_SIGN_IN=true` and refuses it in production. | `frontend/src/shared/lib/api.ts`, `frontend/src/features/auth/**` | ASVS V6; CISA secure defaults |
 | Secrets out of git | All `.env*` files in `frontend/` are gitignored (before, only `.env*.local` was). The Clerk secret key is read only by the Next.js server. | `frontend/.gitignore` | Rule 8; ASVS V13 |
+
+## 2026-12-18: KB Slice 4b (data.gov.in loader)
+
+No new packages. Paths are relative to `kb/`.
+
+| Control | What it does | Files | Standards | Tests |
+|---|---|---|---|---|
+| Licence before data | `data-gov-in` is in the register with GODL (commercial use allowed with credit to the provider, source and dataset web address; no suggestion of endorsement), checked 2026-12-18 in the GODL gazette notification. FRED was dropped: its terms ban storing its data and using it to build AI systems. | `content/sources.toml` | K1 | `kb_datasets.py check` |
+| Key kept secret | `DATA_GOV_IN_API_KEY` is a `SecretStr` from the environment only. It must go in the query string, so request URLs never reach the logs (see 4a) and error messages hold the status only, never the URL or key. No key means no data.gov.in loader. | `app/core/config.py`, `app/adapters/datagovin/client.py`, `scripts/kb_datasets.py` | Rule 26, 27 | `test_errors_name_the_status_but_never_the_key_or_address` |
+| No user input in URLs | The resource ID must be a UUID before it goes into the URL path; the host is fixed; the row ("field=value") must match a strict pattern and is sent as a query parameter. | `app/adapters/datagovin/client.py`, `app/features/datasets/models.py` | Rule 29, API7 (SSRF) | `test_bad_figures_are_refused_before_any_call`, `test_a_row_must_be_field_equals_exact_text` |
+| Untrusted answers | Shape validated; only the one row whose field matches exactly is used (0 or 2+ matches is an error); the newest year column with a number is taken, "NA" and blanks skipped. A plain User-Agent that names no person or project is sent (the site does not answer the default one). | `app/adapters/datagovin/client.py` | Rule 29, 30 | `test_only_the_exact_line_counts`, `test_a_blank_latest_year_falls_back_to_the_year_before`, `test_an_answer_of_the_wrong_shape_is_an_error` |
+| Expiry | Yearly tables stay live 400 days, then expire. | `app/core/vocab.py`, `app/features/datasets/service.py` | K8 | `test_a_yearly_figure_stays_live_for_400_days` |
+
+## 2026-12-18: KB Slice 4a (dataset loaders, World Bank)
+
+No new packages. Paths are relative to `kb/`.
+
+| Control | What it does | Files | Standards | Tests |
+|---|---|---|---|---|
+| Licence before data | A figure's source must be in `content/sources.toml` with its checked licence (World Bank WDI: CC BY 4.0, commercial use allowed with credit, checked 2026-12-18) before anything is fetched. | `content/sources.toml`, `app/features/datasets/service.py` | K1 | `test_unregistered_source_is_refused_before_any_fetch`, `test_the_figure_list_is_valid_and_registered` |
+| No user input in URLs | Series and country codes come only from the reviewed figure list and must match a fixed pattern before they go into the URL path; the host is fixed. | `app/adapters/worldbank/client.py` | Rule 29 (SSRF) | `test_codes_are_checked_before_any_call` |
+| Untrusted answers | HTTPS, timeout (`DATASET_TIMEOUT_S`, 20 s), one retry on network errors and 5xx, no redirects, shape validated; anything else is an error. The retry logic is shared with Tavily in one helper. | `app/adapters/http.py`, `app/adapters/worldbank/client.py`, `app/adapters/tavily/client.py` | Rule 29, 30 | `test_bad_answers_raise_a_series_error`, `test_a_server_error_is_retried_once` |
+| All-or-nothing, reviewed | One failed fetch stops the load and names every failure (with the status, never the address); `preview` shows what worked plus the failures and saves nothing; values with no data or older than 5 years are skipped and reported; figures enter the review queue and go live only on approval. | `app/features/datasets/service.py`, `scripts/kb_datasets.py` | K2, K12 | `test_one_failed_fetch_stops_the_whole_load_and_names_every_failure`, `test_missing_and_stale_values_are_skipped_and_reported` |
+| Expiry | Each figure expires one refresh cycle plus slack after it is fetched (quarterly: 120 days). | `app/features/datasets/service.py` | K8 | `test_figures_become_dated_benchmarks_that_expire` |
+| No URLs in logs | The `httpx` and `httpcore` loggers are kept at WARNING, so outgoing request URLs (some APIs carry the key in the query string) never reach the logs. | `app/core/logging.py` | Rule 26, 27 | `test_outgoing_urls_with_keys_never_reach_the_logs` |
+| Figures for every industry | `industry = "all"` marks country-wide figures; `/retrieve` asks for the founder's industry plus `all` with bind variables only. | `app/features/retrieval/repository.py` | Rule 21 | `test_without_an_industry_only_all_industry_figures_are_asked_for` |
+
+## 2026-12-18: KB audit fixes (Slices 1 to 3)
+
+No new packages. Paths are relative to `kb/`.
+
+| Control | What it does | Files | Standards | Tests |
+|---|---|---|---|---|
+| Review can refuse | `kb_content.py hold BATCH --reviewer NAME` marks a pending batch `held` in one transaction, logged with the reviewer; a held batch never goes live. Before this, a bad batch could only wait in the queue. | `app/features/ingestion/service.py`, `repository.py`, `scripts/kb_content.py` | K2; ASVS V8 (audit) | `test_hold_keeps_a_batch_from_going_live` |
+| No model calls in retrieval (K4) | A test reads every import in `retrieval/` and `websearch/` and fails on any model, HTTP or adapter library; the outside is reached only through ports. | `tests/features/retrieval/test_no_model_calls.py` | LLM06 (excessive agency); rule 2 slices | `test_retrieval_imports_no_model_or_http_library` |
+| Indexes for every WHERE | Added `(industry, geography)` on benchmarks (retrieval) and `(source_id, title)` on chunks (approve). The migration was never applied, so it was edited in place. | `migrations/versions/2026_12_09_0001_kb_tables.py` | Rule 36 | `test_migration_sql_is_additive_only` |
+| Docs match the code | ARCHITECTURE (HMAC, not X-API-Key; backup job is Slice 7), DATA_MODEL (gate 0.1, web fallback, visibility), DECISIONS (old KB entry superseded), `kb/CLAUDE.md` (which rule checks exist now and which come in Slices 5 to 7). | docs listed | NIST SSDF PW.1 | review |
+
+## 2026-12-18: KB quality gate set from the eval
+
+No new packages. Paths are relative to `kb/`.
+
+| Control | What it does | Files | Standards | Tests |
+|---|---|---|---|---|
+| Measured gate | The lowest reranker score a KB or web passage needs went from 0.2 to 0.1, chosen from the offline eval on the real models: hit@3 0.95, MRR 0.91. Lower gates were not used, to keep a wide margin over unrelated text. | `app/core/engines.py` | LLM09 (misinformation) | `scripts/eval_offline.py` (real models), `test_returns_cited_passages_that_pass_the_gate`, `test_nothing_passes_the_gate_means_not_found` |
+| Off-topic guard | The eval now runs 12 off-topic questions (general knowledge, a prompt-injection line, a tax question the KB does not cover) and fails if any KB passage passes the gate. At the chosen gate none did (highest score 0.004). The eval reports several gates from one run, so a later gate change is checked the same way. | `eval/questions.toml`, `scripts/eval_offline.py` | LLM01, LLM09 | `test_eval_set_has_off_topic_questions` |
 
 ## 2026-12-18: Usage (model tokens, cost, daily spending limit)
 
@@ -123,6 +384,21 @@ No new packages.
 | Refusals leak nothing | Every refusal is one fixed 503 message (`board_unavailable`), with no amounts, limits or model names. | `features/usage/service.py`, `features/boardroom/routes.py` | Rule 24; ASVS V16 | `test_paid_models_stop_at_the_limit_until_midnight_india_time` |
 | Logs hold counts only | "usage saved" logs models, calls, tokens and cost; no IDs or text. A failed save is logged as a warning and never hides the founder's answer. | `features/usage/service.py` | Rule 26 | `test_the_log_holds_counts_only`, `test_a_database_problem_is_logged_not_raised` |
 
+## 2026-12-17: KB Slice 3c (web fallback)
+
+No new packages (httpx from 3b). Paths are relative to `kb/`.
+
+| Control | What it does | Files | Standards | Tests |
+|---|---|---|---|---|
+| Trusted sites only | Results count only from HTTPS pages on the trusted list (official: `gov.in`, `nic.in`, RBI, NABARD, SIDBI; ten business media sites). Exact domain or subdomain match, so lookalikes, credentials in URLs and unusual ports are dropped. The search itself is limited to these domains. | `app/features/websearch/trusted.py` | Rule 29 (SSRF allow-list); LLM09 | `tests/features/websearch/test_trusted.py`, `test_only_trusted_domains_are_searched` |
+| Cross-check | An official source is enough; media counts as confirmed only when two different sites pass; otherwise the tag says "not confirmed" and the passage is indicative. Undated pages are tagged with the date they were retrieved. | `app/features/websearch/service.py`, `app/features/retrieval/service.py` | LLM09 (misinformation) | `test_media_needs_two_sites_to_count_as_confirmed`, `test_web_fallback_runs_only_when_the_kb_has_nothing` |
+| Shared daily cap and cache | At most `WEB_SEARCH_DAILY_CAP` (33) searches a day for everyone, so the free 1,000 a month never runs out; the same question within 24 hours reuses the result. Over the cap, the founder still gets an answer without web figures. | `app/features/websearch/service.py`, `app/core/config.py` | API4 (resource use); Rule 20 | `test_the_daily_cap_is_shared_and_resets_the_next_day`, `test_the_same_question_within_a_day_uses_one_search` |
+| Untrusted response | HTTPS only, 10-second timeout, one retry on network errors and 5xx, no redirects; the response is validated, text capped at 2,000 characters; any failure means no web results, not an error. | `app/adapters/tavily/client.py` | Rule 29, 30 | `tests/adapters/test_tavily.py`, `test_a_failed_search_gives_no_results_not_an_error` |
+| Key handling | `TAVILY_API_KEY` is a `SecretStr`, sent only in the `Authorization` header (never in the body or logs); tests blank it. No key = no web search. | `app/core/config.py`, `tests/conftest.py` | Rule 27 | `test_sends_the_key_as_a_header_and_only_trusted_domains` |
+| Conflicting figures | Two media sites count as agreeing only if, when both carry figures, at least one figure matches; pages that differ on every figure are shown as "not confirmed", never as fact. | `app/features/websearch/service.py` | LLM09 | `test_media_sites_that_disagree_on_every_figure_are_not_confirmed` |
+| Content loading | `scripts/kb_content.py` loads content only as a pending batch (one transaction) and makes it live only with `approve`; `check` validates without a DB. | `scripts/kb_content.py` | K2, K12 | `test_every_content_file_is_valid_and_registered` |
+| Nothing saved | Web results live only in the 24-hour memory cache; saving them to the KB needs review (Slice 6). Questions are never logged. | `app/features/websearch/service.py` | LLM04 (poisoning); Rule 26 | n/a |
+
 ## 2026-12-17: Minimal frontend (frontend/)
 
 New packages (user approved, ANSWERS row 67): next 16.5.3, react and react-dom 19.3.1, typescript
@@ -136,6 +412,60 @@ New packages (user approved, ANSWERS row 67): next 16.5.3, react and react-dom 1
 | Errors leak nothing | Only the backend's `detail` and `request_id` are shown; 422 answers become one general sentence. | `frontend/src/shared/lib/api.ts` | ASVS V16 |
 | No framework banner | `poweredByHeader: false`. | `frontend/next.config.ts` | ASVS V13 |
 | Input limits match the backend | Question 2,000 characters, names and titles 80. The backend checks again. | `frontend/src/features/**` | ASVS V2 |
+
+## 2026-12-16: KB Slice 3b (local models and /embed)
+
+New packages in `kb/` (approved): onnxruntime 1.32.0, tokenizers 0.23.3 (pinned below 1.0, whose API changed), httpx 0.29.0 (moved from dev-only to runtime). OSV showed no known vulnerabilities for them or their new sub-dependencies (numpy, protobuf, pyyaml, tqdm, huggingface-hub) on 2026-12-16. Paths are relative to `kb/`.
+
+| Control | What it does | Files | Standards | Tests |
+|---|---|---|---|---|
+| Pinned models | Each model file is pinned to a Hugging Face commit and a SHA-256; the download streams to a `.part` file, checks hash and size, and refuses non-HTTPS redirects. | `app/adapters/onnx/manifest.py`, `scripts/download_models.py` | NIST SSDF PS.2/PW.4; LLM03 (supply chain) | `test_models_are_pinned_to_a_commit_and_a_hash` |
+| Checked at startup | Every start re-hashes both models; a missing or changed file stops a production start (fail closed); development answers 503 instead. | `app/adapters/onnx/runtime.py`, `app/main.py` | Rule 28; LLM03 | `test_a_changed_file_is_refused`, `test_a_missing_file_is_refused`, `test_missing_models_stop_production_but_not_development` |
+| Strict `/embed` input | 1-16 texts, 1-4,000 characters each, a fixed purpose; unknown fields 422; signed; texts never logged or stored. | `app/features/embedding/` | Rule 22, 26; API4 | `tests/features/embedding/test_routes.py` |
+| No blocking, bounded load | Model calls run in a worker thread, one at a time per model, with a fixed thread count; inputs cut at 512 tokens. | `app/adapters/onnx/runtime.py` | Rule 37; API4 (resource use) | `test_real_models_rank_the_relevant_passage_first` (when models are present) |
+| Models stay out of git | `kb/models/` is ignored. | `.gitignore` | Rule 8 | n/a |
+
+## 2026-12-16: KB Slice 3a (retrieval core)
+
+No new packages yet (approved for 3b: onnxruntime, tokenizers, httpx at runtime). Paths are relative to `kb/`.
+
+| Control | What it does | Files | Standards | Tests |
+|---|---|---|---|---|
+| Strict input | `/retrieve` body: query 1-2,000 chars and not blank, `top_k` 1-5, `business_id` pattern, known roles, plans, industries, sizes, ISO countries; unknown fields 422; unknown cities dropped. | `app/features/retrieval/models.py` | Rule 22; API3, API4 | `test_bad_input_is_rejected`, `test_unknown_city_is_dropped_not_rejected` |
+| Signed and deny by default | `/retrieve` sits inside the signed router; unsigned calls get 401; no DB or models gives 503 without details. | `app/main.py`, `app/core/engines.py` | API2; Rule 23, 28 | `test_unsigned_request_is_refused`, `test_without_database_or_models_the_answer_is_503` |
+| Private data stays with its owner | Chunks with a `business_id` come back only when the caller asks for private data, and only for that business, in the SQL itself. Read role only. | `app/features/retrieval/repository.py` | Rule 9; API1 (BOLA) | `test_chunk_queries_keep_private_rows_to_their_owner`, `test_private_rows_are_not_asked_for_unless_requested` |
+| Safe keyword search | The question never reaches Oracle Text as-is: only plain words, each in `{braces}`, max 12, as a bind variable, so `CONTAINS` operators can't be injected. | `app/features/retrieval/repository.py` | Rule 21, 30 | `test_keyword_terms_keep_plain_words_only` |
+| Live rows only | Only `approved` rows not past `valid_until` (Indian date) are returned; status `retired` added to the table check so approvals work on a real DB. | `repository.py`, `routes.py`, migration `0001` | LLM09 (K8) | `test_queries_return_only_live_rows_and_have_a_row_limit`, `test_every_status_the_code_sets_is_allowed_by_the_table` |
+| Output limits | Reranker gate 0.2 (0.1 since 2026-12-18, see that section), at most `top_k` passages, 1,000-token cap, a source tag on every passage; scenarios always tagged as illustrative; figures only from `kb_benchmarks`. | `ranking.py`, `service.py` | LLM09; Rule 19 | `test_top_k_and_token_cap_are_respected`, `test_scenarios_are_always_labelled_as_illustrative` |
+| No question text in logs | Retrieval logs counts only (passages, figures, tokens). | `service.py` | Rule 26 | `test_the_question_is_never_logged` |
+
+## 2026-12-09: KB Slice 2 (content and ingestion)
+
+No new packages. Paths are relative to `kb/`.
+
+| Control | What it does | Files | Standards | Tests |
+|---|---|---|---|---|
+| Source register (K1) | A batch using a source not in `content/sources.toml` is refused before anything is saved; register URLs must be https. | `app/features/ingestion/service.py`, `files.py`, `models.py` | NIST SSDF PS; supply-chain hygiene | `test_unknown_source_is_refused`, `test_register_refuses_plain_http` |
+| Review before live (K2) | Loads enter as `pending`; only an approval makes them live; DRAFT files are refused. | `app/features/ingestion/service.py`, migration `0001` | LLM04 (data poisoning) | `test_draft_content_is_refused`, `test_batch_is_saved_for_review_in_one_transaction` |
+| All-or-nothing (K12) | Each load and approval is one transaction; any failure rolls everything back. | `app/core/ports.py`, `app/adapters/oracle/database.py`, fake | Rule 0 | `test_failed_batch_leaves_nothing` |
+| Strict, standard data | Unknown fields, units, industries, plans, roles, countries and cities are refused; dates ISO only; benchmark IDs built by code. | `app/core/vocab.py`, `app/features/ingestion/models.py`, `standardise.py` | ASVS V2; LLM09 | `test_non_standard_units_are_rejected`, `test_non_standard_items_are_rejected`, `test_only_iso_dates_are_accepted` |
+| Expiry (K8) | Live rows past `valid_until` move to `expired` (review). | `app/features/ingestion/repository.py` | LLM09 (misinformation) | `test_expiry_moves_only_live_rows_past_their_date` |
+| Least-privilege grants | Read role: SELECT only. Write role: SELECT, INSERT, UPDATE; no DELETE until the documents feature and DPDP job (K13). Passwords typed at run time, never stored. | migration `0001`, `scripts/create_users.sql` | CIS Oracle; rule 21 | `test_migration_sql_is_additive_only` |
+| Scenarios never shown as clients | Illustrative scenarios carry their own tag type and say they are not real clients. | `app/core/vocab.py` (`COLLECTION_TAG`), `content/scenarios/` | Rule 7 | `test_illustrative_scenarios_say_so` |
+
+## 2026-12-09: KB Slice 1 (skeleton and security)
+
+New packages in `kb/` (approved): fastapi, uvicorn, pydantic, pydantic-settings, oracledb, sqlalchemy, alembic; dev: pytest, ruff, httpx. Paths below are relative to `kb/`.
+
+| Control | What it does | Files | Standards | Tests |
+|---|---|---|---|---|
+| Signed requests | Every route except `/health` needs an HMAC-SHA256 signature over timestamp, method, path and body hash; 60-second window; constant-time compare; no key set means no access. The key never travels. | `app/core/auth.py`, `app/main.py` | API2; ASVS V6, V11 | `tests/core/test_auth.py` (wrong key, expired, future, other path, other method, no key) |
+| Fails closed | Defaults to production; refuses to start without a 32+ character key and the read and write DB users; errors never print secret values. | `app/core/config.py`, `app/core/db.py` | Rule 28; CISA Secure by Design | `tests/core/test_config.py`, `test_user_without_password_stops_startup` |
+| Least-privilege DB roles | Separate read, write and owner users; the read port has no write methods; the service never opens the owner role. | `app/core/ports.py`, `app/core/db.py`, `app/adapters/oracle/database.py`, `migrations/env.py` | Rule 21; CIS Oracle | `test_each_role_gets_its_own_user` |
+| SQL rules | Bind variables only, fixed SQL text; no DDL; no UPDATE/DELETE without WHERE; row limit on lists; same checks in the fake. | `app/core/db.py`, `app/adapters/fake/database.py` | Rule 21; Rule 0 | `test_unsafe_writes_are_refused`, `test_fake_refuses_unsafe_sql` |
+| Headers, body limits, safe errors | Security headers on every response, 411/413 on bodies, 500 with request ID only, 422 without input echo, 503 without details. | `app/core/security.py` | ASVS V3, V16; rule 24 | `tests/core/test_security.py`, `test_missing_database_answers_503` |
+| No question text in logs | One line per request: ID, method, path, status, ms; never bodies or query strings. | `app/core/security.py` | Rule 26; must-have 2 | `test_question_text_never_reaches_logs` |
+| Tests can't reach real data | Test setup blanks DB and key settings; apps are built without opening databases. | `tests/conftest.py` | Rule 0; K17 | all tests |
 
 ## 2026-12-03: Memory (business facts, rolling window)
 

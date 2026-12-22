@@ -1,0 +1,14 @@
+# Everything is left out unless listed here, so .env files, keys, models and backups can never end
+# up inside the image.
+*
+!pyproject.toml
+!uv.lock
+!alembic.ini
+!app
+!migrations
+!scripts
+!content
+**/__pycache__
+**/.env*
+**/*.pem
+**/*.key

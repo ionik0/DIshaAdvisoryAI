@@ -13,8 +13,8 @@ depend on it (see "Logical databases" below).
 | Account | Role | Runs |
 |---|---|---|
 | **A: App** (VM-A) | Serves every API request, holds identity | Caddy, FastAPI, orchestrator, Redis, Presidio, **Alpha DB** (Oracle DB Free), Object Storage (uploads) |
-| **B: Sessions data** (VM-B) | Advisory data | **Sessions DB** (one pluggable DB in an Oracle DB Free instance; more can be added later), Celery workers (memory extraction, OCR, ingestion, scheme refresh, embeddings), **KB service** (`kb/`, with the bge-m3 and reranker models) |
-| **C: Backup, KB, maintenance** (VM-C) | Copies + supporting data | Oracle DB Free with **Alpha copy** and **sessions DB copy**; Always Free Autonomous DB #1 = **KB DB** (vectors); Always Free Autonomous DB #2 = **Maintenance DB** |
+| **B: Sessions data** (VM-B) | Advisory data | **Sessions DB** (one pluggable DB in an Oracle DB Free instance; more can be added later), Celery workers (memory extraction, ingestion, scheme refresh, embeddings), **KB service** (`kb/`, with the bge-m3 and reranker models; it also reads uploaded files, including OCR of scanned pages and photos) |
+| **C: Backup, KB, maintenance** (VM-C) | Copies + supporting data | Oracle DB Free with **Alpha copy** and **sessions DB copy**; Always Free Autonomous DB #1 = **KB DB** (vectors; needs 26ai, so this account's home region must be **Mumbai**); Always Free Autonomous DB #2 = **Maintenance DB** |
 
 Each account belongs to a different teammate, in their own name, with their own card (Oracle allows one Free
 Tier account per person). Owners add the team admin as an IAM user; nobody shares passwords. Owners log in at
@@ -28,7 +28,7 @@ Errors go to **Sentry free** (the old plan self-hosted GlitchTip on account D, w
 Browser ─pages─> Vercel (Next.js)
 Browser ─API──> Cloudflare (DNS, TLS, rate limit) ─> VM-A Caddy ─/api/*─> FastAPI
 FastAPI ─> Alpha DB (A) · sessions DB (B) · Redis (A) · Groq / Tavily / Firecrawl
-FastAPI ─HTTP + X-API-Key─> KB service on VM-B ─> KB DB (C)
+FastAPI ─HTTP, HMAC-signed (kb/CLAUDE.md)─> KB service on VM-B ─> KB DB (C) · Tavily (web fallback)
 FastAPI ─SSE─> browser
 FastAPI ─Celery job via Redis─> workers on VM-B ─> sessions DB, Maintenance DB
 ```
@@ -79,8 +79,8 @@ C's shared 12 GB is not a practical limit for a long time. Alerts fire at 80% of
 |---|---|---|---|
 | Alpha DB | C (Alpha copy) | every 6 h | Data Pump export → import |
 | Sessions DB | C (sessions copy) | nightly | Data Pump export → import |
-| KB DB, everything | B (Object Storage) and C block volume | nightly | `python -m app.cli backup` in `kb/` (JSONL with vectors); source files are kept so the KB can be re-ingested |
-| KB DB, public content only (no client documents) | Cloudflare R2 | nightly | the same backup, filtered; the filter is still to be built with the `kb/` owner |
+| KB DB, everything | B (Object Storage) and C block volume | nightly | `python scripts/kb_backup.py create` in `kb/` (encrypted JSONL with vectors; 10 days daily, 30 days weekly); source files are kept so the KB can be re-ingested |
+| KB DB, public content only (no client documents) | Cloudflare R2 | nightly | the same command, second step (built; public rows only, encrypted; waits for the bucket and key) |
 | Maintenance DB | B (Object Storage) | nightly | Data Pump export |
 | Alpha and sessions dumps, compressed | Object Storage of an account other than the primary's | nightly, latest kept | upload |
 | Restore test | C | monthly | restore a dump into a test schema |

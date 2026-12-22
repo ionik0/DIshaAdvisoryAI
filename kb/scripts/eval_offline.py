@@ -1,0 +1,115 @@
+"""Offline quality check: the test questions against the real content and the real models,
+with no database (run from kb/ after download_models.py; loads about 2 GB of RAM):
+
+    uv run python scripts/eval_offline.py
+
+Mirrors /retrieve: meaning search + keyword search (plain word overlap here, Oracle Text on the
+server) -> RRF -> reranker -> gate -> top 3. Reports hit@3 (a suitable file is in the top 3)
+and MRR (1 / rank of the best suitable file, 0 if missing) against the plan's lines: 0.80 and 0.60,
+and checks that no off-topic question gets a passage through the gate. Scores are kept, so the
+report covers several gate values from one run; misses show what their expected file scored.
+`--only TEXT` reruns just the questions whose text contains TEXT (a partial run, not a gate).
+
+This is the quality gate (K14, ANSWERS 112): a full run ends with "GATE: PASS" (exit code 0) or
+"GATE: FAIL" (exit code 1) at the current gate value. Run it before merging any change to KB
+content or search, and never merge on FAIL. The scoring rule is in scripts/quality.py.
+Citation accuracy needs no run here: /ask refuses any answer with an unknown source tag or a
+number that is not in its sources (app/features/ask/check.py). The same questions run against
+the live database in Slice 7.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import sys
+import time
+import tomllib
+from pathlib import Path
+
+import numpy as np
+
+KB = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(KB))
+
+from app.adapters.onnx.runtime import load_engines  # noqa: E402
+from app.core.config import Settings  # noqa: E402
+from app.core.engines import GATE  # noqa: E402
+from app.features.ingestion import chunking  # noqa: E402
+from app.features.ingestion.files import read_item  # noqa: E402
+from app.features.retrieval import ranking  # noqa: E402
+from app.features.retrieval.repository import keyword_terms  # noqa: E402
+from scripts import quality  # noqa: E402
+
+GATES = (0.05, 0.1, 0.15, GATE)  # scores are kept, so every gate is checked in one run
+
+
+async def main(only: str | None) -> bool:
+    """Prints the report; True when the run passes at the current gate."""
+    passages: list[tuple[str, str]] = []  # (file id like "faq/how-to-price-product", text)
+    for path in sorted((KB / "content").rglob("*.md")):
+        item = read_item(path)
+        file_id = f"{path.parent.name}/{path.stem}"
+        passages += [(file_id, f"{item.title}\n\n{text}") for text in chunking.split(item.text)]
+    sets = tomllib.loads((KB / "eval" / "questions.toml").read_text("utf-8"))
+    questions, off_topic = sets["question"], sets["off_topic"]
+    if only:  # a quick rerun of a few questions: --only "runway" matches question text
+        questions = [q for q in questions if only.lower() in q["text"].lower()]
+
+    engines = load_engines(Settings(_env_file=None, app_env="development"))
+    texts = [text for _, text in passages]
+    vectors = np.array([v for i in range(0, len(texts), 16)
+                        for v in await engines.embedder.embed(texts[i:i + 16])])
+    words = [set(text.lower().split()) for text in texts]
+
+    async def scored(query: str) -> list[tuple[float, str]]:
+        """Every reranked candidate as (score, file id), best first, before the gate."""
+        qv = np.array((await engines.embedder.embed([query]))[0])
+        by_meaning = [str(i) for i in np.argsort(-(vectors @ qv))[:20]]
+        terms = [t.strip("{}") for t in keyword_terms(query).split(" ACCUM ") if t]
+        overlap = [(sum(t in words[i] for t in terms), i) for i in range(len(texts))]
+        by_keyword = [str(i) for n, i in sorted(overlap, reverse=True)[:20] if n]
+        fused = ranking.rrf([by_meaning, by_keyword])
+        best = sorted(fused, key=fused.__getitem__, reverse=True)[:20]
+        scores = await engines.reranker.score(query, [texts[int(i)] for i in best])
+        return sorted(((s, passages[int(i)][0]) for s, i in zip(scores, best, strict=True)),
+                      reverse=True)
+
+    started, results = time.perf_counter(), []
+    for number, q in enumerate(questions + off_topic, start=1):
+        if number % 10 == 0:
+            print(f"... {number}/{len(questions) + len(off_topic)} questions", flush=True)
+        results.append(await scored(q["text"]))
+    on, off = results[:len(questions)], results[len(questions):]
+    print(f"{len(questions)} questions, {len(off_topic)} off-topic, {len(passages)} passages, "
+          f"{time.perf_counter() - started:.0f}s")
+
+    expected = [quality.suitable(q) for q in questions]
+    for gate in GATES:
+        result = quality.score(expected, on, off, gate)
+        print(f"gate {gate:.2f}: hit@3 {result.hit_at_3:.2f} (line {quality.HIT_LINE})  "
+              f"MRR {result.mrr:.2f} (line {quality.MRR_LINE})  "
+              f"off-topic passed {result.off_topic_passed}/{result.off_topic} (line 0)  "
+              f"{'PASS' if result.passed else 'FAIL'}")
+
+    print(f"misses at the current gate {GATE}:")
+    for q, ranked in zip(questions, on, strict=True):
+        files = quality.suitable(q)
+        if not set(files) & set(quality.top_files(ranked, GATE)):
+            found = max((s for s, f in ranked if f in files), default=None)
+            score = "not in the 20 candidates" if found is None else f"{found:.3f}"
+            print(f"  {q['text']!r}: expected {' or '.join(files)} scored {score}; "
+                  f"best was {ranked[0][1]} {ranked[0][0]:.3f}")
+    print("off-topic best scores:")
+    for q, ranked in zip(off_topic, off, strict=True):
+        print(f"  {q['text']!r}: {ranked[0][0]:.3f} {ranked[0][1]}" if ranked else "  none")
+    return quality.score(expected, on, off, GATE).passed
+
+
+if __name__ == "__main__":
+    only = sys.argv[sys.argv.index("--only") + 1] if "--only" in sys.argv else None
+    passed = asyncio.run(main(only))
+    if only:
+        print("partial run (--only): not a gate")
+    else:
+        print(f"GATE: {'PASS' if passed else 'FAIL'} at gate {GATE}")
+        sys.exit(0 if passed else 1)

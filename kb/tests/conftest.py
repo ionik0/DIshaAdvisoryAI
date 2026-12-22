@@ -1,51 +1,51 @@
-"""Shared fixtures. Tests never read the real .env and never need an API key."""
+"""Shared test setup. Rule 0 / K17: tests never touch a real database or real keys.
 
-from __future__ import annotations
+DB and key settings from the shell or kb/.env are blanked before the app is imported (env vars
+win over the .env file), and test apps are built with open_db=False.
+"""
 
-from pathlib import Path
+import os
+import secrets
+import time
 
 import pytest
+from fastapi.testclient import TestClient
 
-from app.core.config import Settings
-from app.core.container import Container
+for _name in (
+    "DB_KB_DSN", "DB_KB_READ_USER", "DB_KB_READ_PASSWORD", "DB_KB_WRITE_USER",
+    "DB_KB_WRITE_PASSWORD", "DB_KB_OWNER_USER", "DB_KB_OWNER_PASSWORD", "KB_API_KEY",
+    "TAVILY_API_KEY", "DATA_GOV_IN_API_KEY", "SEC_CONTACT_EMAIL", "GROQ_API_KEY",
+):
+    os.environ[_name] = ""
+os.environ["APP_ENV"] = "development"
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
+from app.core.auth import sign  # noqa: E402
+from app.core.config import Settings  # noqa: E402
+from app.main import create_app  # noqa: E402
 
-
-@pytest.fixture
-def settings(tmp_path: Path) -> Settings:
-    """Offline settings: fake embedder, reranker and LLM, in-memory store, temp data dir."""
-    return Settings(
-        _env_file=None,
-        embedder="fake",
-        reranker="fake",
-        llm="fake",
-        vector_store="memory",
-        loader="auto",
-        tokenizer="estimate",
-        content_dir=REPO_ROOT / "content",
-        data_dir=tmp_path / "data",
-        backup_dir=tmp_path / "backups",
-        groq_api_key=None,
-    )
+TEST_KEY = "test-key-not-real-0123456789abcdefghij"
 
 
-@pytest.fixture
-def container(settings: Settings) -> Container:
-    """Container wired with offline adapters."""
-    return Container(settings)
+def signed_headers(method: str, path: str, body: bytes = b"", key: str = TEST_KEY,
+                   at: int | None = None, nonce: str | None = None) -> dict[str, str]:
+    """Headers the backend's KB client would send: a fresh nonce on every call."""
+    timestamp = str(at if at is not None else int(time.time()))
+    nonce = nonce or secrets.token_urlsafe(16)
+    return {"X-Timestamp": timestamp, "X-Nonce": nonce,
+            "X-Signature": sign(key, timestamp, nonce, method, path, body)}
 
 
 @pytest.fixture
-def kb_container(tmp_path: Path, settings: Settings) -> Container:
-    """Offline container whose CONTENT_DIR is an empty temp folder tests can fill."""
-    content = tmp_path / "content"
-    content.mkdir()
-    return Container(settings.model_copy(update={"content_dir": content}))
+def settings() -> Settings:
+    return Settings(_env_file=None, app_env="development", kb_api_key=TEST_KEY)
 
 
-def write(path: Path, text: str) -> Path:
-    """Create parent folders and write ``text``."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding="utf-8")
-    return path
+@pytest.fixture
+def client(settings: Settings) -> TestClient:
+    with TestClient(create_app(settings, open_db=False)) as test_client:
+        yield test_client
+
+
+@pytest.fixture
+def anyio_backend() -> str:
+    return "asyncio"

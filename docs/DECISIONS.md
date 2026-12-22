@@ -130,6 +130,24 @@ Ask the user before acting on any of these.
   go over the limit by their own worst case (bounded by the token budget). One limit covers all
   providers for now. Deep research and quick tasks will use the same Meter when built.
 
+## 2026-12-17: New plan table from Disha_plan2.pdf
+- **Decision:** The plans follow `Disha_plan2.pdf` ("Case A"): Free, Starter ₹299, **Growth ₹599**
+  (replaces the Pro pack; adds the CFO; same models as Starter), Pro monthly ₹2,999, Pro yearly ₹29,999.
+  Free gets 3 quick tasks a day. Ad images are a new allowance. A ₹59 Growth token is added, and
+  5 tokens of one type cost the price of 4.5, kept in paise as Decimal. The priority queue is only on
+  Pro yearly. The full consulting fee is not shown in the app; the ₹99 call (₹9 with a promo code) stays.
+- **Why:** The user's decision (docs/ANSWERS.md, rows 61-64).
+- **Consequence:** `quotas` counts each kind in its own period (Free: sessions per week, quick tasks
+  per day), read in one query. Still open: what Free keeps from "Included in every paid plan".
+
+## 2026-12-04: Old `kb/` removed; the KB is rebuilt from scratch on `dev02`
+- **Decision:** The imported RAG pipeline (`kb/`, 98 files, SAMPLE content only) is deleted on `dev02`. A new
+  KB service is built from scratch in `kb/` on `dev02`, on top of the latest `dev01`, and reaches `main` later.
+- **Why:** The old code was a stopgap: not structured to the current rules (security 21-40, slices) and
+  out of date with the plans and backend. Keeping it next to the new one would cause confusion.
+- **Consequence:** The old code stays in git history (before this commit). The backend talks to the new KB
+  only through its API: `/retrieve` and `/embed` (docs/ANSWERS.md, row 74), later `/ask`, `/documents`, `/feedback` and `/privacy/*` (kb/CLAUDE.md).
+
 ## 2026-12-03: Memory: facts spotted in the verdict call, confirmed by the founder
 - **Decision:** The Strategist's verdict call also returns a short summary and the facts it saw
   in the question (no extra model call). Facts come from a fixed list; code keeps one only if its
@@ -175,16 +193,6 @@ Ask the user before acting on any of these.
   Redis restart; daily fair-use counts don't need to.
 - **Consequence:** `reserve()` and `refund()` are what the boardroom calls. Paid plans' periods
   need billing data (purchase date, billing date).
-
-## 2026-12-17: New plan table from Disha_plan2.pdf
-- **Decision:** The plans follow `Disha_plan2.pdf` ("Case A"): Free, Starter ₹299, **Growth ₹599**
-  (replaces the Pro pack; adds the CFO; same models as Starter), Pro monthly ₹2,999, Pro yearly ₹29,999.
-  Free gets 3 quick tasks a day. Ad images are a new allowance. A ₹59 Growth token is added, and
-  5 tokens of one type cost the price of 4.5, kept in paise as Decimal. The priority queue is only on
-  Pro yearly. The full consulting fee is not shown in the app; the ₹99 call (₹9 with a promo code) stays.
-- **Why:** The user's decision (docs/ANSWERS.md, rows 61-64).
-- **Consequence:** `quotas` counts each kind in its own period (Free: sessions per week, quick tasks
-  per day), read in one query. Still open: what Free keeps from "Included in every paid plan".
 
 ## 2026-12-03: Plans replace stages; one sessions DB
 - **Decision:** The startup stage is removed. The founder's plan (Free, Starter, Pro pack, Pro monthly,
@@ -324,6 +332,8 @@ Ask the user before acting on any of these.
   infra (accounts, DBs, models) can be swapped by config.
 
 ## 2026-11-29: RAG pipeline moved into this repo as `kb/`; KB DB on Account C
+- **Superseded on 2026-12-04** (entry above): the imported KB was removed and rebuilt from scratch; it is
+  called with HMAC-signed requests, not `X-API-Key`. The KB DB location (Account C) still stands.
 - **Decision:** `farhangit12/RAG-KB-system` branch `rag-pipeline` imported under `kb/` with full history
   (git subtree), with the owner's agreement. KB DB is Account C's Autonomous DB #1. The KB service runs on VM-B
   and the main backend calls it over HTTP with `X-API-Key`. The `dev0` branch is not imported (paid stack).

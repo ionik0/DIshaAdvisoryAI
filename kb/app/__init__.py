@@ -1,1 +1,0 @@
-"""Disha RAG knowledge assistant."""
