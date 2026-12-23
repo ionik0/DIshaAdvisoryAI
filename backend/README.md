@@ -16,17 +16,17 @@ One feature at a time; each is tested and approved before the next (CLAUDE.md, "
 Built: calculators -> DB foundation -> users -> consent -> businesses -> sessions -> plans (replaced
 the earlier `stages` feature) -> quotas -> agents -> boardroom + verdicts -> memory -> usage ->
 privacy -> billing -> knowledge (KB connection) -> privacy job calls the KB -> Helpful/Wrong
-feedback on answers.
+feedback on answers -> quick questions (KB `/ask`).
 
-Next, KB work (planned with the user 2026-12-22, one at a time): quick questions (`/ask`) -> uploads
--> chat language rule and the buttons under an answer. Also: paid models (the user decides which) -> consultant (calls per plan, Topmate)
+Next, KB work (planned with the user 2026-12-22, one at a time): uploads -> chat language rule and
+the buttons under an answer. Also: paid models (the user decides which) -> consultant (calls per plan, Topmate)
 -> voice -> admin dashboard (folders only so far). Later: team seats.
 
 ## Not done yet (as of 2026-12-23)
 
 Features not built:
-- **KB**: the board uses KB passages and sends Helpful/Wrong feedback, but quick questions (`/ask`)
-  and uploads don't call the KB yet. Searching past sessions by meaning also waits for the KB.
+- **KB**: the board uses KB passages, Helpful/Wrong feedback and quick questions call the KB, but
+  uploads don't yet. Quick answers are not saved. Searching past sessions by meaning also waits for the KB.
 - **uploads**, **voice** (Groq Whisper), **consultant** (booking the calls each plan includes).
 - **privacy** is built and reaches the KB, but the daily run of the deletion job (and of `reapply`)
   waits for `infra/`, and it does not yet reach Object Storage (uploads, not built). Old backups
@@ -211,6 +211,28 @@ Each feature folder holds `models.py`, `service.py` (the only entry point for ot
 
 ## Built features
 
+### quick_questions
+One short question answered by Disha's knowledge base (the KB's `POST /ask`), not by the board.
+- `POST /api/businesses/{business_id}/quick-questions` (sign-in and consent), body
+  `{"question"}` (1-2,000 characters, trimmed; unknown fields 422). The business must be yours
+  (else 404). Answer: `kind` (`sources`, `general` or `fixed`), `answer`, `citations` (`label`,
+  `name`, `url`; the URL is "" unless it is https).
+- Uses one quick task from your plan (`quotas`: Free 3 a day, Starter 5, Growth 10, Pro fair use),
+  403 or 429 when none is left. Given back when no checked answer came: the KB not set up (503),
+  down (503), busy (503 `quick_busy`), at its shared daily cap (429 `quick_limit`), or its fixed
+  reply. General guidance (nothing found anywhere) uses the quick task.
+- The question has personal details removed here (and again by the KB). The KB call is signed
+  like `/retrieve`, has its own 30 s time limit and is never retried (each try uses the KB's
+  daily cap and a model call). The business's own files are included.
+- Logs the kind, the number of citations and the time; never the question or the answer.
+- Answers are not saved, and no `model_usage` row is written: the model call is the KB's, on the
+  free Groq model, under the KB's own daily cap.
+- Frontend: a "Quick question" box on the business page; a "General guidance" label on general
+  answers; source links open only for https addresses.
+
+To try it: run the KB locally with `KB_URL` and `KB_API_KEY` set (see "knowledge"), open a business
+and ask in the Quick question box, or call the endpoint in Swagger.
+
 ### knowledge
 Disha's knowledge base (`kb/`, the teammate's service) in the board session. No endpoint of its
 own: it runs inside `POST /api/sessions/{chat_id}/ask`.
@@ -236,7 +258,8 @@ own: it runs inside `POST /api/sessions/{chat_id}/ask`.
   KB's reply must name the same business and action, or it counts as a failure.
 - The verdict row keeps the IDs of the KB passages the answer cites (their tags appear in its
   text, at most 10); Helpful/Wrong feedback sends them to the KB (see "boardroom + verdicts").
-- Not yet: `/ask`, uploads.
+- Quick questions use the same client for `/ask` (see "quick_questions").
+- Not yet: uploads.
 
 To try it: run the KB locally (`kb/CLAUDE.md`, port 8100, needs its models and database), set
 `KB_URL=http://localhost:8100` and the same `KB_API_KEY` in both `.env` files, then ask the board in

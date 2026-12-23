@@ -42,6 +42,21 @@ Ask the user before acting on any of these.
     retention). Not decided; nothing is removed for now.
 19. ~~Number check versus simple sums~~ Answered 2026-12-23: code-checked sums (see below).
 
+## 2026-12-23: Quick questions: a quick task each, given back when no checked answer came
+
+- **Decision:** a quick question is `POST /api/businesses/{business_id}/quick-questions`, answered
+  by the KB's `/ask`. It uses one quick task (ANSWERS 104 of the KB table), given back when the KB
+  is not set up, down, busy, at its shared daily cap, or sends its fixed reply. General guidance
+  keeps the quick task. Answers are not saved, no `model_usage` row is written, the call is never
+  retried and gets 30 s.
+- **Why:** the founder should pay only for a checked answer, like the board session that is given
+  back when no verdict is saved. Not saving answers keeps the first version small (no table, no
+  migration, nothing more for the DPDP job to delete); the model call is the KB's, on the free
+  Groq model, already capped by the KB per day. A retry would use the KB's cap and a model call
+  twice; the KB may search web sites, so `/retrieve`'s 8 s is too short.
+- **Consequence:** a quick answer is gone when the page is left. Saving them (a history list) and
+  recording their tokens can be added later with a migration if wanted.
+
 ## 2026-12-23: The number check accepts one step of arithmetic, worked out in code
 
 - **Decision:** a verdict number passes if the code finds it one step away from the allowed

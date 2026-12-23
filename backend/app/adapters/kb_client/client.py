@@ -1,6 +1,6 @@
 """KB adapter for the KnowledgeBase port, with httpx: the kb/ service's POST /retrieve, and
-POST /privacy/hide, /privacy/restore and /privacy/delete for the DPDP deletion job, and
-POST /feedback for the Helpful and Wrong buttons.
+POST /privacy/hide, /privacy/restore and /privacy/delete for the DPDP deletion job,
+POST /feedback for the Helpful and Wrong buttons, and POST /ask for quick questions.
 
 Every request is signed the way the KB checks it (kb/app/core/auth.py, `sign`): headers
 X-Timestamp (Unix seconds), X-Nonce (new for every request and every retry) and
@@ -9,7 +9,8 @@ The key never travels, and the KB refuses a copied request (each nonce works onc
 
 Rule 29: HTTPS only (settings check KB_URL at startup), a time limit on every call, one retry on a
 network error or a 5xx, and the reply checked against a strict shape before use. Nothing of the
-question or the passages is logged.
+question or the passages is logged. /ask is never retried: each call uses the KB's shared daily
+cap and a model call, and it may take long (ASK_TIMEOUT_S).
 """
 
 from __future__ import annotations
@@ -27,12 +28,16 @@ import httpx
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from app.core.ports import (
+    KbAnswer,
+    KbCitation,
     KbFigure,
     KbPassage,
     KbProfile,
     KbResult,
     KnowledgeBase,
+    KnowledgeBaseBusyError,
     KnowledgeBaseError,
+    KnowledgeBaseLimitError,
 )
 
 log = logging.getLogger(__name__)
@@ -40,6 +45,9 @@ log = logging.getLogger(__name__)
 RETRIEVE_PATH = "/retrieve"
 PRIVACY_PATH = "/privacy"  # + /hide, /restore or /delete
 FEEDBACK_PATH = "/feedback"
+ASK_PATH = "/ask"
+# A quick answer may search trusted web sites and call a model: about 2-15 s when tested.
+ASK_TIMEOUT_S = 30.0
 DELETE_CONFIRM = "delete permanently"
 MAX_RETRIES = 1  # one more try after a network error or a 5xx
 
@@ -82,6 +90,28 @@ class _FeedbackReply(_Reply):
     """The KB's answer to /feedback (kb feedback/models.py FeedbackResult)."""
 
     saved: int = Field(ge=0, le=10)
+
+
+class _CitationReply(_Reply):
+    label: str = Field(min_length=3, max_length=300)
+    name: str = Field(max_length=300)
+    url: str = Field(max_length=2000)
+
+
+class _AskReply(_Reply):
+    """The KB's answer to /ask (kb ask/models.py AskResponse); usage and request_id unused."""
+
+    kind: Literal["sources", "general", "fixed"]
+    answer: str = Field(min_length=1, max_length=4000)
+    citations: list[_CitationReply] = Field(max_length=20)
+
+
+def _safe_url(url: str) -> str:
+    """The founder's browser shows this as a link, so only an https address is kept (a
+    "javascript:" or "data:" link could run code); anything else becomes "" (no link)."""
+    if url.startswith("https://") and not any(char.isspace() for char in url):
+        return url
+    return ""
 
 
 class _PrivacyReply(_Reply):
@@ -173,6 +203,34 @@ class KbClient(KnowledgeBase):
         except ValidationError as exc:
             raise KnowledgeBaseError("unreadable reply") from exc
 
+    async def ask(self, query: str, business_id: str, profile: KbProfile) -> KbAnswer:
+        payload = {
+            "query": query,
+            "business_id": business_id,
+            "agent_role": None,  # a quick question has no executive
+            "profile": {
+                "plan": profile.plan,
+                "industry": profile.industry,
+                "size": profile.size,
+                "team_size": profile.team_size,
+                "country": profile.country,
+            },
+            "include_private": True,  # the founder's own files may answer their question
+        }
+        data = await self._post(ASK_PATH, payload, retries=0, timeout_s=ASK_TIMEOUT_S)
+        try:
+            reply = _AskReply.model_validate(data)
+        except ValidationError as exc:
+            raise KnowledgeBaseError("unreadable reply") from exc
+        return KbAnswer(
+            kind=reply.kind,
+            answer=reply.answer,
+            citations=tuple(
+                KbCitation(label=c.label, name=c.name, url=_safe_url(c.url))
+                for c in reply.citations
+            ),
+        )
+
     async def _privacy(
         self, action: Literal["hide", "restore", "delete"], payload: dict[str, str]
     ) -> int:
@@ -187,25 +245,39 @@ class KbClient(KnowledgeBase):
             raise KnowledgeBaseError("reply does not match the request")
         return reply.passages
 
-    async def _post(self, path: str, payload: dict[str, Any]) -> Any:
-        """One signed POST, with one retry. Each try is signed again, with a new nonce."""
+    async def _post(
+        self,
+        path: str,
+        payload: dict[str, Any],
+        *,
+        retries: int = MAX_RETRIES,
+        timeout_s: float | None = None,
+    ) -> Any:
+        """One signed POST, with up to `retries` more tries. Each try is signed again, with a
+        new nonce. `timeout_s` replaces the client's time limit for this call only."""
         body = json.dumps(payload, separators=(",", ":")).encode()
+        timeout = httpx.USE_CLIENT_DEFAULT if timeout_s is None else timeout_s
         attempt = 0
-        while True:  # ends by returning or raising; at most MAX_RETRIES + 1 tries
+        while True:  # ends by returning or raising; at most retries + 1 tries
             try:
                 headers = self._headers(path, body)  # signed again on every try
-                response = await self._client.post(path, content=body, headers=headers)
+                response = await self._client.post(path, content=body, headers=headers,
+                                                   timeout=timeout)
             except httpx.HTTPError as exc:  # timeout, connection refused, ...
-                if attempt == MAX_RETRIES:
+                if attempt >= retries:
                     raise KnowledgeBaseError("kb unreachable") from exc
                 attempt += 1
                 continue
-            if response.status_code >= 500 and attempt < MAX_RETRIES:
+            if response.status_code >= 500 and attempt < retries:
                 attempt += 1
                 continue
             if response.status_code != 200:
                 # 401: wrong key or clock; 422: a request we built wrong. Never retried.
                 log.warning("kb refused", extra={"status": response.status_code})
+                if response.status_code == 429:  # /ask: the shared daily cap is used up
+                    raise KnowledgeBaseLimitError("kb 429")
+                if response.status_code == 503:  # /ask: the answer model is busy
+                    raise KnowledgeBaseBusyError("kb 503")
                 raise KnowledgeBaseError(f"kb {response.status_code}")
             try:
                 return response.json()

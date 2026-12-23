@@ -6,6 +6,8 @@ the user answers a question or gives a decision in chat.
 
 | # | Date | Question | Answer | Applied in |
 |---|---|---|---|---|
+| 106 | 2026-12-23 | Approve feature 4 (quick questions through the KB's /ask) and commit it? | **Approved. Commit and push.** | commit on dev01 |
+| 105 | 2026-12-23 | Build feature 4 (quick questions)? | **Yes.** Built with: one quick task per question, given back when no checked answer came; answers not saved; no usage row; no retry, 30 s limit (docs/DECISIONS.md). | `backend/app/features/quick_questions/`, `frontend/src/features/quick_questions/` |
 | 104 | 2026-12-23 | The number check fails verdicts that do simple sums (rent + other costs, a month's cups per day): let the code accept exact sums, differences, products and ratios of allowed numbers (A), add calculators (B), or keep the check (C)? | **A: code-checked sums.** | `backend/app/features/verdicts/`, docs/DECISIONS.md |
 | 103 | 2026-12-23 | Approve feature 3 (Helpful/Wrong feedback; low reasoning, fitted agent answers and calculator input names for the board failures) and commit it? | **Approved. Commit and push.** | commit on dev01 |
 | 102 | 2026-12-22 | Build feature 3: Helpful / Wrong buttons under each verdict; cited KB passages saved with the verdict; the founder's choice kept on the verdict row in the sessions DB (not the Maint DB, so the existing deletion job covers it); the note (redacted) goes to the KB only? | **Yes, build feature 3** as proposed | `backend/app/features/verdicts/`, sessions DB migration, frontend boardroom |

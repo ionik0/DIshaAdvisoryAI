@@ -29,6 +29,20 @@ as any security work (CLAUDE.md rules 21-33). File paths are relative to `backen
 | Dependency vulnerability scanning | Not yet (a new tool needs the user's OK). |
 | Infra hardening (CIS) | Not yet (no infra built). |
 
+## 2026-12-23: Quick questions (KB /ask)
+
+No new packages.
+
+| Control | What it does | Files | Standards |
+|---|---|---|---|
+| Input limits | Body is `QuickQuestionInput` (extends `InputModel`, unknown fields refused): `question` 1-2,000 characters, trimmed. The business ID in the path must be 32 hex characters. Bad input gets a 422 and is not echoed. | `features/quick_questions/models.py`, `features/quick_questions/routes.py` | rule 22; ASVS V2 |
+| Ownership | Sign-in and consent required; the business is read with its owner (`businesses.get`), so another founder's business gives 404 and nothing is sent to the KB or taken from the quota. The browser can't choose the business in the body. | `features/quick_questions/service.py` | rule 9, 23; API1 |
+| Personal details | The question goes through Presidio before the KB call; the KB redacts it again before its model. | `features/quick_questions/service.py` | rule 11; DPDP |
+| Quota and free limits | One quick task per question, reserved before the KB call and given back on any failure (also an unexpected error) or on the fixed reply. The KB call is never retried, so one question is at most one model call. | `features/quick_questions/service.py`, `adapters/kb_client/client.py` | rule 20; API4 |
+| KB reply untrusted | Strict shape (kind one of three, answer 1-4,000 characters, at most 20 citations with length limits). A citation link is kept only if it starts with `https://` and has no spaces, so a `javascript:` or `data:` link can't reach the page; the frontend shows the answer as escaped text and opens links with `rel="noopener noreferrer"`. The KB's own error text is never passed on: our messages only. | `adapters/kb_client/client.py`, `frontend/src/features/quick_questions/components/QuickQuestion.tsx` | rule 24, 29, 30; LLM05 |
+| Outbound call | Signed like `/retrieve` (HMAC, new nonce), HTTPS in production, 30 s time limit for `/ask` only (`retrieve` keeps 8 s and its one retry). | `adapters/kb_client/client.py` | rule 29 |
+| Logs | Kind, number of citations and time; refusals by reason. Never the question, the answer or IDs. | `features/quick_questions/service.py` | rule 26 |
+
 ## 2026-12-23: Number check accepts one code-checked step of arithmetic
 
 No new packages.

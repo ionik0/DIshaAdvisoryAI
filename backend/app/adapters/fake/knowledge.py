@@ -12,6 +12,9 @@ With an empty queue each one answers 0 passages.
 
 Feedback works the same way: kb.feedback_answers and kb.feedback_calls (FeedbackCall).
 With an empty queue it answers that every passage was saved.
+
+Quick questions too: kb.ask_answers (KbAnswer or an Exception) and kb.ask_calls (AskCall).
+With an empty queue it answers kind "sources" with one cited SAMPLE source.
 """
 
 from __future__ import annotations
@@ -21,7 +24,14 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from app.core.ports import KbProfile, KbResult, KnowledgeBase
+from app.core.ports import KbAnswer, KbCitation, KbProfile, KbResult, KnowledgeBase
+
+SAMPLE_ANSWER = KbAnswer(
+    kind="sources",
+    answer="SAMPLE answer: register for GST once turnover crosses the limit [Guides: SAMPLE].",
+    citations=(KbCitation(label="[Guides: SAMPLE]", name="SAMPLE guide",
+                          url="https://example.org/guide"),),
+)
 
 
 @dataclass(frozen=True)
@@ -32,6 +42,13 @@ class KbCall:
     profile: KbProfile
     top_k: int
     include_private: bool
+
+
+@dataclass(frozen=True)
+class AskCall:
+    query: str
+    business_id: str
+    profile: KbProfile
 
 
 @dataclass(frozen=True)
@@ -50,6 +67,8 @@ class FakeKnowledgeBase(KnowledgeBase):
         self.privacy_answers: deque[Any] = deque()  # int (passages) or an Exception
         self.feedback_calls: list[FeedbackCall] = []
         self.feedback_answers: deque[Any] = deque()  # int (saved) or an Exception
+        self.ask_calls: list[AskCall] = []
+        self.ask_answers: deque[Any] = deque()  # KbAnswer or an Exception
         self.closed = False
 
     async def retrieve(
@@ -81,6 +100,13 @@ class FakeKnowledgeBase(KnowledgeBase):
     ) -> int:
         self.feedback_calls.append(FeedbackCall(business_id, tuple(chunk_ids), verdict, note))
         answer = self.feedback_answers.popleft() if self.feedback_answers else len(chunk_ids)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    async def ask(self, query: str, business_id: str, profile: KbProfile) -> KbAnswer:
+        self.ask_calls.append(AskCall(query, business_id, profile))
+        answer = self.ask_answers.popleft() if self.ask_answers else SAMPLE_ANSWER
         if isinstance(answer, Exception):
             raise answer
         return answer

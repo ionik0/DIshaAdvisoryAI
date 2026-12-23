@@ -191,9 +191,37 @@ class KbResult:
     figures: tuple[KbFigure, ...] = ()
 
 
+@dataclass(frozen=True)
+class KbCitation:
+    """A source a quick answer cites. `url` is "" or an https address (checked by the adapter)."""
+
+    label: str
+    name: str
+    url: str
+
+
+@dataclass(frozen=True)
+class KbAnswer:
+    """The KB's answer to one quick question (POST /ask). `kind` is "sources" (checked against
+    KB or trusted web sources), "general" (nothing found anywhere: guidance with no numbers) or
+    "fixed" (the answer failed the KB's check, so a fixed reply came instead)."""
+
+    kind: str
+    answer: str
+    citations: tuple[KbCitation, ...] = ()
+
+
 class KnowledgeBaseError(Exception):
     """The KB could not be reached, refused the request, or sent something we can't read.
     The board goes on without it; the deletion job tries that business again on its next run."""
+
+
+class KnowledgeBaseLimitError(KnowledgeBaseError):
+    """The KB's shared daily cap for quick questions is used up (its 429)."""
+
+
+class KnowledgeBaseBusyError(KnowledgeBaseError):
+    """The KB's answer model is busy or not set up (its 503)."""
 
 
 class KnowledgeBase(ABC):
@@ -236,6 +264,12 @@ class KnowledgeBase(ABC):
         """The founder pressed Helpful or Wrong under an answer that cited these KB passages (at
         most 10). A new click replaces the earlier one. Returns how many passages were saved.
         Raises KnowledgeBaseError (also when a passage is no longer visible to the business)."""
+
+    @abstractmethod
+    async def ask(self, query: str, business_id: str, profile: KbProfile) -> KbAnswer:
+        """Answer one quick question from the KB (then trusted web sites), with the business's
+        own files included. Raises KnowledgeBaseLimitError (shared daily cap used up),
+        KnowledgeBaseBusyError (answer model busy) or KnowledgeBaseError."""
 
     @abstractmethod
     async def close(self) -> None:

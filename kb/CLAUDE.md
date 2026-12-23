@@ -168,7 +168,9 @@ Requests older or newer than `SIGNATURE_MAX_AGE_S` (60) are refused, and a nonce
   `usage` (`model`, `input_tokens`, `output_tokens`, the same names as the backend's `usage`
   feature; null when no model call was made). Show `answer` as it is. 429 = the shared cap is used
   up (show the message); 503 = Groq busy or not set up. `/retrieve` now accepts `"agent_role": null`
-  (it must still be sent).
+  (it must still be sent). Built in the backend 2026-12-23 (`quick_questions`): the quick task is
+  given back on a KB failure or the fixed reply; the KB's 429/503 text is not shown, the backend
+  uses its own messages; `/ask` is called with `include_private: true`, never retried, 30 s limit.
 - **Chat messages:** the backend's own Presidio redactor (`backend/app/adapters/presidio/`) already
   removes personal details before Groq. It should follow the same language rule as uploads: English
   and Hinglish only for now; other languages are added later, the same day for chat and uploads. Both

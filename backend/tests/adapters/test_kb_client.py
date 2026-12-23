@@ -7,8 +7,13 @@ import json
 import httpx
 import pytest
 
-from app.adapters.kb_client.client import KbClient, sign
-from app.core.ports import KbProfile, KnowledgeBaseError
+from app.adapters.kb_client.client import ASK_TIMEOUT_S, KbClient, sign
+from app.core.ports import (
+    KbProfile,
+    KnowledgeBaseBusyError,
+    KnowledgeBaseError,
+    KnowledgeBaseLimitError,
+)
 
 pytestmark = pytest.mark.anyio
 
@@ -290,3 +295,100 @@ async def test_a_passage_the_business_cant_see_is_a_kb_error():
     kb = _client(lambda request: httpx.Response(404, json={"detail": "not found"}))
     with pytest.raises(KnowledgeBaseError):
         await kb.send_feedback(BID, [CHUNK], "helpful", None)
+
+
+# --- /ask (quick questions) -------------------------------------------------------------------
+
+ASK_OK = {
+    "request_id": "r1", "answered": True, "kind": "sources",
+    "answer": "SAMPLE: register once turnover crosses the limit [Guides: Sample, Jan 2026].",
+    "citations": [{"label": "[Guides: Sample, Jan 2026]", "name": "Sample guide",
+                   "url": "https://example.org/gst", "published": "2026-01-01"}],
+    "usage": {"model": "openai/gpt-oss-20b", "input_tokens": 500, "output_tokens": 120},
+}
+
+
+async def _ask(kb: KbClient):
+    return await kb.ask("Do I need GST registration?", "b" * 32, PROFILE)
+
+
+async def test_ask_sends_one_signed_request_and_reads_the_answer():
+    seen = []
+
+    def handler(request):
+        seen.append(request)
+        return httpx.Response(200, json=ASK_OK)
+
+    answer = await _ask(_client(handler))
+
+    assert (answer.kind, answer.answer) == ("sources", ASK_OK["answer"])
+    assert [(c.label, c.name, c.url) for c in answer.citations] == [
+        ("[Guides: Sample, Jan 2026]", "Sample guide", "https://example.org/gst")
+    ]
+    [request] = seen
+    assert request.url.path == "/ask" and _signature_ok(request)
+    body = json.loads(request.content)
+    assert body == {
+        "query": "Do I need GST registration?", "business_id": "b" * 32, "agent_role": None,
+        "profile": {"plan": "free", "industry": "food-beverage", "size": "micro",
+                    "team_size": 2, "country": "IN"},
+        "include_private": True,
+    }
+    assert request.extensions["timeout"]["read"] == ASK_TIMEOUT_S  # longer than /retrieve
+
+
+@pytest.mark.parametrize("url", ["javascript:alert(1)", "http://example.org", "data:text/html,x",
+                                 "https://exa mple.org", ""])
+async def test_only_https_links_are_kept(url):
+    reply = {**ASK_OK, "citations": [{**ASK_OK["citations"][0], "url": url}]}
+    answer = await _ask(_client(lambda r: httpx.Response(200, json=reply)))
+    assert answer.citations[0].url == ""
+
+
+@pytest.mark.parametrize(("status", "error"), [
+    (429, KnowledgeBaseLimitError),
+    (503, KnowledgeBaseBusyError),
+    (500, KnowledgeBaseError),
+    (401, KnowledgeBaseError),
+])
+async def test_ask_is_never_retried_and_errors_are_told_apart(status, error):
+    calls = []
+    kb = _client(lambda r: calls.append(r) or httpx.Response(status))
+    with pytest.raises(error):
+        await _ask(kb)
+    assert len(calls) == 1  # each try would use the KB's daily cap and a model call
+
+
+async def test_ask_network_error_is_not_retried():
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        raise httpx.ConnectError("down")
+
+    with pytest.raises(KnowledgeBaseError):
+        await _ask(_client(handler))
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize("change", [
+    {"kind": "maybe"},
+    {"answer": ""},
+    {"answer": "x" * 4001},
+    {"citations": [{"label": "[G]", "name": "n", "url": "https://e.org"}] * 21},
+])
+async def test_an_ask_reply_in_the_wrong_shape_is_refused(change):
+    reply = {**ASK_OK, **change}
+    with pytest.raises(KnowledgeBaseError):
+        await _ask(_client(lambda r: httpx.Response(200, json=reply)))
+
+
+async def test_retrieve_still_retries_once_after_a_5xx():
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        return httpx.Response(503) if len(calls) == 1 else httpx.Response(200, json=OK)
+
+    result = await _retrieve(_client(handler))
+    assert len(calls) == 2 and len(result.passages) == 1
