@@ -150,7 +150,10 @@ Requests older or newer than `SIGNATURE_MAX_AGE_S` (60) are refused, and a nonce
   `sessions`: a new session that starts from this answer, so the founder can try another direction
   without changing the first); **Ask in side chat** (a small chat beside the answer about that answer
   only; each message is a Groq call, so it counts against the free-tier limits and needs a cap like
-  `/ask`). Plan each with the user before building.
+  `/ask`). Plan each with the user before building. Built in the backend 2026-12-24 (backend ANSWERS
+  110): Copy, and Make a branch (`POST /api/sessions/{chat_id}/verdicts/{verdict_id}/branch`,
+  copies the messages up to and including that answer into a new session). The side chat is on
+  hold until the user decides how it should work (backend ANSWERS 111).
 - **Reading files is done here, not in the backend:** text, scanned pages and photos (OCR) are read by
   this service. The backend's `uploads` feature only calls `POST /documents` (it keeps no original
   for now); it needs no OCR of its own.
@@ -177,7 +180,11 @@ Requests older or newer than `SIGNATURE_MAX_AGE_S` (60) are refused, and a nonce
   uses its own messages; `/ask` is called with `include_private: true`, never retried, 30 s limit.
 - **Chat messages:** the backend's own Presidio redactor (`backend/app/adapters/presidio/`) already
   removes personal details before Groq. It should follow the same language rule as uploads: English
-  and Hinglish only for now; other languages are added later, the same day for chat and uploads. Both
+  and Hinglish only for now; other languages are added later, the same day for chat and uploads.
+  Built in the backend 2026-12-24: a copy of this service's `looks_like_another_language`
+  (`backend/app/adapters/presidio/language.py`, same ratios and word lists, but it judges a text
+  from 6 words and 8 letters because chat questions are short) refuses board and quick questions
+  in other languages with a 422 before any model call. Change both copies together. Both
   redactors hide the same kinds of details (the KB's also hides whole name and phone columns in tables
   and reads names after titles); keep them in step when either changes.
 

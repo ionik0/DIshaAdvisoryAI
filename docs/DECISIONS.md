@@ -42,6 +42,22 @@ Ask the user before acting on any of these.
     retention). Not decided; nothing is removed for now.
 19. ~~Number check versus simple sums~~ Answered 2026-12-23: code-checked sums (see below).
 
+## 2026-12-24: Chat language rule, Copy and Make a branch; side chat on hold
+- **Decision:** a board question or quick question that looks like another language than English
+  or Hinglish is refused with a 422 before any model call (ANSWERS 110), using a copy of the KB's
+  check. Devanagari Hindi is refused too, the same as the KB. Chat judges a text from 6 words and 8
+  letters; the KB waits for 30 words. "Make a branch" starts a new session holding copies of the
+  messages up to and including the chosen answer, and copies of their answers without feedback.
+  The side chat is on hold (ANSWERS 111).
+- **Why:** the board and the KB should accept the same languages, and refusing early costs no
+  session and no Groq capacity. With the KB's 30-word minimum almost no chat question would be
+  judged. Copying (not pointing at the old messages) keeps each session in one sessions DB (rule
+  15) and lets the founder go a different way without changing the original.
+- **Consequence:** the language check lives in two places (`kb/` and `backend/app/adapters/presidio/language.py`);
+  a change to the rule must be made in both. A branch counts toward the business's session limit.
+  Its copies are not tied to the original, so deleting one session never touches the other; the
+  DPDP job removes both by `business_id`. Agent outputs (`agent_outputs`) are not copied.
+
 ## 2026-12-23: Uploads: paid plans, no original kept, read in a background task
 
 - **Decision:** a founder on a paid plan uploads a file (PDF, DOCX, TXT, CSV, JPG, PNG; at most

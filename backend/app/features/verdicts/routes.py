@@ -1,6 +1,7 @@
-"""HTTP endpoints for verdicts: the founder's Helpful or Wrong on a board answer.
+"""HTTP endpoints for verdicts: the founder's Helpful or Wrong on a board answer, and making a
+branch (a new session) from one.
 
-Both need sign-in and consent. The session must be the founder's own (404 otherwise, so IDs
+All need sign-in and consent. The session must be the founder's own (404 otherwise, so IDs
 can't be probed), and the answer must belong to that session.
 """
 
@@ -10,12 +11,14 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Path, Query
 
+from app.core.config import Settings, app_settings
 from app.core.db import Databases, get_databases
 from app.core.ports import KnowledgeBase, Redactor
 from app.features.agents.service import get_redactor
 from app.features.consent.service import require_consent
 from app.features.knowledge.service import get_knowledge
 from app.features.sessions import service as sessions
+from app.features.sessions.service import SessionOut
 from app.features.users.service import CurrentUser
 from app.features.verdicts import service
 from app.features.verdicts.models import AnswerFeedbackOut, FeedbackInput, FeedbackOut
@@ -56,3 +59,19 @@ async def give_feedback(
     return await service.give_feedback(
         databases, chat, verdict_id, data, kb=kb, redactor=redactor
     )
+
+
+@router.post("/sessions/{chat_id}/verdicts/{verdict_id}/branch", status_code=201)
+async def make_branch(
+    chat_id: Annotated[str, HexId],
+    verdict_id: Annotated[str, HexId],
+    user: Founder,
+    databases: Dbs,
+    settings: Annotated[Settings, Depends(app_settings)],
+) -> SessionOut:
+    """Start a new session from one answer: it begins with this session's messages up to and
+    including that answer, so you can try another direction. Uses no session from your plan;
+    asking in the branch does. 409 if the business has the most sessions allowed."""
+    chat = await sessions.get_chat(databases, user, chat_id)
+    return await service.branch(databases, user, chat, verdict_id,
+                                settings.max_sessions_per_business)

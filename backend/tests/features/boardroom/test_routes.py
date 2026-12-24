@@ -120,6 +120,19 @@ def test_someone_elses_session_is_404_and_no_quota_is_used(client, fakes):
     assert fakes.llm.calls == []
 
 
+def test_another_language_is_422_and_no_quota_is_used(client, fakes):
+    # ANSWERS 110: refused before the quota and before any model, like the KB.
+    client.app.dependency_overrides[get_redactor] = lambda: FakeRedactor(foreign=("SAMPLE-FR",))
+    fakes.alpha.answers.extend([CONSENTED, CHAT_ROW])
+    response = client.post(URL, json={"question": "SAMPLE-FR Comment augmenter mes ventes?"})
+    assert (response.status_code, response.json()["code"]) == (422, "other_language")
+    assert response.json()["detail"] == \
+        "Right now only questions in English and Hinglish can be answered."
+    assert "Comment" not in response.text  # the question is not echoed back
+    assert not any(c.sql.startswith("MERGE INTO allowance_usage") for c in fakes.alpha.calls)
+    assert fakes.llm.calls == []
+
+
 def test_week_used_up_is_429_before_any_model_call(client, fakes):
     fakes.alpha.answers.extend([CONSENTED, CHAT_ROW, 0])  # the MERGE added nothing
     response = client.post(URL, json={"question": "Q?"})

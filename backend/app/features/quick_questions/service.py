@@ -25,6 +25,7 @@ from app.core.ports import (
     Redactor,
 )
 from app.core.security import ApiError
+from app.features.agents import service as agents
 from app.features.billing.service import ActivePlan
 from app.features.businesses import service as businesses
 from app.features.knowledge import service as knowledge
@@ -59,6 +60,7 @@ async def ask(
     business = await businesses.get(databases, user, business_id)  # 404 if not theirs
     if kb is None:
         raise _unavailable()
+    await agents.require_supported_language(redactor, question)  # 422, no quick task used
     # Personal details are removed here and again by the KB, before any model sees them (rule 11).
     clean_question = await redactor.redact(question)
     reservation = await quotas.reserve(

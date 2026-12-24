@@ -35,7 +35,8 @@ type Props = {
   chatId: string;
   businessId: string;
   onFinished: () => void;
-  feedbackFor: (verdictId: string) => ReactNode; // the Helpful and Wrong buttons for an answer
+  // The buttons under an answer (Helpful, Wrong, Copy, Make a branch); `text` is the answer.
+  feedbackFor: (verdictId: string, text: string) => ReactNode;
 };
 
 export function AskBoard({ chatId, businessId, onFinished, feedbackFor }: Props) {
@@ -143,7 +144,7 @@ export function AskBoard({ chatId, businessId, onFinished, feedbackFor }: Props)
           </span>
         </p>
       )}
-      {verdict && <VerdictView event={verdict} feedback={feedbackFor(verdict.verdict_id)} />}
+      {verdict && <VerdictView event={verdict} feedback={feedbackFor(verdict.verdict_id, verdict.verdict.answer)} />}
       {newFacts > 0 && (
         <p>
           The board spotted {newFacts} new fact(s) about your business.{" "}

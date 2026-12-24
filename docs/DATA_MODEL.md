@@ -77,6 +77,9 @@ verdicts        (verdict_id PK, chat_id, business_id, message_id, verdict, body_
                 the rolling window) added with memory; kb_chunk_ids (comma-separated IDs of
                 the KB passages the answer cites, up to 10), feedback (helpful|wrong, check
                 constraint) and feedback_at added 2026-12-23 (Helpful/Wrong buttons)
+                "Make a branch" (2026-12-24) adds no table: it writes copies of a session's
+                messages and verdicts (new IDs, same created_at, no feedback) under a new chat,
+                in the sessions DB new chats use; agent_outputs are not copied
 agent_outputs   (output_id PK, verdict_id FK, business_id, agent, model, output_json,
                 input_tokens, output_tokens, created_at)   built
 chat_summaries  (chat_id PK, business_id, summary, embedding VECTOR, updated_at)

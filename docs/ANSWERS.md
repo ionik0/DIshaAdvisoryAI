@@ -6,6 +6,9 @@ the user answers a question or gives a decision in chat.
 
 | # | Date | Question | Answer | Applied in |
 |---|---|---|---|---|
+| 112 | 2026-12-24 | Approve feature 6 (chat language rule, Copy, Make a branch)? | **Approved; commit and push to dev01.** | backend README "chat language rule, Copy and Make a branch" |
+| 111 | 2026-12-24 | Ask in side chat: a quick task each and not saved, a quick task each and saved, or free with a daily cap? | **On hold:** the user will decide later. Build the rest of feature 6 now. | not built |
+| 110 | 2026-12-24 | Feature 6 (chat language rule, Copy, Make a branch, side chat): one feature or split; what a question in another language gets; what a branch starts with? | **One feature. Refuse other languages the same way as the KB (422 before any model call; Devanagari Hindi refused too). A branch copies the messages up to that answer.** | `backend/app/adapters/presidio/`, `backend/app/features/agents/`, `backend/app/features/verdicts/`, `backend/app/features/sessions/`, `frontend/src/features/boardroom/` |
 | 109 | 2026-12-24 | Approve feature 5 (uploads) and commit it? | **Add the KB message now, then commit and push.** | commit on dev01 |
 | 108 | 2026-12-24 | The KB's sentence for a file it can't read (for example a blurry page) is not shown yet: add it now or later? | **Now.** Saved in `documents.message` (300 characters, cleaned, never logged) and shown under the file. | `backend/app/adapters/kb_client/client.py`, `backend/app/features/uploads/`, migration `89bea774bb15`, `frontend/src/features/uploads/` |
 | 107 | 2026-12-23 | Feature 5 (uploads): which plans; keep originals; how to process; limits? | **Paid plans only. Don't keep originals for now (only the KB's passages). Background task with a status the page shows. 20 files per business, 10 a day per founder.** The browser sends the file as base64 JSON, so no new package. | `backend/app/features/uploads/`, `frontend/src/features/uploads/` |

@@ -93,6 +93,18 @@ _PAGE: LiteralString = (
 )
 
 
+# A branch's copies keep their order and times; their numbers start again at 1 (rule 36: one
+# round trip for all of them).
+_INSERT_COPY: LiteralString = (
+    "INSERT INTO messages (message_id, chat_id, business_id, seq, role, content, created_at) "
+    "VALUES (:message_id, :chat_id, :business_id, :seq, :role, :content, :created_at)"
+)
+
+
+async def add_copies(messages: Database, rows: list[dict[str, object]]) -> None:
+    await messages.execute_many(_INSERT_COPY, rows)
+
+
 async def add_message(messages: Database, row: dict[str, object]) -> None:
     await messages.execute(_INSERT_MESSAGE, row)
 

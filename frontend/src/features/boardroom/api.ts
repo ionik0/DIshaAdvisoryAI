@@ -1,5 +1,7 @@
 import { apiGet, apiPost, apiStream } from "@/shared/lib/api";
 
+import type { Session } from "@/features/sessions";
+
 import type { AnswerFeedback, FeedbackChoice, FeedbackSaved } from "./types";
 
 /** Ask the board one question. `onEvent` gets each streamed event in order. */
@@ -31,4 +33,9 @@ export function giveFeedback(
 ): Promise<FeedbackSaved> {
   const body = note ? { verdict, note } : { verdict };
   return apiPost<FeedbackSaved>(`${verdictsPath(chatId)}/${encodeURIComponent(verdictId)}/feedback`, body);
+}
+
+/** A new session with this session's messages up to and including one answer. */
+export function branchFromAnswer(chatId: string, verdictId: string): Promise<Session> {
+  return apiPost<Session>(`${verdictsPath(chatId)}/${encodeURIComponent(verdictId)}/branch`, {});
 }

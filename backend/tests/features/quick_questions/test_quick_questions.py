@@ -117,6 +117,16 @@ async def test_without_a_kb_it_is_503_and_no_quick_task_is_used(world):
 
 
 @pytest.mark.anyio
+async def test_another_language_is_422_and_no_quick_task_is_used(world):
+    world.redactor.foreign = ("SAMPLE-FR",)
+    world.alpha.answers.append(BUSINESS_ROW)
+    with pytest.raises(ApiError) as caught:
+        await world.ask(question="SAMPLE-FR Comment augmenter mes ventes?")
+    assert (caught.value.status, caught.value.code) == (422, "other_language")
+    assert world.kb.ask_calls == [] and not world.quota_taken()
+
+
+@pytest.mark.anyio
 async def test_no_quick_task_left_is_429_before_the_kb(world):
     world.alpha.answers.extend([BUSINESS_ROW, 0])  # the MERGE added nothing: limit reached
     with pytest.raises(ApiError) as caught:

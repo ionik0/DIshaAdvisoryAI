@@ -327,6 +327,12 @@ class Redactor(ABC):
     async def redact(self, text: str) -> str:
         """The text with names, contact details and ID numbers replaced by tags like <PERSON>."""
 
+    @abstractmethod
+    async def other_language(self, text: str) -> bool:
+        """True when the text looks like a language other than English or Hinglish (Hindi typed
+        in English letters). Names are found only in English, so such text can't be cleaned of
+        personal details and must not reach a model (the same rule as the KB's uploads)."""
+
 
 # --- sign-in --------------------------------------------------------------------------------
 

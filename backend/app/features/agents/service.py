@@ -20,6 +20,7 @@ from fastapi import Request
 from pydantic import ValidationError
 
 from app.core.ports import LLM, LLMBusyError, LLMOutputError, Redactor
+from app.core.security import ApiError
 from app.features.agents.config import (
     FINDING_LIST_LIMITS,
     MAX_BACKGROUND_CHARS,
@@ -53,6 +54,7 @@ __all__ = [
     "get_redactor",
     "model_for",
     "prepare_context",
+    "require_supported_language",
     "run_agent",
     "with_background",
 ]
@@ -74,6 +76,19 @@ def get_llm(request: Request) -> LLM:
 def get_redactor(request: Request) -> Redactor:
     """FastAPI dependency: the personal-details redactor. Tests replace it with a fake."""
     return request.app.state.redactor
+
+
+# The KB's own wording for the same rule (kb/app/features/ask/service.py, OTHER_LANGUAGE).
+OTHER_LANGUAGE = "Right now only questions in English and Hinglish can be answered."
+
+
+async def require_supported_language(redactor: Redactor, text: str) -> None:
+    """422 when the founder's text is in a language other than English or Hinglish (ANSWERS
+    110): its personal details could not be removed, so it must not reach a model. Callers check
+    this before taking anything from the founder's quota."""
+    if await redactor.other_language(text):
+        log.info("question refused: another language")
+        raise ApiError(422, "other_language", OTHER_LANGUAGE)
 
 
 class AgentOutputError(Exception):

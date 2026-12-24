@@ -4,8 +4,10 @@ The boardroom uses parse() on the Strategist's reply, unverified_numbers() to ch
 checks now; a judge model comes with paid plans, docs/ANSWERS.md row 52), and save() to store it.
 
 The founder can press Helpful or Wrong under each answer (give_feedback(), docs/ANSWERS.md row
-102). The choice is kept on the verdict row; when the answer cited KB passages, it is also sent to
-the KB (kb/CLAUDE.md, "Feedback"), with an optional note whose personal details are removed first.
+102), or make a branch from it (branch(), ANSWERS 110): a new session with the messages up to that
+answer, so they can try another direction without changing the first. The Helpful or Wrong choice
+is kept on the verdict row; when the answer cited KB passages, it is also sent to the KB
+(kb/CLAUDE.md, "Feedback"), with an optional note whose personal details are removed first.
 """
 
 from __future__ import annotations
@@ -23,7 +25,9 @@ from app.core.db import Databases
 from app.core.ports import KbFigure, KnowledgeBase, KnowledgeBaseError, Redactor
 from app.core.security import ApiError
 from app.features.agents.service import AgentResult
-from app.features.sessions.service import ChatRef
+from app.features.sessions import service as sessions
+from app.features.sessions.service import ChatRef, SessionOut
+from app.features.users.service import CurrentUser
 from app.features.verdicts import repository
 from app.features.verdicts.models import (
     MAX_ANSWER_CHARS,
@@ -47,6 +51,7 @@ __all__ = [
     "VerdictKind",
     "VerdictOutputError",
     "all_text",
+    "branch",
     "feedback_of_chat",
     "give_feedback",
     "numbers_in",
@@ -222,6 +227,61 @@ async def give_feedback(
             log.warning("answer feedback was saved but not passed to the kb")
     log.info("answer feedback", extra={"feedback": choice, "kb_passages": len(chunk_ids)})
     return FeedbackOut(verdict_id=verdict_id, feedback=FeedbackChoice(choice))
+
+
+# --- Make a branch ---------------------------------------------------------------------------
+
+
+async def branch(
+    databases: Databases,
+    user: CurrentUser,
+    chat: ChatRef,
+    verdict_id: str,
+    max_sessions_per_business: int,
+) -> SessionOut:
+    """A new session that starts with this session's messages up to and including one answer,
+    and those answers' verdicts (without Helpful or Wrong). No model is called and no quota is
+    used; asking in the branch uses sessions as usual. 404 if the answer isn't in this session,
+    409 if the business has the most sessions allowed.
+
+    The copies are written first and the new session's Alpha row last, so a copy that fails half
+    way is never shown to the founder (its rows carry the business ID, so the deletion job still
+    finds them)."""
+    source = databases.get(chat.messages_db)
+    row = await repository.get_for_feedback(source, verdict_id, chat.chat_id, chat.business_id)
+    if row is None:
+        raise ApiError(404, "not_found", "Answer not found.")
+    up_to_seq = await sessions.message_seq(databases, chat, row["message_id"])
+    if up_to_seq is None:  # a verdict always has its message; check anyway
+        raise ApiError(404, "not_found", "Answer not found.")
+    await sessions.check_room(databases, user, chat.business_id, max_sessions_per_business)
+
+    copy = await sessions.copy_for_branch(databases, chat, up_to_seq)
+    verdict_rows = await repository.for_branch(
+        source, chat.chat_id, chat.business_id, sessions.MAX_BRANCH_MESSAGES
+    )
+    copies = [
+        {
+            "verdict_id": uuid.uuid4().hex,
+            "chat_id": copy.chat_id,
+            "business_id": chat.business_id,
+            "message_id": copy.message_ids[verdict_row["message_id"]],
+            "verdict": verdict_row["verdict"],
+            "body_json": verdict_row["body_json"],
+            "summary": verdict_row["summary"],
+            "kb_chunk_ids": verdict_row["kb_chunk_ids"],
+            "created_at": verdict_row["created_at"],
+        }
+        for verdict_row in verdict_rows
+        if verdict_row["message_id"] in copy.message_ids  # only answers that were copied
+    ]
+    if copies:
+        await repository.add_copies(databases.get(copy.messages_db), copies)
+    out = await sessions.add_branch(databases, user, chat, copy)
+    # Counts only: never titles or text (rule 26).
+    log.info("session branched", extra={"messages": len(copy.message_ids),
+                                        "verdicts": len(copies)})
+    return out
 
 
 async def feedback_of_chat(

@@ -29,6 +29,18 @@ as any security work (CLAUDE.md rules 21-33). File paths are relative to `backen
 | Dependency vulnerability scanning | Not yet (a new tool needs the user's OK). |
 | Infra hardening (CIS) | Not yet (no infra built). |
 
+## 2026-12-24: Chat language rule, Copy and Make a branch
+
+No new packages (spaCy is already used by Presidio).
+
+| Control | What it does | Files | Standards |
+|---|---|---|---|
+| Language rule | A board question or quick question in a language other than English or Hinglish gets 422 `other_language` before quotas, redaction or any model call. The check works paragraph by paragraph, so a foreign paragraph hidden in an English question is caught. Reached through the `Redactor` port; the fake marks foreign text by test markers. | `adapters/presidio/language.py`, `adapters/presidio/redactor.py`, `core/ports.py`, `features/agents/service.py`, `features/boardroom/routes.py`, `features/quick_questions/service.py` | rule 11, 20, 30; LLM01, LLM10 |
+| Branch ownership | Sign-in and consent required. The session is read with its owner (another founder's gives 404). The answer is read by `verdict_id`, `chat_id` and `business_id`; one from another session gives 404 "Answer not found." IDs are 32 hex characters (422 otherwise). | `features/verdicts/routes.py`, `features/verdicts/service.py`, `features/verdicts/repository.py` | rule 9, 23; API1 |
+| Branch input | The endpoint takes no body; any body is ignored. All new IDs come from the server (`uuid4`). The title is built by the server and cut to 80 characters. At most 100 messages are copied. | `features/verdicts/service.py`, `features/sessions/service.py` | rule 22, 27; API3, API4 |
+| Branch writes | Every insert carries `business_id`; reads filter by it. The session limit (409) is checked before anything is copied. Messages and answers are bulk inserts; the Alpha chat row is written last, so a failed copy leaves no session the founder can open. Feedback is never copied. Nothing is deleted or changed in the original session. | `features/sessions/repository.py`, `features/sessions/service.py`, `features/verdicts/repository.py` | rule 0, 9, 36; API4 |
+| Logs | Language refusal: one line, never the text. Branch: the counts of copied messages and answers only. | `features/agents/service.py`, `features/verdicts/service.py` | rule 26 |
+
 ## 2026-12-23: Uploads (KB /documents)
 
 No new packages.

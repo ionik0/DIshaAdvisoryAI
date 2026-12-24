@@ -1,7 +1,8 @@
 """POST /api/sessions/{chat_id}/ask: ask the board. Needs sign-in and consent.
 
 Everything that can be refused is checked before the stream starts, so it gets a normal status
-code: the session must be the founder's (404), a model API must be set up and today's spending
+code: the session must be the founder's (404), the question in English or Hinglish (422), a
+model API must be set up and today's spending
 on paid models must be below the daily limit (503), and the quota must allow one more board
 session (429/403). After that the answer streams as server-sent events
 (docs/ANSWERS.md, row 53); problems then arrive as an `error` event.
@@ -19,6 +20,7 @@ from app.core.counters import get_counters
 from app.core.db import Databases, get_databases
 from app.core.ports import LLM, Counters, KnowledgeBase, Redactor
 from app.core.security import ApiError
+from app.features.agents import service as agents
 from app.features.agents.service import get_llm, get_redactor
 from app.features.billing.service import ActivePlan, active_plan
 from app.features.boardroom import service
@@ -55,6 +57,7 @@ async def ask(
     """Ask the board one question. Streams `status`, `agent_started`, `agent_done`, then
     `verdict` (or `clarify`, or `error`) as server-sent events."""
     chat = await sessions.get_chat(databases, user, chat_id)
+    await agents.require_supported_language(redactor, data.question)  # 422, nothing used
     # The founder's plan decides the board, or the token they chose to spend.
     plan = active.plan
     if data.use_token is not None:

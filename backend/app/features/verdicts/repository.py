@@ -46,10 +46,37 @@ async def add_agent_outputs(sessions_db: Database, rows: list[dict[str, object]]
     await sessions_db.execute_many(_INSERT_AGENT_OUTPUT, rows)
 
 
+# --- Make a branch ---------------------------------------------------------------------------
+
+_FOR_BRANCH: LiteralString = (
+    "SELECT message_id, verdict, body_json, summary, kb_chunk_ids, created_at FROM verdicts "
+    "WHERE chat_id = :chat_id AND business_id = :business_id "
+    "ORDER BY created_at DESC FETCH FIRST :limit ROWS ONLY"
+)
+
+# Copies start with no Helpful or Wrong: the founder chooses again in the branch.
+_INSERT_COPY: LiteralString = (
+    "INSERT INTO verdicts (verdict_id, chat_id, business_id, message_id, verdict, body_json, "
+    "summary, kb_chunk_ids, created_at) VALUES (:verdict_id, :chat_id, :business_id, :message_id, "
+    ":verdict, :body_json, :summary, :kb_chunk_ids, :created_at)"
+)
+
+
+async def for_branch(
+    sessions_db: Database, chat_id: str, business_id: str, limit: int
+) -> list[Row]:
+    params = {"chat_id": chat_id, "business_id": business_id}
+    return await sessions_db.fetch_all(_FOR_BRANCH, params, limit=limit)
+
+
+async def add_copies(sessions_db: Database, rows: list[dict[str, object]]) -> None:
+    await sessions_db.execute_many(_INSERT_COPY, rows)
+
+
 # --- Helpful or Wrong -------------------------------------------------------------------------
 
 _GET_FOR_FEEDBACK: LiteralString = (
-    "SELECT verdict_id, kb_chunk_ids, feedback FROM verdicts "
+    "SELECT verdict_id, message_id, kb_chunk_ids, feedback FROM verdicts "
     "WHERE verdict_id = :verdict_id AND chat_id = :chat_id AND business_id = :business_id"
 )
 

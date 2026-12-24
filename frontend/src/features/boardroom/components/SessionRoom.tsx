@@ -1,8 +1,8 @@
 "use client";
 
 // One session: its messages, and the box to ask the board. Each board answer has Helpful and
-// Wrong buttons; the founder's choices are kept here, so the same answer shows the same choice
-// in the list and under the live verdict.
+// Wrong buttons, plus Copy and Make a branch; the founder's choices are kept here, so the same
+// answer shows the same choice in the list and under the live verdict.
 
 import Link from "next/link";
 import { useState } from "react";
@@ -16,6 +16,7 @@ import { ErrorLine, Loading } from "@/shared/ui/Status";
 
 import { listAnswerFeedback } from "../api";
 import type { FeedbackChoice } from "../types";
+import { AnswerActions } from "./AnswerActions";
 import { AskBoard } from "./AskBoard";
 import { FeedbackButtons } from "./FeedbackButtons";
 
@@ -33,10 +34,13 @@ export function SessionRoom({ chatId }: { chatId: string }) {
     return chosen[verdictId] ?? loadedChoice.get(verdictId) ?? null;
   }
 
-  function buttonsFor(verdictId: string) {
+  function buttonsFor(verdictId: string, text: string) {
     return (
-      <FeedbackButtons chatId={chatId} verdictId={verdictId} current={choiceOf(verdictId)}
-        onSaved={(id, choice) => setChosen((old) => ({ ...old, [id]: choice }))} />
+      <>
+        <FeedbackButtons chatId={chatId} verdictId={verdictId} current={choiceOf(verdictId)}
+          onSaved={(id, choice) => setChosen((old) => ({ ...old, [id]: choice }))} />
+        <AnswerActions chatId={chatId} verdictId={verdictId} text={text} />
+      </>
     );
   }
 
@@ -56,7 +60,7 @@ export function SessionRoom({ chatId }: { chatId: string }) {
       <h1 className="text-4xl md:text-5xl">{data.session.title}</h1>
       <MessageList messages={data.messages} footer={(message) => {
         const verdictId = verdictOfMessage.get(message.message_id);
-        return verdictId ? buttonsFor(verdictId) : null;
+        return verdictId ? buttonsFor(verdictId, message.content) : null;
       }} />
       <h2>Ask the board</h2>
       <AskBoard chatId={chatId} businessId={data.session.business_id} feedbackFor={buttonsFor}

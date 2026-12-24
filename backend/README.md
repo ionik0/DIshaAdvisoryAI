@@ -16,19 +16,22 @@ One feature at a time; each is tested and approved before the next (CLAUDE.md, "
 Built: calculators -> DB foundation -> users -> consent -> businesses -> sessions -> plans (replaced
 the earlier `stages` feature) -> quotas -> agents -> boardroom + verdicts -> memory -> usage ->
 privacy -> billing -> knowledge (KB connection) -> privacy job calls the KB -> Helpful/Wrong
-feedback on answers -> quick questions (KB `/ask`) -> uploads (KB `/documents`).
+feedback on answers -> quick questions (KB `/ask`) -> uploads (KB `/documents`) -> chat language
+rule, Copy and Make a branch.
 
-Next, KB work (planned with the user 2026-12-22, one at a time): chat language rule and the
-buttons under an answer. Also: paid models (the user decides which) -> consultant (calls per plan, Topmate)
--> voice -> admin dashboard (folders only so far). Later: team seats.
+The KB work planned with the user on 2026-12-22 is done, except the side chat (on hold, ANSWERS 111).
+Next: paid models (the user decides which) -> consultant (calls per plan, Topmate) -> voice -> admin
+dashboard (folders only so far). Later: team seats.
 
-## Not done yet (as of 2026-12-23)
+## Not done yet (as of 2026-12-24)
 
 Features not built:
 - **KB**: the board, Helpful/Wrong feedback, quick questions and uploads use the KB. Quick answers
   are not saved. Searching past sessions by meaning also waits for the KB.
 - **uploads** don't keep the original file (ANSWERS 107), so there is no download or preview; a
   file with flagged lines must be fixed and uploaded again.
+- **Side chat** (a question about one answer that is not added to the session) is on hold until
+  the user decides how it should work (ANSWERS 111).
 - **voice** (Groq Whisper), **consultant** (booking the calls each plan includes).
 - **privacy** is built and reaches the KB, but the daily run of the deletion job (and of `reapply`)
   waits for `infra/`. Uploaded files are not kept in Object Storage, so there is nothing there to
@@ -212,6 +215,31 @@ Each feature folder holds `models.py`, `service.py` (the only entry point for ot
 `repository.py`, and `routes.py` / `tasks.py` when needed.
 
 ## Built features
+
+### chat language rule, Copy and Make a branch
+Three small parts in existing features (ANSWERS 110); no new feature folder, table or migration.
+- **Language rule** (`agents.require_supported_language`): a board question
+  (`POST /api/sessions/{chat_id}/ask`) or a quick question that looks like another language than
+  English or Hinglish gets 422 `other_language` ("Right now only questions in English and Hinglish
+  can be answered.") before any model call, so no session, quick task or Groq capacity is used.
+  Hindi in Devanagari script is refused too, the same as the KB. The check is a copy of the KB's
+  (`app/adapters/presidio/language.py`, spaCy stop words, already a dependency), reached through
+  the `Redactor` port; the KB needs 30 words to judge a text, chat needs only 6 words and 8
+  letters because questions are short. Shorter texts and a Hindi name inside English pass. Logs
+  only "question refused: another language", never the text.
+- **Copy**: a button under each board answer copies its text in the browser. No backend.
+- **Make a branch**: `POST /api/sessions/{chat_id}/verdicts/{verdict_id}/branch` (sign-in and
+  consent; any body is ignored). 201 with the new session. The new session ("Branch of <title>",
+  at most 80 characters) holds copies of the messages up to and including that answer (at most
+  100) and of their answers, with new IDs, the same times and no feedback. The original session is
+  not changed. An unknown answer, or one from another founder's or another session, is 404
+  "Answer not found."; a business already at its session limit is 409 `session_limit`, with
+  nothing copied. The new messages go to the sessions DB new sessions use; the Alpha chat row is
+  written last, so a failed copy leaves no session the founder can see. Every statement is keyed
+  by `business_id`, so the DPDP deletion job covers branches. Logs only the counts of copied
+  messages and answers.
+- Frontend: Copy and Make a branch under each answer on the session page (Make a branch opens the
+  new session); a board or quick question in another language shows the 422 message.
 
 ### uploads
 A founder's own files for one business (paid plans only, ANSWERS 107). The KB (`POST /documents`)
