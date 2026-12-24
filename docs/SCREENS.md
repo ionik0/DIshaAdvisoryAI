@@ -58,11 +58,12 @@ link is set). Free sees "Your plan has no included calls" with a link to the pla
 - Payment page (after paying): "Checking your payment...", then "Payment received", or "We have not received this
   payment yet... Do not pay twice." with **Check again**.
 
-## 8. Admin site (Disha team only, `admin/`, built 2026-12-24, slice 1)
-A separate website. Top bar: Overview, Founders, Activity, and the Clerk account menu.
+## 8. Admin site (Disha team only, `admin/`, built 2026-12-24, slices 1 to 3)
+A separate website. Top bar: Overview, Founders, Calls, Activity, and the Clerk account menu.
 - **Overview:** founders, active today (India time), new this week, on the Free plan now,
   businesses; then "Most bought": each plan and token board with purchases, founders who bought
-  it, founders on it now and tokens bought, most bought first.
+  it, founders on it now and tokens bought, most bought first. "Call requests waiting" links to
+  Calls.
 - **Founders:** a search box (name or email) and a table of 20 a page, newest first: name and email,
   plan, due date, last seen, signed up, with tags "Account being deleted" and "Never accepted the
   terms". Previous and Next. Each name opens the founder page.
@@ -74,8 +75,15 @@ A separate website. Top bar: Overview, Founders, Activity, and the Clerk account
   this order... Look it up in the Razorpay dashboard"), and the page reloads when a payment was
   recorded. Below: "Autopay setups (Pro monthly)" (started, plan, each month, status "No month
   received yet", "On" or "Ended", with **Check with Razorpay** unless ended).
+- **Calls** (slice 3): tabs **Open** (oldest first) and **Closed** (most recently closed first), 20
+  a page. Each row: requested at, founder name and email (a link to the founder page), business,
+  note, and either **Mark done** and **Cancel** (each asks once more: "Mark the call with ... as
+  done? The call stays used." / "Cancel the request from ...? The call goes back to their plan.")
+  or the closed status with its time. A line above the table says what was done. Without Clerk:
+  "Names and emails are not available right now (Clerk)..."
 - **Activity:** when, which admin, what (opened the founders list, searched, opened a founder's
-  page, checked a payment with Razorpay) and which founder.
+  page, checked a payment with Razorpay, marked a call request done, cancelled a call request) and
+  which founder.
 - Someone not on the admin list sees "Not found" on every page.
 
 ## Not yet designed

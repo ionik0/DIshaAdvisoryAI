@@ -15,6 +15,7 @@ export const metadata: Metadata = {
 const LINKS = [
   { href: "/", label: "Overview" },
   { href: "/founders", label: "Founders" },
+  { href: "/calls", label: "Calls" },
   { href: "/activity", label: "Activity" },
 ];
 

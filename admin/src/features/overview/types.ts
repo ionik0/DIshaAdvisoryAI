@@ -15,4 +15,5 @@ export type Overview = {
   businesses: number;
   free_now: number;
   plans: PlanCount[]; // most bought first
+  calls_waiting: number; // call requests not yet done or cancelled
 };

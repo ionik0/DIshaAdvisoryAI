@@ -29,6 +29,21 @@ as any security work (CLAUDE.md rules 21-33). File paths are relative to `backen
 | Dependency vulnerability scanning | Not yet (a new tool needs the user's OK). |
 | Infra hardening (CIS) | Not yet (no infra built). |
 
+## 2026-12-24: Admin dashboard, slice 3 (Calls queue)
+
+No new packages.
+
+| Control | What it does | Files | Standards |
+|---|---|---|---|
+| Rule 9 exception, contained | The queue reads `call_requests` across businesses only in the admin API, behind `require_admin`, 20 rows a page (`FETCH FIRST :limit`), offset at most 10,000. Approved by the user (ANSWERS 130). The founders' API has no such query or route. | `features/consultant/repository.py`, `features/admin/routes.py` | rule 9, 23, 36; API1, API4 |
+| Narrow writes | Mark done and cancel change one row: `WHERE request_id = :request_id AND business_id = :business_id AND status = 'requested'`; a second close is 409, so a call is given back at most once, and only to the period it came from. | `features/consultant/repository.py`, `features/consultant/service.py`, `features/quotas/service.py` | rule 0, 9; API6 |
+| Input limits | `status`: only `open` or `closed`; `offset` 0 to 10,000; `request_id` 32 lower-case hex characters; 422 otherwise, before any query. Business names are read with 20 bound IDs, never joined into SQL. | `features/admin/routes.py`, `features/businesses/repository.py` | rule 21, 22 |
+| Who may call | Admins only (404 for others, 401 signed out), as in slices 1 and 2. | `features/admin/routes.py` | rule 23 |
+| Responses | `CallRow` lists exactly the fields shown; no `period_start`. Clerk failure gives the page without names, not an error with details. | `features/admin/models.py`, `features/admin/service.py` | rule 24 |
+| Audit, logs | Mark done and cancel are stored in `admin_activity` (`marked_call_done`, `cancelled_call`, with the founder's ID) and logged as "admin action" and "call request done" / "call request cancelled by Disha". The founder's note is never logged. | `features/admin/service.py`, `features/consultant/service.py` | rule 26; CSF DE.CM |
+| Admin site | Mark done and Cancel ask once more (`window.confirm`) before acting; the note is shown as text (React escapes it), never as HTML. | `admin/src/features/calls/components/CallsQueue.tsx` | ASVS V5 (output encoding) |
+| Migration | `8d3a6c1e4f52` adds one index only. Applied only to DISHA_TEST. | `migrations/alpha/versions/2026_12_24_8d3a6c1e4f52_call_requests_status_index.py` | rule 0, 36 |
+
 ## 2026-12-24: Admin dashboard, slice 2 (Check with Razorpay)
 
 No new packages.

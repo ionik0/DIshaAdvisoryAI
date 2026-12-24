@@ -36,6 +36,19 @@ class CallRequestOut(BaseModel):
     closed_at: datetime | None
 
 
+class QueuedCall(BaseModel):
+    """A call request as the admin Calls queue sees it (no period_start; the founder's ID so the
+    admin API can add their name from Clerk)."""
+
+    request_id: str
+    business_id: str
+    user_id: str | None  # None only if the account was removed while the row waits for deletion
+    note: str | None
+    status: CallStatus
+    created_at: datetime
+    closed_at: datetime | None
+
+
 class ContactOut(BaseModel):
     """Disha's contact details from settings. None: not given yet (calling turns on later)."""
 

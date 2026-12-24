@@ -26,6 +26,7 @@ __all__ = [
     "count_all",
     "count_of_owner",
     "create",
+    "names_by_id",
     "form_options",
     "get",
     "list_mine",
@@ -74,6 +75,14 @@ async def count_of_owner(databases: Databases, user_id: str) -> int:
     """One founder's businesses that are not deleted (admin founder page). No names: the admin
     page doesn't need them."""
     return await repository.count_active(databases.get("alpha"), user_id)
+
+
+async def names_by_id(databases: Databases, business_ids: list[str]) -> dict[str, str]:
+    """Business names for up to 20 IDs (admin Calls queue), deleted ones included, so a request
+    still shows its business while the deletion waits out its 30 days."""
+    unique = list(dict.fromkeys(business_ids))  # keep the order, drop repeats
+    rows = await repository.names_by_ids(databases.get("alpha"), unique)
+    return {row["business_id"]: row["name"] for row in rows}
 
 
 async def list_mine(databases: Databases, user: CurrentUser, limit: int) -> list[BusinessOut]:

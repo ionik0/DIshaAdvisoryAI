@@ -17,6 +17,8 @@ const ACTION_TEXT: Record<Activity["action"], string> = {
   searched_founders: "Searched founders",
   viewed_founder: "Opened a founder's page",
   checked_payment: "Checked a payment with Razorpay",
+  marked_call_done: "Marked a call request done",
+  cancelled_call: "Cancelled a call request (call given back)",
 };
 
 export function ActivityList() {
@@ -44,9 +46,9 @@ export function ActivityList() {
             <TableCell>{ACTION_TEXT[item.action]}</TableCell>
             <TableCell>
               {item.subject_user_id === null ? (
-                item.action === "viewed_founder" || item.action === "checked_payment"
-                  ? "(account deleted)"
-                  : "-"
+                item.action === "listed_founders" || item.action === "searched_founders"
+                  ? "-"
+                  : "(account deleted)"
               ) : (
                 <Link href={`/founders/${item.subject_user_id}`} className="hover:underline">
                   <code className="text-xs">{item.subject_user_id}</code>

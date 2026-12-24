@@ -25,8 +25,8 @@ from app.features.quotas.models import AllowanceOut, FairUseOut, Kind, Reservati
 from app.features.quotas.repository import PeriodStart
 from app.features.users.service import CurrentUser
 
-__all__ = ["AllowanceOut", "Kind", "Reservation", "UsageOut", "allowance", "refund", "reserve",
-           "usage"]
+__all__ = ["AllowanceOut", "Kind", "Reservation", "UsageOut", "allowance", "give_back", "refund",
+           "reserve", "usage"]
 
 IST = timezone(timedelta(hours=5, minutes=30))  # India has no daylight saving
 _FAIR_USE_KEEP_S = 2 * 24 * 3600  # a day's counter is kept 2 days, then Redis drops it
@@ -171,6 +171,14 @@ async def refund(databases: Databases, counters: Counters, reservation: Reservat
     await _give_back(alpha, reservation)
     if reservation.fair_use_key is not None:
         await counters.take_one_back(reservation.fair_use_key)
+
+
+async def give_back(databases: Databases, reservation: Reservation) -> None:
+    """Give back a plan unit that has no fair-use counter (an included call), without Redis. Used
+    when Disha cancels a call request from the admin API, which has no Redis connection."""
+    if reservation.fair_use_key is not None:
+        raise ValueError("This unit has a fair-use counter: use refund().")
+    await _give_back(databases.get("alpha"), reservation)
 
 
 def _start(period: Period | None) -> PeriodStart | None:

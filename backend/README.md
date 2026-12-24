@@ -18,10 +18,11 @@ the earlier `stages` feature) -> quotas -> agents -> boardroom + verdicts -> mem
 privacy -> billing -> knowledge (KB connection) -> privacy job calls the KB -> Helpful/Wrong
 feedback on answers -> quick questions (KB `/ask`) -> uploads (KB `/documents`) -> chat language
 rule, Copy and Make a branch -> consultant (included calls requested in the app) -> admin dashboard
-slice 1 (overview, founders list and page, activity log) -> admin slice 2 (Check with Razorpay).
+slice 1 (overview, founders list and page, activity log) -> admin slice 2 (Check with Razorpay) ->
+admin slice 3 (Calls queue).
 
 The KB work planned with the user on 2026-12-22 is done, except the side chat (on hold, ANSWERS 111).
-Next: admin slices 3 and 4 (call requests, deletions with Restore; ANSWERS 126).
+Next: admin slice 4 (deletions with Restore; ANSWERS 126).
 Paid models wait for the user's choice; voice is on hold. Later: team seats.
 
 ## Not done yet (as of 2026-12-24)
@@ -34,8 +35,8 @@ Features not built:
 - **Side chat** (a question about one answer that is not added to the session) is on hold until
   the user decides how it should work (ANSWERS 111).
 - **voice** (Groq Whisper).
-- **consultant**: Disha is not told about a new request until the admin dashboard's call requests
-  slice is built, and only that slice will mark a request done. Pro yearly's quarterly review and priority booking
+- **consultant**: Disha is not emailed about a new request (ANSWERS 114); it sees them in the admin
+  Calls queue, which shows the waiting count on the Overview. Pro yearly's quarterly review and priority booking
   are catalogue text. The phone, email and Topmate link wait for Disha.
 - **privacy** is built and reaches the KB, but the daily run of the deletion job (and of `reapply`)
   waits for `infra/`. Uploaded files are not kept in Object Storage, so there is nothing there to
@@ -227,7 +228,7 @@ Each feature folder holds `models.py`, `service.py` (the only entry point for ot
 
 ## Built features
 
-### admin (slice 1: overview, founders, activity log; slice 2: Check with Razorpay)
+### admin (slice 1: overview, founders, activity log; slice 2: Check with Razorpay; slice 3: Calls)
 The admin dashboard's backend (ANSWERS 119-126). It is a **separate app**, `app/admin_main.py`
 (port 8010 locally), from the same code: the founders' API has no admin routes, so a mistake there
 can't open them. The website is `admin/` (see `admin/README.md`).
@@ -255,6 +256,19 @@ can't open them. The website is `admin/` (see `admin/README.md`).
   Razorpay keys or when Razorpay can't be reached (then nothing is logged as checked).
 - The founder page also lists the founder's Pro monthly autopay setups (at most 10), so a first
   month Razorpay took but we missed (status `created`) can be checked too.
+- `GET /api/admin/call-requests?status=open|closed&offset=` (slice 3, ANSWERS 129-130): the Calls
+  queue, 20 a page: open requests oldest first, closed ones most recently closed first, across all
+  businesses (an admin-only exception to rule 9, ANSWERS 130). Each row: the request, the note,
+  the business name, and the founder's name and email from Clerk. Without Clerk, or if Clerk
+  fails, the queue still works without names (`names_shown: false`, logged). `status` other than
+  open or closed, or `offset` outside 0 to 10,000, is 422.
+- `POST /api/admin/call-requests/{request_id}/done`: the call took place; the call stays used.
+  `POST /api/admin/call-requests/{request_id}/cancel`: the call goes back to the founder's plan
+  period it came from (`quotas.give_back`, no Redis needed). Both change one row, by request_id
+  and business_id and only from `requested`: 409 `call_closed` if already closed, 404 if unknown,
+  422 for an ID that is not 32 lower-case hex characters. Logged in the activity log
+  (`marked_call_done`, `cancelled_call`).
+- The overview adds `calls_waiting`, the number of open requests.
 - Activity log: table `admin_activity` records listed, searched, viewed and checked a payment
   (with the founder's ID; the log line also has the order ID and outcome).
   The search text is never stored or logged. When a founder's account is purged, the deletion job
@@ -270,9 +284,12 @@ can't open them. The website is `admin/` (see `admin/README.md`).
   allow `checked_payment` and the planned slice 3 and 4 actions (no rows change; ANSWERS 128).
 - Shared: security middleware and error handlers moved into `app/core/security.install()`, used by
   both apps, so the admin API has exactly the same headers, body limits and error answers.
-- Tests: `tests/features/admin/` (51), `tests/features/users/test_last_seen.py`,
+- Migration `8d3a6c1e4f52` (additive): index `ix_call_requests_status` (status, created_at) for
+  the queue.
+- Tests: `tests/features/admin/` (73), `tests/features/users/test_last_seen.py`,
   `tests/features/billing/test_admin_reads.py`, `tests/features/billing/test_admin_check.py` (19),
-  Clerk lookup tests in `tests/adapters/clerk/`.
+  `tests/features/consultant/test_admin_queue.py` (12), Clerk lookup tests in
+  `tests/adapters/clerk/`.
 
 ### consultant
 A founder talks to a human Disha consultant (ANSWERS 113-115). Included calls (Starter 1, Growth 1,
@@ -289,8 +306,9 @@ and paid on Topmate, which has no API, so the app does not count them.
 - `POST /api/businesses/{business_id}/call-requests/{request_id}/cancel`: cancels an open request
   and gives the call back to the period it came from. 409 `call_closed` if already closed.
 - All need sign-in and consent; another founder's business or request is 404.
-- Disha is not emailed and no phone or email is stored: Disha will see requests in the admin
-  dashboard and read the founder's sign-in email from Clerk. Status `done` is set there later.
+- Disha is not emailed and no phone or email is stored: Disha sees requests in the admin Calls
+  queue and reads the founder's sign-in email from Clerk; it marks them done or cancels them
+  there (see admin above).
 - Settings: `CONSULTANT_PHONE` (+91 mobile), `CONSULTANT_EMAIL`, `CONSULTANT_TOPMATE_URL`
   (`https://topmate.io/...` only); all empty by default, checked at startup.
 - Table `call_requests` in Alpha and `call` in `allowance_usage` (migration `4c7d2e9a1b36`, which

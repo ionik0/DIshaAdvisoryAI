@@ -37,7 +37,9 @@ call_requests  (request_id PK, business_id FK, user_id FK, note, status, period_
                 closed_at)   built 2026-12-24 (consultant); status requested|done|cancelled; note
                 up to 500 characters; period_start is the allowance period the included call came
                 from, so a cancel gives it back there; no phone or email (Disha reads the sign-in
-                email from Clerk); index (business_id, created_at)
+                email from Clerk); index (business_id, created_at); index (status, created_at)
+                for the admin Calls queue (2026-12-24); done is set by Disha in the admin Calls
+                queue, cancelled by the founder or Disha (the call then goes back)
 decisions      (decision_id PK, business_id FK, chat_id, text, follow_up_on, outcome)
 admin_activity (activity_id PK, admin_user_id, action, subject_user_id, created_at)   built 2026-12-24
                 (admin slice 1); action listed_founders|searched_founders|viewed_founder|

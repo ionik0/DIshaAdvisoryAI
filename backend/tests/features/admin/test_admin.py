@@ -1,6 +1,6 @@
-"""Admin dashboard (ANSWERS 119-127): slice 1, the admin API's overview, founders list, founder
-page and activity log; slice 2, Check with Razorpay. Fakes only: no real database, Clerk or
-Razorpay."""
+"""Admin dashboard (ANSWERS 119-130): slice 1, the admin API's overview, founders list, founder
+page and activity log; slice 2, Check with Razorpay; slice 3, the Calls queue. Fakes only: no real
+database, Clerk or Razorpay."""
 
 import logging
 from datetime import UTC, datetime
@@ -34,6 +34,8 @@ RAVI = Account("user_ravi1", "Ravi SAMPLE", "ravi@example.com", NOW)
 PAID = datetime(2026, 12, 1, 9, 0)
 ENDS = datetime(2027, 3, 1, 9, 0)
 OID = "a" * 32
+RID = "c" * 32
+BID = "b" * 32
 
 
 class World:
@@ -87,12 +89,15 @@ async def test_overview_counts(world):
     world.alpha.answers.extend([
         {"founders": 10, "new_this_week": 2, "active_today": 4},  # users
         {"n": 7},  # businesses
+        {"n": 2},  # call requests waiting (the billing queries start last)
         [{"plan": "starter", "founders": 3}],  # on a paid plan now
         [{"plan": "starter", "kind": "plan", "founders": 5, "purchases": 5, "tokens": 0}],
     ])
     out = await service.overview(world.databases, now=NOW)
     assert (out.founders.founders, out.founders.active_today, out.businesses) == (10, 4, 7)
-    assert out.free_now == 7
+    assert (out.free_now, out.calls_waiting) == (7, 2)
+    [waiting] = [c for c in world.alpha.calls if "FROM call_requests" in c.sql]
+    assert "status = 'requested'" in waiting.sql
     assert (out.plans[0].plan, out.plans[0].on_it_now, out.plans[0].purchases) == (
         "starter", 3, 5)
     assert world.activity() == []  # numbers only: nothing about a person
@@ -264,6 +269,76 @@ async def test_razorpay_down_is_503_and_not_logged(world):
     assert world.activity() == []
 
 
+# --- Calls queue (slice 3) ----------------------------------------------------------------------
+
+
+def _call(user_id="user_asha1", status="requested", request_id=RID):
+    return {"request_id": request_id, "business_id": BID, "user_id": user_id,
+            "note": "SAMPLE pricing for my kulhad chai stall", "status": status,
+            "period_start": PAID, "created_at": PAID, "closed_at": None}
+
+
+async def test_the_calls_queue_adds_names_and_business_names(world):
+    world.alpha.answers.extend([
+        [_call(), _call("user_ravi1", request_id="d" * 32)],  # the page
+        [{"business_id": BID, "name": "SAMPLE Chai Co"}],  # business names
+    ])
+    page = await service.calls_page(world.databases, world.accounts, closed=False, offset=0)
+    assert [c.name for c in page.calls] == ["Asha SAMPLE", "Ravi SAMPLE"]
+    assert page.calls[0].business_name == "SAMPLE Chai Co"
+    assert (page.names_shown, page.has_more) == (True, False)
+    assert page.calls[0].note == "SAMPLE pricing for my kulhad chai stall"
+    # One query for the page, one for business names; one Clerk lookup for both founders.
+    assert len(world.alpha.calls) == 2
+    assert world.alpha.calls[0].params["limit"] == 21  # one more than a page
+
+
+async def test_the_calls_queue_works_without_clerk(world):
+    world.alpha.answers.extend([[_call()], []])
+    page = await service.calls_page(world.databases, None, closed=False, offset=0)
+    assert page.names_shown is False
+    assert (page.calls[0].name, page.calls[0].email) == (None, None)
+
+
+async def test_the_calls_queue_survives_clerk_being_down(world, caplog):
+    world.accounts.errors.append(AccountDirectoryError("clerk 500"))
+    world.alpha.answers.extend([[_call()], []])
+    page = await service.calls_page(world.databases, world.accounts, closed=True, offset=0)
+    assert page.names_shown is False and len(page.calls) == 1
+    assert "call queue shown without names" in caplog.text
+
+
+async def test_the_calls_queue_has_more_after_20(world):
+    world.alpha.answers.extend([[_call(request_id=f"{i:032x}") for i in range(21)], []])
+    page = await service.calls_page(world.databases, world.accounts, closed=False, offset=0)
+    assert (len(page.calls), page.has_more) == (20, True)
+
+
+async def test_mark_done_is_written_to_the_activity_log(world):
+    world.alpha.answers.extend([_call(), 1])
+    row = await service.mark_call_done(world.databases, ADMIN, RID, now=NOW)
+    assert row.status == "done"
+    [entry] = world.activity()
+    assert (entry.params["action"], entry.params["subject_user_id"]) == (
+        "marked_call_done", "user_asha1")
+
+
+async def test_cancel_gives_the_call_back_and_is_logged(world):
+    world.alpha.answers.extend([_call(), 1, 1])
+    row = await service.cancel_call(world.databases, ADMIN, RID, now=NOW)
+    assert row.status == "cancelled"
+    assert [c for c in world.alpha.calls if c.sql.startswith("UPDATE allowance_usage")]
+    assert [e.params["action"] for e in world.activity()] == ["cancelled_call"]
+
+
+async def test_closing_a_closed_request_is_409_and_not_logged(world):
+    world.alpha.answers.extend([_call("user_asha1", "done"), 0])
+    with pytest.raises(ApiError) as err:
+        await service.cancel_call(world.databases, ADMIN, RID, now=NOW)
+    assert err.value.status == 409
+    assert world.activity() == []
+
+
 # --- the admin API over HTTP -------------------------------------------------------------------
 
 
@@ -321,6 +396,70 @@ def test_check_is_post_only(client):
     assert client.get(CHECK).status_code == 405
 
 
+def test_calls_queue_over_http(client, world):
+    world.alpha.answers.extend([[_call()], [{"business_id": BID, "name": "SAMPLE Chai Co"}]])
+    response = client.get("/api/admin/call-requests", params={"status": "open"})
+    assert response.status_code == 200
+    body = response.json()
+    assert set(body) == {"calls", "offset", "has_more", "names_shown"}
+    assert set(body["calls"][0]) == {
+        "request_id", "user_id", "name", "email", "business_id", "business_name", "note",
+        "status", "created_at", "closed_at"}  # no period_start
+
+
+def test_calls_queue_without_clerk_still_works_over_http(world):
+    world.alpha.answers.extend([[_call()], []])
+    client = TestClient(_app(world, accounts=None), headers=auth_header())
+    response = client.get("/api/admin/call-requests")
+    assert response.status_code == 200 and response.json()["names_shown"] is False
+
+
+@pytest.mark.parametrize("params", [
+    {"status": "all"}, {"status": "<b>"}, {"offset": -1}, {"offset": 10_001},
+])
+def test_calls_queue_bad_params_are_422(client, world, params):
+    assert client.get("/api/admin/call-requests", params=params).status_code == 422
+    assert world.alpha.calls == []
+
+
+@pytest.mark.parametrize(("action", "logged"), [("done", "marked_call_done"),
+                                                ("cancel", "cancelled_call")])
+def test_closing_over_http(client, world, action, logged):
+    world.alpha.answers.extend([_call(), 1, 1])
+    response = client.post(f"/api/admin/call-requests/{RID}/{action}", json={})
+    assert response.status_code == 200
+    assert response.json()["status"] == ("done" if action == "done" else "cancelled")
+    assert [e.params["action"] for e in world.activity()] == [logged]
+
+
+def test_closing_twice_over_http_is_409(client, world):
+    world.alpha.answers.extend([_call("user_asha1", "done"), 0])
+    response = client.post(f"/api/admin/call-requests/{RID}/done", json={})
+    assert (response.status_code, response.json()["code"]) == (409, "call_closed")
+
+
+def test_closing_an_unknown_request_is_404(client, world):
+    world.alpha.answers.append(None)
+    assert client.post(f"/api/admin/call-requests/{RID}/cancel", json={}).status_code == 404
+
+
+@pytest.mark.parametrize("request_id", ["abc", "C" * 32, "c" * 31, "g" * 32])
+def test_closing_with_a_bad_id_is_422(client, world, request_id):
+    response = client.post(f"/api/admin/call-requests/{request_id}/done", json={})
+    assert response.status_code == 422
+    assert world.alpha.calls == []
+
+
+def test_calls_need_an_admin(world):
+    not_admin = TestClient(_app(world, admins=["user_admin1"]), headers=auth_header())
+    assert not_admin.get("/api/admin/call-requests").status_code == 404
+    assert not_admin.post(f"/api/admin/call-requests/{RID}/done", json={}).status_code == 404
+    assert not_admin.post(f"/api/admin/call-requests/{RID}/cancel", json={}).status_code == 404
+    signed_out = TestClient(_app(world))
+    assert signed_out.get("/api/admin/call-requests").status_code == 401
+    assert world.alpha.calls == []
+
+
 @pytest.fixture
 def client(world) -> TestClient:
     return TestClient(_app(world), headers=auth_header())
@@ -328,11 +467,12 @@ def client(world) -> TestClient:
 
 def test_overview_over_http(client, world):
     world.alpha.answers.extend([
-        {"founders": 1, "new_this_week": 1, "active_today": 1}, {"n": 1}, [], [],
+        {"founders": 1, "new_this_week": 1, "active_today": 1}, {"n": 1}, {"n": 0}, [], [],
     ])
     response = client.get("/api/admin/overview")
     assert response.status_code == 200
-    assert set(response.json()) == {"founders", "businesses", "free_now", "plans"}
+    assert set(response.json()) == {"founders", "businesses", "free_now", "plans",
+                                    "calls_waiting"}
 
 
 def test_founders_over_http(client, world):
@@ -417,6 +557,8 @@ def test_the_founders_api_has_no_admin_endpoints(world):
     founders_api = TestClient(app, headers=auth_header())
     assert founders_api.get("/api/admin/overview").status_code == 404
     assert founders_api.post(CHECK, json={}).status_code == 404
+    assert founders_api.get("/api/admin/call-requests").status_code == 404
+    assert founders_api.post(f"/api/admin/call-requests/{RID}/done", json={}).status_code == 404
     assert world.alpha.calls == []
 
 

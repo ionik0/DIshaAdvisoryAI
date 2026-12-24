@@ -40,6 +40,27 @@ _GET: LiteralString = (
 # Admin overview only (the admin API checks the admin list first).
 _COUNT_ALL: LiteralString = "SELECT COUNT(*) AS n FROM businesses WHERE deleted_at IS NULL"
 
+MAX_IDS = 20
+# Names of up to 20 businesses by ID (admin Calls queue). Unused binds are NULL, so the SQL text
+# never changes with the input (rule 21).
+_NAMES_BY_IDS: LiteralString = (
+    "SELECT business_id, name FROM businesses WHERE business_id IN ("
+    ":b0, :b1, :b2, :b3, :b4, :b5, :b6, :b7, :b8, :b9, "
+    ":b10, :b11, :b12, :b13, :b14, :b15, :b16, :b17, :b18, :b19) "
+    "FETCH FIRST :limit ROWS ONLY"
+)
+
+
+async def names_by_ids(alpha: Database, business_ids: list[str]) -> list[Row]:
+    if not business_ids:
+        return []
+    if len(business_ids) > MAX_IDS:
+        raise ValueError("At most 20 business IDs at once.")
+    params: dict[str, object] = {f"b{i}": None for i in range(MAX_IDS)}
+    for i, business_id in enumerate(business_ids):
+        params[f"b{i}"] = business_id
+    return await alpha.fetch_all(_NAMES_BY_IDS, params, limit=MAX_IDS)
+
 
 async def count_all(alpha: Database) -> int:
     row = await alpha.fetch_one(_COUNT_ALL, {})

@@ -42,6 +42,22 @@ Ask the user before acting on any of these.
     retention). Not decided; nothing is removed for now.
 19. ~~Number check versus simple sums~~ Answered 2026-12-23: code-checked sums (see below).
 
+## 2026-12-24: Admin Calls queue reads call requests across businesses (rule 9 exception)
+- **Decision:** the admin Calls queue lists included-call requests from all businesses: open ones
+  oldest first, closed ones most recently closed first (ANSWERS 129). This is an approved exception
+  to rule 9 (ANSWERS 130), limited to the admin API, behind the admin list, 20 rows a page, reading
+  only `call_requests` and business names by ID. Closing a request still updates one row by
+  `request_id` and `business_id`, only from `requested`.
+- Mark done keeps the call used; Cancel gives it back to the plan period it came from, as the
+  founder's own cancel does. The admin API has no Redis, so calls are given back through
+  `quotas.give_back`, which touches only the database (calls have no fair-use counter).
+- Founder names come from Clerk for the page's founders in one call; if Clerk is not set up or
+  fails, the queue still shows (without names), because handling requests matters more.
+- **Why:** Disha does not know who asked until it looks, so a per-founder view would not work.
+  Keeping the exception inside the separate admin app keeps the founders' API fully per-business.
+  Later the admin API gets its own database login, so this read cannot happen anywhere else.
+- **Free-tier limits used:** one Clerk call and two small queries per page; one index.
+
 ## 2026-12-24: Admin Check with Razorpay reuses the webhook's code; autopay setups shown
 - **Decision:** "Check with Razorpay" (ANSWERS 124, 127) is the founder's own "Check again" run by an
   admin for one of that founder's orders or autopay setups: it asks Razorpay and records a payment

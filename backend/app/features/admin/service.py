@@ -11,6 +11,8 @@ endpoints can't be probed. Slice 1 is read-only, apart from the activity log:
 Slice 2 adds "Check with Razorpay" for one of a founder's orders or autopay setups (ANSWERS 124,
 127): it only asks Razorpay and records a payment Razorpay confirms, through billing's own code.
 It never starts a plan by hand.
+Slice 3 adds the Calls queue (ANSWERS 129-130): founders' included-call requests across all
+businesses, with Mark done (the call stays used) and Cancel (the call goes back to the plan).
 Private files and session messages are never shown (kb/CLAUDE.md, ANSWERS 93).
 """
 
@@ -26,13 +28,15 @@ from fastapi import Depends, Request
 
 from app.core.config import Settings, app_settings
 from app.core.db import Databases
-from app.core.ports import AccountDirectory, PaymentGateway
+from app.core.ports import Account, AccountDirectory, AccountDirectoryError, PaymentGateway
 from app.core.security import ApiError
 from app.features.admin import repository
 from app.features.admin.config import MAX_ACTIVITY_SHOWN, PAGE_SIZE
 from app.features.admin.models import (
     ActivityOut,
     AdminAction,
+    CallRow,
+    CallsPage,
     FounderDetailOut,
     FounderRow,
     FoundersPage,
@@ -41,15 +45,21 @@ from app.features.admin.models import (
 from app.features.billing import service as billing
 from app.features.billing.service import FREE, PaymentCheck
 from app.features.businesses import service as businesses
+from app.features.consultant import service as consultant
+from app.features.consultant.service import QueuedCall
 from app.features.users import service as users
 from app.features.users.service import CurrentUser, current_user
 
 __all__ = [
     "activity",
+    "calls_page",
+    "cancel_call",
     "check_payment",
     "founder_detail",
     "founders_page",
     "get_accounts",
+    "get_accounts_if_any",
+    "mark_call_done",
     "overview",
     "require_admin",
 ]
@@ -78,6 +88,13 @@ def get_accounts(request: Request) -> AccountDirectory:
     return accounts
 
 
+def get_accounts_if_any(request: Request) -> AccountDirectory | None:
+    """FastAPI dependency: Clerk, or None without CLERK_SECRET_KEY. The Calls queue works without
+    it (names and emails are then missing)."""
+    accounts: AccountDirectory | None = request.app.state.accounts
+    return accounts
+
+
 async def _record(
     databases: Databases, admin: CurrentUser, action: AdminAction, subject: str | None,
     now: datetime,
@@ -96,10 +113,11 @@ async def _record(
 async def overview(databases: Databases, now: datetime | None = None) -> OverviewOut:
     """The numbers at the top of the dashboard, in three queries run at the same time."""
     now = now or datetime.now(UTC)
-    counts, business_count, plan_counts = await asyncio.gather(
+    counts, business_count, plan_counts, calls_waiting = await asyncio.gather(
         users.counts(databases, now),
         businesses.count_all(databases),
         billing.plan_counts(databases, now),
+        consultant.count_open(databases),
     )
     on_paid_plans = sum(count.on_it_now for count in plan_counts)
     return OverviewOut(
@@ -107,6 +125,7 @@ async def overview(databases: Databases, now: datetime | None = None) -> Overvie
         businesses=business_count,
         free_now=max(0, counts.founders - on_paid_plans),
         plans=plan_counts,
+        calls_waiting=calls_waiting,
     )
 
 
@@ -202,6 +221,81 @@ async def check_payment(
     await _record(databases, admin, AdminAction.CHECKED_PAYMENT, user_id, now)
     log.info("admin payment check", extra={"order_id": order_id, "outcome": result.outcome.value})
     return result
+
+
+async def _names(
+    accounts: AccountDirectory | None, user_ids: list[str]
+) -> dict[str, Account] | None:
+    """Clerk accounts by user ID, or None when Clerk is not set up or not reachable: the queue
+    still works, just without names (logged)."""
+    if accounts is None:
+        return None
+    if not user_ids:
+        return {}
+    try:
+        found = await accounts.get_accounts(user_ids)
+    except AccountDirectoryError:
+        log.warning("call queue shown without names: Clerk not reachable")
+        return None
+    return {account.user_id: account for account in found}
+
+
+async def calls_page(
+    databases: Databases, accounts: AccountDirectory | None, closed: bool, offset: int
+) -> CallsPage:
+    """One page of the Calls queue (open oldest first, or closed most recent first) with each
+    founder's name and email from Clerk and the business name. One query for the page, then one
+    Clerk call and one query for names, at the same time (no N+1)."""
+    queued = await consultant.admin_queue(databases, closed, offset, PAGE_SIZE + 1)
+    page = queued[:PAGE_SIZE]
+    user_ids = list(dict.fromkeys(call.user_id for call in page if call.user_id is not None))
+    accounts_by_id, business_names = await asyncio.gather(
+        _names(accounts, user_ids),
+        businesses.names_by_id(databases, [call.business_id for call in page]),
+    )
+    rows = []
+    for call in page:
+        account = None
+        if accounts_by_id is not None and call.user_id is not None:
+            account = accounts_by_id.get(call.user_id)
+        rows.append(_call_row(call, account, business_names.get(call.business_id)))
+    return CallsPage(calls=rows, offset=offset, has_more=len(queued) > PAGE_SIZE,
+                     names_shown=accounts_by_id is not None)
+
+
+def _call_row(call: QueuedCall, account: Account | None, business_name: str | None) -> CallRow:
+    return CallRow(
+        request_id=call.request_id,
+        user_id=call.user_id,
+        name=account.name if account else None,
+        email=account.email if account else None,
+        business_id=call.business_id,
+        business_name=business_name,
+        note=call.note,
+        status=call.status,
+        created_at=call.created_at,
+        closed_at=call.closed_at,
+    )
+
+
+async def mark_call_done(
+    databases: Databases, admin: CurrentUser, request_id: str, now: datetime | None = None
+) -> CallRow:
+    """The call took place: close the request as done (the call stays used). Logged."""
+    now = now or datetime.now(UTC)
+    call = await consultant.admin_mark_done(databases, request_id, now)
+    await _record(databases, admin, AdminAction.MARKED_CALL_DONE, call.user_id, now)
+    return _call_row(call, None, None)
+
+
+async def cancel_call(
+    databases: Databases, admin: CurrentUser, request_id: str, now: datetime | None = None
+) -> CallRow:
+    """Cancel a request: the call goes back to the founder's plan. Logged."""
+    now = now or datetime.now(UTC)
+    call = await consultant.admin_cancel(databases, request_id, now)
+    await _record(databases, admin, AdminAction.CANCELLED_CALL, call.user_id, now)
+    return _call_row(call, None, None)
 
 
 async def activity(databases: Databases) -> list[ActivityOut]:

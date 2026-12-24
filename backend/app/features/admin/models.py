@@ -9,6 +9,7 @@ from enum import StrEnum
 from pydantic import BaseModel
 
 from app.features.billing.service import FounderBilling, PlanCount
+from app.features.consultant.service import CallStatus
 from app.features.plans.service import PlanId
 from app.features.users.service import FounderCounts
 
@@ -20,6 +21,7 @@ class OverviewOut(BaseModel):
     businesses: int
     free_now: int  # founders on no paid plan right now
     plans: list[PlanCount]  # most bought first
+    calls_waiting: int  # included-call requests not yet done or cancelled
 
 
 class FounderRow(BaseModel):
@@ -59,11 +61,38 @@ class FounderDetailOut(BaseModel):
     billing: FounderBilling
 
 
+class CallRow(BaseModel):
+    """One request in the Calls queue: the request, the founder's name and email from Clerk
+    (None when Clerk is not set up or not reachable), and the business name."""
+
+    request_id: str
+    user_id: str | None
+    name: str | None
+    email: str | None
+    business_id: str
+    business_name: str | None
+    note: str | None
+    status: CallStatus
+    created_at: datetime
+    closed_at: datetime | None
+
+
+class CallsPage(BaseModel):
+    """GET /api/admin/call-requests."""
+
+    calls: list[CallRow]
+    offset: int
+    has_more: bool
+    names_shown: bool  # False: Clerk was not available, so names and emails are missing
+
+
 class AdminAction(StrEnum):
     LISTED_FOUNDERS = "listed_founders"
     SEARCHED_FOUNDERS = "searched_founders"  # the search text is never stored
     VIEWED_FOUNDER = "viewed_founder"
     CHECKED_PAYMENT = "checked_payment"  # Check with Razorpay (slice 2)
+    MARKED_CALL_DONE = "marked_call_done"  # Calls queue (slice 3)
+    CANCELLED_CALL = "cancelled_call"  # Calls queue (slice 3); the call went back to the plan
 
 
 class ActivityOut(BaseModel):
