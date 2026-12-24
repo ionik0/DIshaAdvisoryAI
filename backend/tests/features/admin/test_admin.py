@@ -1,5 +1,6 @@
-"""Admin dashboard, slice 1 (ANSWERS 119-126): the admin API's overview, founders list, founder
-page and activity log. Fakes only: no real database, Clerk or Razorpay."""
+"""Admin dashboard (ANSWERS 119-127): slice 1, the admin API's overview, founders list, founder
+page and activity log; slice 2, Check with Razorpay. Fakes only: no real database, Clerk or
+Razorpay."""
 
 import logging
 from datetime import UTC, datetime
@@ -11,13 +12,15 @@ from pydantic import ValidationError
 
 from app.adapters.fake.accounts import FakeAccountDirectory
 from app.adapters.fake.database import FakeDatabase
+from app.adapters.fake.payments import FakePaymentGateway
 from app.admin_main import create_admin_app
 from app.core.config import Settings
 from app.core.db import Databases, get_databases
-from app.core.ports import Account, AccountDirectoryError
+from app.core.ports import Account, AccountDirectoryError, PaymentError, PaymentState
 from app.core.security import ApiError
 from app.features.admin import service
 from app.features.admin.service import get_accounts
+from app.features.billing.service import get_gateway
 from app.features.users.service import CurrentUser
 from app.main import create_app
 from tests.clerk_test_keys import USER_ID, auth_header
@@ -30,6 +33,7 @@ ASHA = Account("user_asha1", "Asha SAMPLE", "asha@example.com", NOW)
 RAVI = Account("user_ravi1", "Ravi SAMPLE", "ravi@example.com", NOW)
 PAID = datetime(2026, 12, 1, 9, 0)
 ENDS = datetime(2027, 3, 1, 9, 0)
+OID = "a" * 32
 
 
 class World:
@@ -38,6 +42,7 @@ class World:
         self.databases = Databases({"alpha": self.alpha})
         self.accounts = FakeAccountDirectory()
         self.accounts.accounts.extend([ASHA, RAVI])
+        self.gateway = FakePaymentGateway()
 
     def activity(self) -> list:
         return [c for c in self.alpha.calls if c.sql.startswith("INSERT INTO admin_activity")]
@@ -163,6 +168,7 @@ def _queue_detail(world, record=True):
         [{"order_id": "o" * 32, "plan": "starter", "tokens": 0, "amount_paise": 29900,
           "status": "paid", "subscription_id": None, "created_at": PAID, "paid_at": PAID,
           "plan_ends_at": ENDS}],
+        [],  # autopay setups: none
     ])
 
 
@@ -198,16 +204,121 @@ async def test_the_activity_log_lists_newest_first(world):
     assert "ORDER BY created_at DESC" in query.sql and query.params["limit"] == 50
 
 
+# --- Check with Razorpay (slice 2) --------------------------------------------------------------
+
+
+def _unpaid_order(status="created"):
+    return {"order_id": OID, "user_id": "user_asha1", "plan": "starter", "tokens": 0,
+            "amount_paise": 29900, "status": status, "link_id": "plink_1",
+            "link_url": "https://rzp.io/i/1", "paid_at": PAID if status == "paid" else None,
+            "plan_ends_at": ENDS if status == "paid" else None}
+
+
+def _paid_at_razorpay():
+    return PaymentState(link_id="plink_1", order_id=OID, amount_paise=29900, currency="INR",
+                        paid=True, payment_id="pay_1")
+
+
+async def test_a_check_records_the_payment_and_the_activity(world, caplog):
+    world.gateway.state = _paid_at_razorpay()
+    world.alpha.answers.extend([_unpaid_order(), _unpaid_order(), 1, _unpaid_order("paid")])
+    with caplog.at_level(logging.INFO):
+        out = await service.check_payment(world.databases, world.gateway, ADMIN, "user_asha1",
+                                          OID, now=NOW)
+    assert out.outcome == "now_paid"
+    [entry] = world.activity()
+    assert entry.params["action"] == "checked_payment"
+    assert (entry.params["admin_user_id"], entry.params["subject_user_id"]) == (
+        "user_admin1", "user_asha1")
+    [line] = [r for r in caplog.records if r.getMessage() == "admin payment check"]
+    assert (line.order_id, line.outcome) == (OID, "now_paid")
+
+
+async def test_a_check_that_finds_no_payment_is_logged_too(world):
+    world.gateway.state = PaymentState(link_id="plink_1", order_id=OID, amount_paise=29900,
+                                       currency="INR", paid=False, payment_id=None)
+    world.alpha.answers.append(_unpaid_order())
+    out = await service.check_payment(world.databases, world.gateway, ADMIN, "user_asha1", OID,
+                                      now=NOW)
+    assert out.outcome == "not_paid"
+    assert [e.params["action"] for e in world.activity()] == ["checked_payment"]
+    assert not [c for c in world.alpha.calls if "SET status = 'paid'" in c.sql]
+
+
+async def test_another_founders_order_is_404_and_not_logged(world):
+    world.alpha.answers.extend([None, None])
+    with pytest.raises(ApiError) as err:
+        await service.check_payment(world.databases, world.gateway, ADMIN, "user_asha1", OID,
+                                    now=NOW)
+    assert err.value.status == 404
+    assert world.activity() == [] and world.gateway.asked == []
+
+
+async def test_razorpay_down_is_503_and_not_logged(world):
+    world.gateway.error = PaymentError("timeout")
+    world.alpha.answers.append(_unpaid_order())
+    with pytest.raises(ApiError) as err:
+        await service.check_payment(world.databases, world.gateway, ADMIN, "user_asha1", OID,
+                                    now=NOW)
+    assert err.value.status == 503
+    assert world.activity() == []
+
+
 # --- the admin API over HTTP -------------------------------------------------------------------
 
 
-def _app(world, admins=(USER_ID,), accounts="fake"):
+def _app(world, admins=(USER_ID,), accounts="fake", payments="fake"):
     app = create_admin_app(Settings(_env_file=None, app_env="production",
                                     admin_user_ids=list(admins)))
     app.dependency_overrides[get_databases] = lambda: world.databases
     if accounts == "fake":
         app.dependency_overrides[get_accounts] = lambda: world.accounts
+    if payments == "fake":
+        app.dependency_overrides[get_gateway] = lambda: world.gateway
     return app
+
+
+CHECK = f"/api/admin/founders/user_asha1/payments/{OID}/check"
+
+
+def test_check_over_http(client, world):
+    world.gateway.state = _paid_at_razorpay()
+    world.alpha.answers.extend([_unpaid_order(), _unpaid_order(), 1, _unpaid_order("paid")])
+    response = client.post(CHECK, json={})
+    assert response.status_code == 200
+    body = response.json()
+    assert body == {"order_id": OID, "autopay": False, "outcome": "now_paid",
+                    "plan_ends_at": "2027-03-01T09:00:00Z"}  # no payment link
+
+
+def test_check_needs_an_admin(world):
+    client = TestClient(_app(world, admins=["user_admin1"]), headers=auth_header())
+    assert client.post(CHECK, json={}).status_code == 404
+    assert world.alpha.calls == [] and world.gateway.asked == []
+    assert TestClient(_app(world)).post(CHECK, json={}).status_code == 401
+
+
+@pytest.mark.parametrize("path", [
+    "/api/admin/founders/user_asha1/payments/ABC/check",
+    f"/api/admin/founders/user_asha1/payments/{'g' * 32}/check",
+    f"/api/admin/founders/user_asha1/payments/{'a' * 33}/check",
+    f"/api/admin/founders/asha/payments/{OID}/check",
+])
+def test_check_with_bad_ids_is_422(client, world, path):
+    assert client.post(path, json={}).status_code == 422
+    assert world.alpha.calls == []
+
+
+def test_check_without_razorpay_keys_is_503(world):
+    client = TestClient(_app(world, payments=None), headers=auth_header())
+    response = client.post(CHECK, json={})
+    assert response.status_code == 503
+    assert response.json()["code"] == "payments_unavailable"
+    assert world.alpha.calls == []
+
+
+def test_check_is_post_only(client):
+    assert client.get(CHECK).status_code == 405
 
 
 @pytest.fixture
@@ -303,8 +414,9 @@ def test_posts_are_not_allowed(client):
 def test_the_founders_api_has_no_admin_endpoints(world):
     app = create_app(Settings(_env_file=None, app_env="production", admin_user_ids=[USER_ID]))
     app.dependency_overrides[get_databases] = lambda: world.databases
-    response = TestClient(app, headers=auth_header()).get("/api/admin/overview")
-    assert response.status_code == 404
+    founders_api = TestClient(app, headers=auth_header())
+    assert founders_api.get("/api/admin/overview").status_code == 404
+    assert founders_api.post(CHECK, json={}).status_code == 404
     assert world.alpha.calls == []
 
 

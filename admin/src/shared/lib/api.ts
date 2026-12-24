@@ -66,6 +66,17 @@ export async function apiGet<T>(path: string): Promise<T> {
   return (await response.json()) as T;
 }
 
+/** POST with an empty JSON body (the backend wants a body on every POST). */
+export async function apiPost<T>(path: string): Promise<T> {
+  const response = await fetch(path, {
+    method: "POST",
+    headers: { ...(await authHeaders()), "Content-Type": "application/json" },
+    body: "{}",
+  });
+  if (!response.ok) throw await toError(response);
+  return (await response.json()) as T;
+}
+
 /** The message to show for any error thrown by the functions above. */
 export function errorText(error: unknown): string {
   if (error instanceof ApiError) {

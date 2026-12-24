@@ -55,13 +55,16 @@ from app.features.billing.config import (
 )
 from app.features.billing.models import (
     ActivePlan,
+    AutopayRecord,
     BuyInput,
     BuyTokensInput,
+    CheckOutcome,
     CheckoutOut,
     FounderBilling,
     MyPlanOut,
     OrderOut,
     OrderStatus,
+    PaymentCheck,
     PaymentRecord,
     PlanCount,
     TokensLeft,
@@ -74,10 +77,13 @@ from app.features.users.service import CurrentUser
 __all__ = [
     "FREE",
     "ActivePlan",
+    "CheckOutcome",
     "FounderBilling",
+    "PaymentCheck",
     "PlanCount",
     "active_plan",
     "active_plans_for",
+    "admin_check_payment",
     "founder_billing",
     "plan_counts",
     "add_months",
@@ -116,6 +122,7 @@ async def get_active(databases: Databases, user_id: str, now: datetime | None = 
 # --- the admin dashboard (read-only; the admin API checks the admin list first) -------------
 
 MAX_PAYMENTS_SHOWN = 20
+MAX_AUTOPAY_SHOWN = 10  # autopay setups on the admin founder page
 
 
 async def active_plans_for(
@@ -167,11 +174,12 @@ async def founder_billing(
     """One founder's plan, end date, autopay, tokens and last 20 payments (admin founder page)."""
     now = now or datetime.now(UTC)
     alpha = databases.get("alpha")
-    active, charging, token_rows, order_rows = await asyncio.gather(
+    active, charging, token_rows, order_rows, subscription_rows = await asyncio.gather(
         get_active(databases, user_id, now),
         repository.can_charge(alpha, user_id, now),
         repository.tokens_left(alpha, user_id, now),
         repository.orders_of(alpha, user_id, MAX_PAYMENTS_SHOWN),
+        repository.subscriptions_of(alpha, user_id, MAX_AUTOPAY_SHOWN),
     )
     tokens = []
     for row in token_rows:
@@ -183,7 +191,7 @@ async def founder_billing(
             order_id=row["order_id"],
             plan=row["plan"],
             tokens=int(row["tokens"]),
-            amount_inr=(Decimal(int(row["amount_paise"])) / 100).quantize(Decimal("0.01")),
+            amount_inr=_rupees(row["amount_paise"]),
             status=OrderStatus.PAID if row["status"] == "paid" else OrderStatus.PENDING,
             autopay=row["subscription_id"] is not None,
             created_at=row["created_at"],
@@ -191,6 +199,16 @@ async def founder_billing(
             plan_ends_at=row["plan_ends_at"],
         )
         for row in order_rows
+    ]
+    setups = [
+        AutopayRecord(
+            subscription_id=row["subscription_id"],
+            plan=row["plan"],
+            amount_inr=_rupees(row["amount_paise"]),
+            status=row["status"],
+            created_at=row["created_at"],
+        )
+        for row in subscription_rows
     ]
     return FounderBilling(
         plan=active.plan.id,
@@ -200,7 +218,13 @@ async def founder_billing(
         autopay=any(row["status"] == "active" for row in charging),
         tokens=tokens,
         payments=payments,
+        autopay_setups=setups,
     )
+
+
+def _rupees(amount_paise: object) -> Decimal:
+    """Paise from the database as rupees with 2 places, exactly (no float)."""
+    return (Decimal(int(amount_paise)) / 100).quantize(Decimal("0.01"))
 
 
 async def active_plan(
@@ -469,11 +493,7 @@ async def check_order(
     if row is None:
         return await _check_autopay(databases, gateway, user, order_id, now)
     if row["status"] != "paid" and row["link_id"] is not None:
-        try:
-            state = await gateway.get_link(row["link_id"])
-        except PaymentError as exc:
-            log.warning("payment check failed", extra={"reason": str(exc)})
-            raise _unavailable() from exc
+        state = await _link_state(gateway, row["link_id"])
         if state.paid:
             await _confirm(alpha, state, now)
             row = await repository.get_mine(alpha, user.user_id, order_id) or row
@@ -487,6 +507,70 @@ async def check_order(
         payment_url=None if paid else row["link_url"],
         ends_at=row["plan_ends_at"],
     )
+
+
+async def admin_check_payment(
+    databases: Databases,
+    gateway: PaymentGateway,
+    user_id: str,
+    order_id: str,
+    now: datetime | None = None,
+) -> PaymentCheck:
+    """An admin's "Check with Razorpay" for one founder's order or autopay setup. Asks Razorpay
+    and, if it was paid as the order says, records it the same way as the webhook and the
+    founder's own check (_confirm, _confirm_month). It never starts a plan without a payment
+    Razorpay confirms. 404 if the order is not this founder's."""
+    now = now or datetime.now(UTC)
+    alpha = databases.get("alpha")
+    row = await repository.get_mine(alpha, user_id, order_id)
+    if row is None:
+        return await _admin_check_autopay(databases, gateway, user_id, order_id, now)
+    if row["status"] == "paid":
+        outcome = CheckOutcome.ALREADY_PAID
+    elif row["link_id"] is None:  # the payment page was never made, so nothing can be paid
+        outcome = CheckOutcome.NOT_PAID
+    else:
+        state = await _link_state(gateway, row["link_id"])
+        outcome = await _confirm(alpha, state, now) if state.paid else CheckOutcome.NOT_PAID
+        if outcome is CheckOutcome.NOW_PAID:
+            row = await repository.get_mine(alpha, user_id, order_id) or row
+    return PaymentCheck(order_id=order_id, autopay=False, outcome=outcome,
+                        plan_ends_at=row["plan_ends_at"] if row["status"] == "paid" else None)
+
+
+async def _admin_check_autopay(
+    databases: Databases, gateway: PaymentGateway, user_id: str, subscription_id: str,
+    now: datetime,
+) -> PaymentCheck:
+    alpha = databases.get("alpha")
+    row = await repository.get_my_subscription(alpha, user_id, subscription_id)
+    if row is None:
+        raise ApiError(404, "not_found", "Order not found.")
+    if row["status"] == "ended":
+        outcome = CheckOutcome.ENDED
+    elif row["provider_id"] is None:  # the autopay page was never made
+        outcome = CheckOutcome.NOT_PAID
+    else:
+        try:
+            state = await gateway.get_subscription(row["provider_id"])
+        except PaymentError as exc:
+            log.warning("autopay check failed", extra={"reason": str(exc)})
+            raise _unavailable() from exc
+        outcome = await _confirm_month(alpha, state, now)
+    ends_at = None
+    if outcome in (CheckOutcome.NOW_PAID, CheckOutcome.ALREADY_PAID):
+        ends_at = (await get_active(databases, user_id, now)).ends_at
+    return PaymentCheck(order_id=subscription_id, autopay=True, outcome=outcome,
+                        plan_ends_at=ends_at)
+
+
+async def _link_state(gateway: PaymentGateway, link_id: str) -> PaymentState:
+    """What the provider says about one payment page; 503 when it can't be asked."""
+    try:
+        return await gateway.get_link(link_id)
+    except PaymentError as exc:
+        log.warning("payment check failed", extra={"reason": str(exc)})
+        raise _unavailable() from exc
 
 
 async def _check_autopay(
@@ -541,15 +625,15 @@ async def webhook(
         await _confirm(databases.get("alpha"), state, now)
 
 
-async def _confirm(alpha: Database, state: PaymentState, now: datetime) -> None:
+async def _confirm(alpha: Database, state: PaymentState, now: datetime) -> CheckOutcome:
     """Start the plan, or add the tokens, if the payment matches our order. Safe to call many
-    times."""
+    times. Returns what happened (the admin check shows it; the others ignore it)."""
     row = await repository.get(alpha, state.order_id)
     if row is None:
         log.error("payment for an unknown order")
-        return
+        return CheckOutcome.DOES_NOT_MATCH
     if row["status"] == "paid":
-        return
+        return CheckOutcome.ALREADY_PAID
     if (
         state.payment_id is None
         or state.link_id != row["link_id"]
@@ -557,7 +641,7 @@ async def _confirm(alpha: Database, state: PaymentState, now: datetime) -> None:
         or state.currency != "INR"
     ):
         log.error("payment does not match its order", extra={"order_id": row["order_id"]})
-        return
+        return CheckOutcome.DOES_NOT_MATCH
     if int(row["tokens"]) > 0:
         ends_at = add_months(now, plans.token_for_board(row["plan"]).valid_months)
     else:
@@ -568,33 +652,37 @@ async def _confirm(alpha: Database, state: PaymentState, now: datetime) -> None:
         )
     except DuplicateRowError:  # this payment already paid for another order
         log.error("payment used twice", extra={"order_id": row["order_id"]})
-        return
-    if counted:
-        log.info("payment received", extra={"plan": row["plan"], "tokens": int(row["tokens"])})
+        return CheckOutcome.DOES_NOT_MATCH
+    if not counted:  # another call recorded it a moment ago
+        return CheckOutcome.ALREADY_PAID
+    log.info("payment received", extra={"plan": row["plan"], "tokens": int(row["tokens"])})
+    return CheckOutcome.NOW_PAID
 
 
-async def _confirm_month(alpha: Database, state: SubscriptionState, now: datetime) -> None:
+async def _confirm_month(
+    alpha: Database, state: SubscriptionState, now: datetime
+) -> CheckOutcome:
     """Save a paid month of an autopay plan, or note that autopay ended. Safe to call many
-    times."""
+    times. Returns what happened (the admin check shows it; the others ignore it)."""
     row = await repository.get_by_provider_id(alpha, state.subscription_id)
     if row is None:
         log.error("message about an unknown subscription")
-        return
+        return CheckOutcome.DOES_NOT_MATCH
     subscription_id = row["subscription_id"]
     if state.ended:
         if row["status"] != "ended":
             await repository.set_status(alpha, subscription_id, "ended")
             log.info("autopay ended", extra={"plan": row["plan"]})
-        return
+        return CheckOutcome.ENDED
     if state.payment_id is None or state.paid_until is None:
-        return  # nothing paid yet
+        return CheckOutcome.NOT_PAID  # nothing paid yet
     if (
         row["user_id"] is None  # the account was removed
         or state.amount_paise != int(row["amount_paise"])
         or state.currency != "INR"
     ):
         log.error("autopay charge does not match", extra={"subscription_id": subscription_id})
-        return
+        return CheckOutcome.DOES_NOT_MATCH
     is_new = await repository.add_month(
         alpha, uuid.uuid4().hex, row, state.payment_id, now, state.paid_until
     )
@@ -604,6 +692,9 @@ async def _confirm_month(alpha: Database, state: SubscriptionState, now: datetim
         await repository.set_status(alpha, subscription_id, "active")
     if is_new:
         log.info("autopay month received", extra={"plan": row["plan"]})
+        return CheckOutcome.NOW_PAID
+    # The month was saved before, but a first payment saved only half way was finished just now.
+    return CheckOutcome.NOW_PAID if row["status"] == "created" else CheckOutcome.ALREADY_PAID
 
 
 # --- stopping autopay -------------------------------------------------------------------------

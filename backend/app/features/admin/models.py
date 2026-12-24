@@ -63,6 +63,7 @@ class AdminAction(StrEnum):
     LISTED_FOUNDERS = "listed_founders"
     SEARCHED_FOUNDERS = "searched_founders"  # the search text is never stored
     VIEWED_FOUNDER = "viewed_founder"
+    CHECKED_PAYMENT = "checked_payment"  # Check with Razorpay (slice 2)
 
 
 class ActivityOut(BaseModel):

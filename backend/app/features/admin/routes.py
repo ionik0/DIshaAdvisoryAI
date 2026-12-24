@@ -9,10 +9,12 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Path, Query
 
 from app.core.db import Databases, get_databases
-from app.core.ports import AccountDirectory
+from app.core.ports import AccountDirectory, PaymentGateway
 from app.features.admin import service
 from app.features.admin.config import MAX_OFFSET, SEARCH_PATTERN
 from app.features.admin.models import ActivityOut, FounderDetailOut, FoundersPage, OverviewOut
+from app.features.billing import service as billing
+from app.features.billing.service import PaymentCheck
 from app.features.users.service import CurrentUser
 
 router = APIRouter(prefix="/admin", tags=["admin"])
@@ -21,6 +23,8 @@ Admin = Annotated[CurrentUser, Depends(service.require_admin)]
 Dbs = Annotated[Databases, Depends(get_databases)]
 Accounts = Annotated[AccountDirectory, Depends(service.get_accounts)]
 UserId = Annotated[str, Path(pattern=r"^user_[A-Za-z0-9]{1,59}$")]
+Gateway = Annotated[PaymentGateway, Depends(billing.get_gateway)]
+OrderId = Annotated[str, Path(pattern=r"^[0-9a-f]{32}$")]  # our order or autopay setup ID
 
 
 @router.get("/overview")
@@ -46,6 +50,14 @@ async def founder(admin: Admin, databases: Dbs, accounts: Accounts, user_id: Use
                   ) -> FounderDetailOut:
     """One founder: plan, end date, autopay, tokens and last 20 payments (paid or waiting)."""
     return await service.founder_detail(databases, accounts, admin, user_id)
+
+
+@router.post("/founders/{user_id}/payments/{order_id}/check")
+async def check_payment(
+    admin: Admin, databases: Dbs, gateway: Gateway, user_id: UserId, order_id: OrderId
+) -> PaymentCheck:
+    """Check with Razorpay: records the payment if Razorpay confirms it (never by hand)."""
+    return await service.check_payment(databases, gateway, admin, user_id, order_id)
 
 
 @router.get("/activity")

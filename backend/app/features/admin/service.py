@@ -8,6 +8,9 @@ endpoints can't be probed. Slice 1 is read-only, apart from the activity log:
   there), with each founder's plan, its end date and when they last opened the app.
 - one founder: the same, plus autopay, tokens and their last 20 payments, paid or waiting.
 - activity: which admin listed, searched or viewed founders, and when (never the search text).
+Slice 2 adds "Check with Razorpay" for one of a founder's orders or autopay setups (ANSWERS 124,
+127): it only asks Razorpay and records a payment Razorpay confirms, through billing's own code.
+It never starts a plan by hand.
 Private files and session messages are never shown (kb/CLAUDE.md, ANSWERS 93).
 """
 
@@ -23,7 +26,7 @@ from fastapi import Depends, Request
 
 from app.core.config import Settings, app_settings
 from app.core.db import Databases
-from app.core.ports import AccountDirectory
+from app.core.ports import AccountDirectory, PaymentGateway
 from app.core.security import ApiError
 from app.features.admin import repository
 from app.features.admin.config import MAX_ACTIVITY_SHOWN, PAGE_SIZE
@@ -36,13 +39,14 @@ from app.features.admin.models import (
     OverviewOut,
 )
 from app.features.billing import service as billing
-from app.features.billing.service import FREE
+from app.features.billing.service import FREE, PaymentCheck
 from app.features.businesses import service as businesses
 from app.features.users import service as users
 from app.features.users.service import CurrentUser, current_user
 
 __all__ = [
     "activity",
+    "check_payment",
     "founder_detail",
     "founders_page",
     "get_accounts",
@@ -180,6 +184,24 @@ async def founder_detail(
         businesses=business_count,
         billing=founder_billing,
     )
+
+
+async def check_payment(
+    databases: Databases,
+    gateway: PaymentGateway,
+    admin: CurrentUser,
+    user_id: str,
+    order_id: str,
+    now: datetime | None = None,
+) -> PaymentCheck:
+    """Check with Razorpay: has this founder's order (or autopay setup) been paid? If Razorpay
+    confirms a payment that matches the order, billing records it as the webhook would have.
+    404 if the order is not this founder's. Each check is written to the activity log."""
+    now = now or datetime.now(UTC)
+    result = await billing.admin_check_payment(databases, gateway, user_id, order_id, now)
+    await _record(databases, admin, AdminAction.CHECKED_PAYMENT, user_id, now)
+    log.info("admin payment check", extra={"order_id": order_id, "outcome": result.outcome.value})
+    return result
 
 
 async def activity(databases: Databases) -> list[ActivityOut]:

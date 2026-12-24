@@ -18,10 +18,10 @@ the earlier `stages` feature) -> quotas -> agents -> boardroom + verdicts -> mem
 privacy -> billing -> knowledge (KB connection) -> privacy job calls the KB -> Helpful/Wrong
 feedback on answers -> quick questions (KB `/ask`) -> uploads (KB `/documents`) -> chat language
 rule, Copy and Make a branch -> consultant (included calls requested in the app) -> admin dashboard
-slice 1 (overview, founders list and page, activity log).
+slice 1 (overview, founders list and page, activity log) -> admin slice 2 (Check with Razorpay).
 
 The KB work planned with the user on 2026-12-22 is done, except the side chat (on hold, ANSWERS 111).
-Next: admin slices 2 to 4 (Check with Razorpay, call requests, deletions with Restore; ANSWERS 126).
+Next: admin slices 3 and 4 (call requests, deletions with Restore; ANSWERS 126).
 Paid models wait for the user's choice; voice is on hold. Later: team seats.
 
 ## Not done yet (as of 2026-12-24)
@@ -227,7 +227,7 @@ Each feature folder holds `models.py`, `service.py` (the only entry point for ot
 
 ## Built features
 
-### admin (slice 1: overview, founders, activity log)
+### admin (slice 1: overview, founders, activity log; slice 2: Check with Razorpay)
 The admin dashboard's backend (ANSWERS 119-126). It is a **separate app**, `app/admin_main.py`
 (port 8010 locally), from the same code: the founders' API has no admin routes, so a mistake there
 can't open them. The website is `admin/` (see `admin/README.md`).
@@ -245,7 +245,18 @@ can't open them. The website is `admin/` (see `admin/README.md`).
   autopay, tokens left, and the last 20 payments with amount (Decimal), paid or not yet, paid at and
   plan end. 404 if neither Clerk nor our database knows the ID. No payment links are sent.
 - `GET /api/admin/activity`: the last 50 admin actions, newest first.
-- Activity log: table `admin_activity` records listed, searched and viewed (with the founder's ID).
+- `POST /api/admin/founders/{user_id}/payments/{order_id}/check` (slice 2, ANSWERS 124, 127):
+  Check with Razorpay. `order_id` is one of the founder's orders or autopay setups (32 lower-case
+  hex characters, else 422; another founder's is 404). It asks Razorpay and records the payment
+  only if Razorpay confirms it and it matches the order (amount, INR, payment page), through the
+  same `_confirm` and `_confirm_month` as the webhook. It never starts a plan by hand. Answer:
+  `outcome` `now_paid`, `already_paid`, `not_paid`, `does_not_match` (logged, nothing changed) or
+  `ended`, and `plan_ends_at`; never a payment link. 503 `payments_unavailable` without the
+  Razorpay keys or when Razorpay can't be reached (then nothing is logged as checked).
+- The founder page also lists the founder's Pro monthly autopay setups (at most 10), so a first
+  month Razorpay took but we missed (status `created`) can be checked too.
+- Activity log: table `admin_activity` records listed, searched, viewed and checked a payment
+  (with the founder's ID; the log line also has the order ID and outcome).
   The search text is never stored or logged. When a founder's account is purged, the deletion job
   sets `subject_user_id` to NULL in these rows (needs both developers' review, CLAUDE.md Rule 0).
 - Last seen: `users.last_seen_on` is set when the founders' app loads consent (`GET /api/consent`)
@@ -255,10 +266,13 @@ can't open them. The website is `admin/` (see `admin/README.md`).
   429, 5xx and network errors; anything but a JSON list is an error; names and emails are cut to
   printable text of fixed length (rule 29).
 - Migration `7e2b5d8c3a41` (additive): `users.last_seen_on` with an index, table `admin_activity`.
+  Migration `5b9e1f3c7d20` drops and re-adds the check constraint on `admin_activity.action` to
+  allow `checked_payment` and the planned slice 3 and 4 actions (no rows change; ANSWERS 128).
 - Shared: security middleware and error handlers moved into `app/core/security.install()`, used by
   both apps, so the admin API has exactly the same headers, body limits and error answers.
-- Tests: `tests/features/admin/` (39), `tests/features/users/test_last_seen.py`,
-  `tests/features/billing/test_admin_reads.py`, Clerk lookup tests in `tests/adapters/clerk/`.
+- Tests: `tests/features/admin/` (51), `tests/features/users/test_last_seen.py`,
+  `tests/features/billing/test_admin_reads.py`, `tests/features/billing/test_admin_check.py` (19),
+  Clerk lookup tests in `tests/adapters/clerk/`.
 
 ### consultant
 A founder talks to a human Disha consultant (ANSWERS 113-115). Included calls (Starter 1, Growth 1,

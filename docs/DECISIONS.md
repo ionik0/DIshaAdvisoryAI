@@ -42,6 +42,21 @@ Ask the user before acting on any of these.
     retention). Not decided; nothing is removed for now.
 19. ~~Number check versus simple sums~~ Answered 2026-12-23: code-checked sums (see below).
 
+## 2026-12-24: Admin Check with Razorpay reuses the webhook's code; autopay setups shown
+- **Decision:** "Check with Razorpay" (ANSWERS 124, 127) is the founder's own "Check again" run by an
+  admin for one of that founder's orders or autopay setups: it asks Razorpay and records a payment
+  only through the same `_confirm` / `_confirm_month` the webhook uses, which check the amount, the
+  currency and the payment page, and are safe to run many times. Both now return what happened, so
+  the admin sees "now paid", "already paid", "not paid", "does not match" or "ended".
+- The founder page also lists Pro monthly autopay setups, because a first month that Razorpay took
+  while our webhook was missed leaves no row in the payments list, only a setup still "created".
+- The activity log's allowed actions were widened once for slices 2 to 4 (ANSWERS 128), so the
+  constraint is changed only once.
+- **Why:** one confirmation path means an admin can never record a payment the webhook would have
+  refused, and never start a plan without money Razorpay confirms (rule 25).
+- **Free-tier limits used:** one Razorpay API call per check (reading a payment page or a
+  subscription; Razorpay charges a fee only on payments).
+
 ## 2026-12-24: Admin dashboard: a separate API app and site, admins by Clerk ID, read-only first
 - **Decision:** the admin endpoints run as their own FastAPI app (`backend/app/admin_main.py`, port
   8010 locally) from the same code, and the admin website is its own Next.js project in `admin/`

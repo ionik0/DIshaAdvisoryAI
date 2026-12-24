@@ -68,10 +68,14 @@ A separate website. Top bar: Overview, Founders, Activity, and the Clerk account
   terms". Previous and Next. Each name opens the founder page.
 - **Founder page** (read only): email, Clerk user ID, signed up, accepted the terms, last seen,
   businesses; the plan (started, due date, autopay, tokens left); payments (started, what, amount,
-  "Received" with the date or "Not paid yet", plan end, order ID). A "Check with Razorpay" button
-  for a payment that shows "Not paid yet" comes in slice 2.
+  "Received" with the date or "Not paid yet", plan end, order ID). Each "Not paid yet" payment has
+  **Check with Razorpay** (slice 2); the answer shows above the payments ("Razorpay has this
+  payment. It is now recorded...", "Razorpay has no payment for this yet...", "...does not match
+  this order... Look it up in the Razorpay dashboard"), and the page reloads when a payment was
+  recorded. Below: "Autopay setups (Pro monthly)" (started, plan, each month, status "No month
+  received yet", "On" or "Ended", with **Check with Razorpay** unless ended).
 - **Activity:** when, which admin, what (opened the founders list, searched, opened a founder's
-  page) and which founder.
+  page, checked a payment with Razorpay) and which founder.
 - Someone not on the admin list sees "Not found" on every page.
 
 ## Not yet designed

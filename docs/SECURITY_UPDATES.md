@@ -29,6 +29,21 @@ as any security work (CLAUDE.md rules 21-33). File paths are relative to `backen
 | Dependency vulnerability scanning | Not yet (a new tool needs the user's OK). |
 | Infra hardening (CIS) | Not yet (no infra built). |
 
+## 2026-12-24: Admin dashboard, slice 2 (Check with Razorpay)
+
+No new packages.
+
+| Control | What it does | Files | Standards |
+|---|---|---|---|
+| One confirmation path | The admin check only asks Razorpay and passes its answer to the same `_confirm` / `_confirm_month` as the signed webhook, which check amount, INR and payment page (or subscription) against our record, refuse a payment already used for another order, and are idempotent. There is no way to mark an order paid by hand. | `features/billing/service.py` (`admin_check_payment`) | rule 25; API6 |
+| Ownership | The order is read with `user_id = :user_id` (the founder in the path); another founder's order or autopay setup is 404 and Razorpay is not asked. | `features/billing/service.py`, `features/billing/repository.py` | rule 9, 23; API1 |
+| Input limits | `order_id`: 32 lower-case hex characters; `user_id`: the slice 1 pattern; 422 otherwise, before any query. POST only. | `features/admin/routes.py` | rule 22 |
+| Who may call | Admins on `ADMIN_USER_IDS` only (404 for others, 401 without sign-in), as in slice 1. The founders' API has no such route. | `features/admin/routes.py`, `app/admin_main.py` | rule 23 |
+| Outbound | Razorpay through the existing adapter (HTTPS, timeout, capped retries). Down or no keys gives 503 `payments_unavailable` with no detail. | `app/admin_main.py`, `adapters/razorpay/` | rule 29 |
+| Responses | `PaymentCheck` lists exactly order ID, autopay, outcome and plan end; no payment link. Autopay setups on the founder page carry no link or Razorpay ID. | `features/billing/models.py` | rule 24 |
+| Audit | Each check that reached Razorpay is stored in `admin_activity` (`checked_payment`, admin, founder) and logged as "admin payment check" with the order ID and outcome; a mismatch is also logged as an error by `_confirm`. No personal data in the log. | `features/admin/service.py` | rule 25, 26; CSF DE.CM |
+| Migration (Rule 0) | `5b9e1f3c7d20` drops and re-adds `ck_admin_activity_action` with more allowed actions; no row changes. Approved by the user (ANSWERS 128), SQL printed first, applied only to DISHA_TEST (6 rows before and after). | `migrations/alpha/versions/2026_12_24_5b9e1f3c7d20_admin_activity_more_actions.py` | rule 0 |
+
 ## 2026-12-24: Admin dashboard, slice 1 (read only)
 
 New packages only in the new `admin/` site, at the same versions as `frontend/` (approved, ANSWERS 122).

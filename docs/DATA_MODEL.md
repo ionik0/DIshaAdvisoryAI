@@ -40,7 +40,9 @@ call_requests  (request_id PK, business_id FK, user_id FK, note, status, period_
                 email from Clerk); index (business_id, created_at)
 decisions      (decision_id PK, business_id FK, chat_id, text, follow_up_on, outcome)
 admin_activity (activity_id PK, admin_user_id, action, subject_user_id, created_at)   built 2026-12-24
-                (admin slice 1); action listed_founders|searched_founders|viewed_founder; the
+                (admin slice 1); action listed_founders|searched_founders|viewed_founder|
+                checked_payment (slice 2), and marked_call_done|cancelled_call|restored_business|
+                restored_account allowed for slices 3 and 4 (migration 5b9e1f3c7d20); the
                 search text is never stored; subject_user_id is the founder viewed (NULL once their
                 account is purged); no FK, so a founder's rows never block their deletion; indexes
                 on created_at and subject_user_id

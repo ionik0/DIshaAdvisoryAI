@@ -34,6 +34,22 @@ export type Payment = {
   plan_ends_at: string | null;
 };
 
+export type AutopaySetup = {
+  subscription_id: string;
+  plan: string;
+  amount_inr: string; // each month, a decimal sent as text
+  status: "created" | "active" | "ended"; // created: no month received yet
+  created_at: string;
+};
+
+/** What "Check with Razorpay" found. */
+export type PaymentCheck = {
+  order_id: string;
+  autopay: boolean;
+  outcome: "already_paid" | "now_paid" | "not_paid" | "does_not_match" | "ended";
+  plan_ends_at: string | null;
+};
+
 export type FounderDetail = {
   user_id: string;
   name: string | null;
@@ -51,5 +67,6 @@ export type FounderDetail = {
     autopay: boolean;
     tokens: TokensLeft[];
     payments: Payment[]; // newest first, at most 20
+    autopay_setups: AutopaySetup[]; // Pro monthly, newest first, at most 10
   };
 };

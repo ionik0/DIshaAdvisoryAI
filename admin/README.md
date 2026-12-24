@@ -4,9 +4,9 @@ The admin dashboard website, for the Disha team only. Next.js, with the same pac
 `frontend/` (docs/ANSWERS.md, rows 119-126). It only calls the admin backend
 (`backend/app/admin_main.py`) and never connects to a database.
 
-Built (slice 1, 2026-12-24): Overview, Founders (search and pages), one founder's page (read only)
-and the Activity log. Next: "Check with Razorpay" for a payment, call requests (mark done, cancel),
-then deletions with Restore.
+Built (2026-12-24): slice 1, Overview, Founders (search and pages), one founder's page and the
+Activity log; slice 2, "Check with Razorpay" on a founder's unpaid payments and autopay setups.
+Next: call requests (mark done, cancel), then deletions with Restore.
 
 ```
 admin/src/

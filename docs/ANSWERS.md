@@ -6,6 +6,8 @@ the user answers a question or gives a decision in chat.
 
 | # | Date | Question | Answer | Applied in |
 |---|---|---|---|---|
+| 128 | 2026-12-24 | Rule 0: drop and re-add the check constraint `ck_admin_activity_action` (no rows change; DISHA_TEST only, 6 test rows, no backup) to allow new actions? | **Yes, with future actions:** `checked_payment` plus `marked_call_done`, `cancelled_call`, `restored_business`, `restored_account` for slices 3 and 4. SQL printed first, applied to DISHA_TEST only. | migration `2026_12_24_5b9e1f3c7d20` |
+| 127 | 2026-12-24 | Admin slice 2 plan: Check with Razorpay on unpaid orders and on Pro monthly autopay setups, using the founder's existing check, each check in the activity log? | **Yes, build it** this way (never starts a plan by hand). | backend admin + billing, `admin/` founder page |
 | 126 | 2026-12-24 | Admin dashboard build order? | **Yes:** 1) foundation (admin backend app, sign-in, admin list, activity log, admin/ Next.js project) + overview + founders list with search and a read-only detail page; 2) Check with Razorpay; 3) call requests; 4) deletions with Restore. | `admin/`, backend admin feature |
 | 125 | 2026-12-24 | Admin founders search: Clerk by name or email, or only our own data? | **Search Clerk by name or email** (CLERK_SECRET_KEY); plan and payment details added from our database; nothing new stored. | backend admin feature, `clerk/` adapter |
 | 124 | 2026-12-24 | Admin: how to fix a payment the site missed? | **Check with Razorpay only:** the backend asks Razorpay and starts the plan only if Razorpay says it is paid. No starting a plan by hand. Logged in the activity log. | admin slice 2 |

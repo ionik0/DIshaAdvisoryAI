@@ -19,7 +19,12 @@ from contextlib import asynccontextmanager
 from fastapi import APIRouter, Depends, FastAPI
 
 from app.core.config import Settings, get_settings
-from app.core.container import build_account_directory, build_token_verifier, open_databases
+from app.core.container import (
+    build_account_directory,
+    build_payment_gateway,
+    build_token_verifier,
+    open_databases,
+)
 from app.core.db import Databases
 from app.core.logging import configure_logging
 from app.core.security import install as install_security
@@ -39,15 +44,19 @@ def create_admin_app(settings: Settings | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(api: FastAPI) -> AsyncIterator[None]:
-        """Open the database pools and the Clerk client at startup; close them at shutdown."""
+        """Open the database pools and the Clerk and Razorpay clients at startup; close them at
+        shutdown. Razorpay is used only by Check with Razorpay."""
         api.state.databases = await open_databases(settings)
         api.state.accounts = build_account_directory(settings)
+        api.state.payments = build_payment_gateway(settings)
         try:
             yield
         finally:
             await api.state.databases.close()
             if api.state.accounts is not None:
                 await api.state.accounts.close()
+            if api.state.payments is not None:
+                await api.state.payments.close()
 
     api = FastAPI(
         title=f"{settings.app_name} admin",
@@ -60,6 +69,7 @@ def create_admin_app(settings: Settings | None = None) -> FastAPI:
     api.state.databases = Databases({})  # none until startup opens them
     api.state.token_verifier = build_token_verifier(settings)
     api.state.accounts = None  # opened at startup
+    api.state.payments = None  # opened at startup
 
     install_security(api, settings)  # CORS, SecurityMiddleware and error handlers (rule 28)
 

@@ -80,6 +80,10 @@ async def test_founder_billing_shows_plan_autopay_tokens_and_payments():
              "status": "paid", "subscription_id": "s" * 32, "created_at": PAID,
              "paid_at": PAID, "plan_ends_at": ENDS},
         ],
+        [
+            {"subscription_id": "s" * 32, "plan": "pro_monthly", "amount_paise": 299900,
+             "status": "active", "created_at": PAID},
+        ],
     ])
     out = await service.founder_billing(_dbs(alpha), "user_a", now=NOW)
     assert (out.plan, out.autopay) == ("pro_monthly", True)
@@ -89,8 +93,11 @@ async def test_founder_billing_shows_plan_autopay_tokens_and_payments():
     assert (waiting.status, waiting.amount_inr, waiting.tokens) == ("pending", Decimal("85.50"), 5)
     assert (paid.status, paid.amount_inr, paid.autopay) == ("paid", Decimal("2999.00"), True)
     assert paid.paid_at == PAID.replace(tzinfo=UTC)
+    [setup] = out.autopay_setups
+    assert (setup.subscription_id, setup.status, setup.amount_inr) == ("s" * 32, "active",
+                                                                       Decimal("2999.00"))
+    assert setup.created_at == PAID.replace(tzinfo=UTC)
     # Every query is about this one founder; payment page links are never read.
     for call in alpha.calls:
         assert call.params["user_id"] == "user_a"
-    orders = [c for c in alpha.calls if "FROM plan_orders WHERE user_id" in c.sql]
-    assert orders and all("link_url" not in c.sql for c in orders)
+    assert all("link_url" not in c.sql for c in alpha.calls)

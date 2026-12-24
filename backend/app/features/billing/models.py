@@ -99,6 +99,36 @@ class PaymentRecord(BaseModel):
     plan_ends_at: datetime | None
 
 
+class AutopayRecord(BaseModel):
+    """Admin founder page: one Pro monthly autopay setup. Its paid months are in `payments`; a
+    first month Razorpay took but we missed shows only here, as "created"."""
+
+    subscription_id: str
+    plan: PlanId
+    amount_inr: Decimal  # each month
+    status: Literal["created", "active", "ended"]  # created: no month received yet
+    created_at: datetime
+
+
+class CheckOutcome(StrEnum):
+    """What "Check with Razorpay" found (admin)."""
+
+    ALREADY_PAID = "already_paid"  # we had it already; nothing changed
+    NOW_PAID = "now_paid"  # Razorpay had the payment; the plan, month or tokens are now on
+    NOT_PAID = "not_paid"  # Razorpay has no payment for it
+    DOES_NOT_MATCH = "does_not_match"  # paid, but not as the order says; nothing changed (logged)
+    ENDED = "ended"  # an autopay setup that has ended
+
+
+class PaymentCheck(BaseModel):
+    """The answer to an admin's "Check with Razorpay". Never holds a payment link."""
+
+    order_id: str  # the order or autopay setup checked
+    autopay: bool
+    outcome: CheckOutcome
+    plan_ends_at: datetime | None  # when the plan or tokens end, once paid
+
+
 class FounderBilling(BaseModel):
     """Admin founder page: the plan, its end date, autopay, tokens and the last payments."""
 
@@ -109,6 +139,7 @@ class FounderBilling(BaseModel):
     autopay: bool
     tokens: list[TokensLeft]
     payments: list[PaymentRecord]
+    autopay_setups: list[AutopayRecord]
 
 
 class ActivePlan(BaseModel):

@@ -225,6 +225,17 @@ async def plans_now(alpha: Database, now: datetime, grace_after: datetime) -> li
 async def sales(alpha: Database) -> list[Row]:
     return await alpha.fetch_all(_SALES, {}, limit=40)
 
+_SUBSCRIPTIONS_OF: LiteralString = (
+    "SELECT subscription_id, plan, amount_paise, status, created_at FROM subscriptions "
+    "WHERE user_id = :user_id ORDER BY created_at DESC FETCH FIRST :limit ROWS ONLY"
+)
+
+
+async def subscriptions_of(alpha: Database, user_id: str, limit: int) -> list[Row]:
+    """A founder's autopay setups, newest first (admin founder page)."""
+    rows = await alpha.fetch_all(_SUBSCRIPTIONS_OF, {"user_id": user_id}, limit=limit)
+    return [{**row, "created_at": _from_db(row["created_at"])} for row in rows]
+
 
 async def orders_of(alpha: Database, user_id: str, limit: int) -> list[Row]:
     rows = await alpha.fetch_all(_ORDERS_OF, {"user_id": user_id}, limit=limit)
