@@ -16,6 +16,7 @@ class Kind(StrEnum):
     BOARD_SESSION = "board_session"
     DEEP_RESEARCH = "deep_research"
     QUICK_TASK = "quick_task"
+    CALL = "call"  # an included consultant call (consultant feature)
 
 
 class Reservation(BaseModel):

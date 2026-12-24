@@ -21,6 +21,7 @@ const KIND_TEXT: Record<Kind, string> = {
   board_session: "Board sessions",
   deep_research: "Deep research",
   quick_task: "Quick tasks",
+  call: "Consultant calls",
 };
 
 export function UsageView() {

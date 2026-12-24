@@ -108,6 +108,20 @@ class Settings(BaseSettings):
     kb_api_key: SecretStr = SecretStr("")
     kb_timeout_s: float = Field(default=8.0, gt=0, le=60)  # one /retrieve call
 
+    # Disha's consultant contact, shown on the Personalised Call page (consultant feature). All
+    # empty until Disha gives them (docs/QUESTIONS_FOR_LATER.md row 14); the page then says that
+    # calling turns on later. They become links in the browser, so each has a strict shape: an
+    # Indian mobile number (+91 and 10 digits), a plain email address, and a topmate.io page.
+    consultant_phone: str = Field(default="", pattern=r"^(\+91[6-9][0-9]{9})?$")
+    consultant_email: str = Field(
+        default="",
+        max_length=254,
+        pattern=r"^([A-Za-z0-9._%+-]{1,64}@([A-Za-z0-9-]{1,63}\.)+[A-Za-z]{2,24})?$",
+    )
+    consultant_topmate_url: str = Field(
+        default="", pattern=r"^(https://topmate\.io/[A-Za-z0-9_-]{1,100}(/[A-Za-z0-9_-]{1,100})?)?$"
+    )
+
     # Most businesses one founder may have, so one account can't fill the Alpha DB (API4).
     max_businesses_per_user: int = Field(default=20, ge=1, le=1000)
     # Most sessions one business may have, so empty sessions can't pile up without end (API4).

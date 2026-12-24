@@ -57,7 +57,8 @@ If `pnpm` fails with "Cannot find matching keyid", your corepack is too old. Use
 | `/businesses` | Consent screen, your businesses, New Business form | yes |
 | `/businesses/[id]` | One business: a Quick question box (answered by the KB, uses one quick task), its sessions, its facts (confirm or reject), "Your files" (paid plans: upload, status, flagged lines, remove; checks every 5 s while a file is being read), and "Delete this business" (type its name) | yes, and `KB_URL` for quick questions and files |
 | `/sessions/[id]` | Messages, ask the board with live progress, the verdict, Helpful / Wrong buttons (optional note after Wrong), Copy, and Make a branch (opens a new session copied up to that answer) | yes, and `GROQ_API_KEY` |
-| `/usage` | Sessions and quick tasks used and left, fair use today | yes, and Redis |
+| `/usage` | Sessions, quick tasks and consultant calls used and left, fair use today | yes, and Redis |
+| `/call` | Personalised Call: Disha's contact (Call turns on once the number is set), the plan's included calls left, request a call for a business with an optional note, cancel an open request, and the Topmate link for extra calls | yes |
 | `/account` | Delete my account (type DELETE). No consent needed | yes |
 
 ## Structure

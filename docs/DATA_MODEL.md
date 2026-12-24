@@ -31,12 +31,19 @@ documents      (document_id PK = UUID4 with dashes, business_id FK, file_name, k
                 flagged_json is ASCII JSON up to 4,000 characters; message (300 characters) is
                 the KB's reason when it could not read the file; index (business_id, created_at).
                 The file itself is not kept: the KB holds its passages, private to the business
+call_requests  (request_id PK, business_id FK, user_id FK, note, status, period_start, created_at,
+                closed_at)   built 2026-12-24 (consultant); status requested|done|cancelled; note
+                up to 500 characters; period_start is the allowance period the included call came
+                from, so a cancel gives it back there; no phone or email (Disha reads the sign-in
+                email from Clerk); index (business_id, created_at)
 decisions      (decision_id PK, business_id FK, chat_id, text, follow_up_on, outcome)
 ```
 
 ```
 allowance_usage (user_id FK, kind, period_start, used)   built; PK (user_id, kind, period_start);
-                kind board_session|deep_research|quick_task; Free periods start Monday, India time
+                kind board_session|deep_research|quick_task|call ('call' added 2026-12-24 by
+                dropping and re-adding the check constraint, ANSWERS 116); Free periods start
+                Monday, India time
 model_usage    (usage_id PK, user_id FK, business_id FK, chat_id FK, kind, model, calls,
                 input_tokens, output_tokens, cost_usd, created_at)   built; one row per session and
                 model; cost_usd NUMBER(12,6), NULL only if a model had no price; index
@@ -159,7 +166,7 @@ user and all their businesses) at once. After 30 days the job in `app/features/p
 | DB | Tables, in this order | Key |
 |---|---|---|
 | each sessions DB the business's chats point to | `agent_outputs`, `verdicts`, `messages` | `business_id` |
-| Alpha | `model_usage`, `business_facts`, `documents`, `chats`, then `businesses` (only if still deleted and past 30 days) | `business_id` |
+| Alpha | `model_usage`, `business_facts`, `documents`, `call_requests`, `chats`, then `businesses` (only if still deleted and past 30 days) | `business_id` |
 | Alpha | `plan_orders` and `subscriptions`: rows are kept as payment records; `user_id` and `link_url` are set to NULL, so they no longer point to the person | `user_id` |
 | Alpha, account only | `allowance_usage`, `consent_records`, then the Clerk account, then `users` (same guard) | `user_id` |
 

@@ -9,6 +9,7 @@ import {
   GaugeIcon,
   HouseIcon,
   type LucideIcon,
+  PhoneIcon,
   UserRoundIcon,
 } from "lucide-react";
 import Link from "next/link";
@@ -39,6 +40,7 @@ const WORKSPACE: NavLink[] = [
   { href: "/businesses", label: "Businesses", icon: BriefcaseBusinessIcon, alsoActiveOn: "/sessions" },
   { href: "/plans", label: "Plans", icon: CreditCardIcon },
   { href: "/usage", label: "My usage", icon: GaugeIcon },
+  { href: "/call", label: "Personalised Call", icon: PhoneIcon },
 ];
 
 const ACCOUNT: NavLink[] = [{ href: "/account", label: "Account", icon: UserRoundIcon }];

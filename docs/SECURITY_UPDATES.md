@@ -29,6 +29,20 @@ as any security work (CLAUDE.md rules 21-33). File paths are relative to `backen
 | Dependency vulnerability scanning | Not yet (a new tool needs the user's OK). |
 | Infra hardening (CIS) | Not yet (no infra built). |
 
+## 2026-12-24: Consultant calls
+
+No new packages.
+
+| Control | What it does | Files | Standards |
+|---|---|---|---|
+| Input limits | Body `CallRequestInput` (extends `InputModel`, unknown fields 422): `note` optional, trimmed, at most 500 characters. Business and request IDs are 32 lower-case hex characters (422 otherwise). Request IDs are made by the server (`uuid4`). | `features/consultant/models.py`, `features/consultant/routes.py` | rule 22, 27; API3 |
+| Ownership | Sign-in and consent required. The business is read with its owner (another founder's gives 404). Every `call_requests` query has `business_id = :business_id`; a request of another business gives 404. | `features/consultant/service.py`, `features/consultant/repository.py` | rule 9, 23; API1 |
+| Plan limit | Free 403 before any query; the call is taken atomically from `allowance_usage` (the same MERGE as sessions); used up gives 403 (one-time plans) or 429 with Retry-After (Pro). A failed save gives the call back. A cancel changes the status only from `requested`, then gives the call back, so it is given back once. | `features/consultant/service.py`, `features/quotas/service.py`, `features/quotas/repository.py` | rule 18; API4, API6 |
+| Contact settings | Phone (+91 mobile), email and Topmate link have strict shapes checked at startup; the link must be `https://topmate.io/...` with no query string, so no other site or `javascript:` link can reach the page. Shown as links with `rel="noopener noreferrer"`. | `core/config.py`, `frontend/src/features/consultant/components/CallPage.tsx` | rule 28, 29, 30 |
+| Personal data | No phone or email is stored with a request (ANSWERS 115); the note stays in Alpha (India) and is never sent to a model. The DPDP job deletes a deleted business's `call_requests` before the business row (delete path: both developers review before merge to main). | `features/consultant/`, `features/privacy/repository.py` | rule 0, 10; DPDP |
+| Migration (Rule 0) | `4c7d2e9a1b36` drops and re-adds the check constraint `ck_allowance_usage_kind` to allow `call`; no row changes. Approved by the user (ANSWERS 116) and applied only to the local test schema. | `migrations/alpha/versions/2026_12_24_4c7d2e9a1b36_create_call_requests.py` | rule 0 |
+| Logs | "call requested" with the plan and whether a note was given; "call request cancelled". Never the note. | `features/consultant/service.py` | rule 26 |
+
 ## 2026-12-24: Chat language rule, Copy and Make a branch
 
 No new packages (spaCy is already used by Presidio).

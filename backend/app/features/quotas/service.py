@@ -25,7 +25,8 @@ from app.features.quotas.models import AllowanceOut, FairUseOut, Kind, Reservati
 from app.features.quotas.repository import PeriodStart
 from app.features.users.service import CurrentUser
 
-__all__ = ["Kind", "Reservation", "UsageOut", "refund", "reserve", "usage"]
+__all__ = ["AllowanceOut", "Kind", "Reservation", "UsageOut", "allowance", "refund", "reserve",
+           "usage"]
 
 IST = timezone(timedelta(hours=5, minutes=30))  # India has no daylight saving
 _FAIR_USE_KEEP_S = 2 * 24 * 3600  # a day's counter is kept 2 days, then Redis drops it
@@ -37,6 +38,8 @@ def _limit(plan: Plan, kind: Kind) -> int | None:
         return plan.board_sessions
     if kind is Kind.DEEP_RESEARCH:
         return plan.deep_research
+    if kind is Kind.CALL:
+        return plan.calls
     return plan.quick_tasks
 
 
@@ -45,7 +48,7 @@ def _fair_use_limit(kind: Kind, fair_sessions: int, fair_tasks: int) -> int | No
         return fair_sessions
     if kind is Kind.QUICK_TASK:
         return fair_tasks
-    return None  # deep research is already limited by the plan
+    return None  # deep research and calls are already limited by the plan
 
 
 def week_start(now: datetime) -> date:
@@ -181,6 +184,26 @@ async def _give_back(alpha: Database, taken: Reservation) -> None:
         await repository.give_back(alpha, taken.user_id, taken.kind.value, taken.period_start)
 
 
+async def allowance(
+    databases: Databases,
+    user: CurrentUser,
+    active: ActivePlan,
+    kind: Kind,
+    now: datetime | None = None,
+) -> AllowanceOut:
+    """What the founder has used and has left of one kind this period (one query)."""
+    now = now or datetime.now(UTC)
+    limit = _limit(active.plan, kind)
+    if not limit:  # None: no fixed limit; 0: not in the plan. Nothing is counted either way.
+        left = None if limit is None else 0
+        return AllowanceOut(kind=kind, limit=limit, used=0, left=left, refills_at=None)
+    start, refills_at = _period(active, kind, now)
+    used = await repository.used_in_period(databases.get("alpha"), user.user_id, kind.value, start)
+    return AllowanceOut(
+        kind=kind, limit=limit, used=used, left=max(0, limit - used), refills_at=refills_at
+    )
+
+
 async def usage(
     databases: Databases,
     counters: Counters,
@@ -204,6 +227,7 @@ async def usage(
         board_session_start=_start(periods[Kind.BOARD_SESSION]),
         deep_research_start=_start(periods[Kind.DEEP_RESEARCH]),
         quick_task_start=_start(periods[Kind.QUICK_TASK]),
+        call_start=_start(periods[Kind.CALL]),
     )
     used_by_kind = {row["kind"]: int(row["used"]) for row in rows}
 

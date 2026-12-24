@@ -42,6 +42,23 @@ Ask the user before acting on any of these.
     retention). Not decided; nothing is removed for now.
 19. ~~Number check versus simple sums~~ Answered 2026-12-23: code-checked sums (see below).
 
+## 2026-12-24: Consultant calls: requested in the app, extra calls on Topmate
+- **Decision:** a founder requests an included call in the app (a business and an optional note);
+  one call is taken from the plan (quotas, kind `call`) and saved in `call_requests`. Cancelling an
+  open request gives the call back. Disha is not emailed and no phone or email is stored; Disha
+  sees requests in the admin dashboard (not built yet) and reads the founder's sign-in email from
+  Clerk. Extra calls are booked and paid on Topmate and are not counted (ANSWERS 113-115). Calls
+  are counted in `allowance_usage`, whose check constraint was dropped and added again with
+  `call` (ANSWERS 116).
+- **Why:** Topmate has no API or webhook, so the app can't see bookings there. Counting calls with
+  the other allowances reuses tested code (period, refill, give back) and shows them on My usage.
+  Not storing contact details keeps less personal data and nothing leaves India.
+- **Consequence:** until the admin dashboard is built, nobody at Disha is told about a request;
+  only a founder can close one (cancel). Marking a request done comes with the admin dashboard.
+  Pro yearly's quarterly 60-minute review and priority booking stay catalogue text. The phone,
+  email and Topmate link are settings (`CONSULTANT_PHONE`, `CONSULTANT_EMAIL`,
+  `CONSULTANT_TOPMATE_URL`), empty until Disha gives them (QUESTIONS_FOR_LATER row 14).
+
 ## 2026-12-24: Chat language rule, Copy and Make a branch; side chat on hold
 - **Decision:** a board question or quick question that looks like another language than English
   or Hinglish is refused with a 422 before any model call (ANSWERS 110), using a copy of the KB's

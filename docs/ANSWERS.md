@@ -6,6 +6,11 @@ the user answers a question or gives a decision in chat.
 
 | # | Date | Question | Answer | Applied in |
 |---|---|---|---|---|
+| 117 | 2026-12-24 | Approve the consultant feature? | **Approved; commit and push to dev01.** | backend README "consultant" |
+| 116 | 2026-12-24 | Rule 0: may a migration drop and re-add the check constraint ck_allowance_usage_kind on allowance_usage to allow 'call' (no rows changed)? | **Yes, widen the constraint.** Apply it to the local test schema DISHA_TEST only after showing the SQL. | `backend/migrations/alpha/` |
+| 115 | 2026-12-24 | Consultant: how does Disha reach the founder for a requested call? | **The email the founder signed in with, read from Clerk when needed.** No phone or email is stored with the request. | `backend/app/features/consultant/` |
+| 114 | 2026-12-24 | Consultant: how does Disha find out about a call request? | **No email for now.** Requests are only saved; Disha sees them once the admin dashboard is built. | `backend/app/features/consultant/` |
+| 113 | 2026-12-24 | Consultant: how is an included call used, given Topmate has no API? | **Request in the app:** the founder requests an included call (business plus optional note); one call is taken from the plan and saved as a request; cancelling gives it back. Extra calls go to the Topmate link and are not counted in the app. | `backend/app/features/consultant/`, `backend/app/features/quotas/` |
 | 112 | 2026-12-24 | Approve feature 6 (chat language rule, Copy, Make a branch)? | **Approved; commit and push to dev01.** | backend README "chat language rule, Copy and Make a branch" |
 | 111 | 2026-12-24 | Ask in side chat: a quick task each and not saved, a quick task each and saved, or free with a daily cap? | **On hold:** the user will decide later. Build the rest of feature 6 now. | not built |
 | 110 | 2026-12-24 | Feature 6 (chat language rule, Copy, Make a branch, side chat): one feature or split; what a question in another language gets; what a branch starts with? | **One feature. Refuse other languages the same way as the KB (422 before any model call; Devanagari Hindi refused too). A branch copies the messages up to that answer.** | `backend/app/adapters/presidio/`, `backend/app/features/agents/`, `backend/app/features/verdicts/`, `backend/app/features/sessions/`, `frontend/src/features/boardroom/` |

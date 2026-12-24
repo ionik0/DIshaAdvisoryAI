@@ -225,7 +225,8 @@ def _queue_business_purge(world, sessions_dbs=("sessions",)):
     world.alpha.answers.extend([
         {"business_id": BID},  # still due
         [{"messages_db": name} for name in sessions_dbs],
-        2, 3, 5, 1, 1,  # model_usage, business_facts, documents, chats, businesses
+        2, 3, 5, 2, 1, 1,  # model_usage, business_facts, documents, call_requests, chats,
+        # businesses
     ])
     world.sessions_db.answers.extend([4, 2, 6])  # agent_outputs, verdicts, messages
 
@@ -258,10 +259,11 @@ async def test_a_business_is_removed_everywhere_children_first(world):
 
     assert report.businesses == 1
     assert world.deletes(world.sessions_db) == ["agent_outputs", "verdicts", "messages"]
-    assert world.deletes(world.alpha) == ["model_usage", "business_facts", "documents", "chats",
-                                          "businesses"]
+    assert world.deletes(world.alpha) == ["model_usage", "business_facts", "documents",
+                                          "call_requests", "chats", "businesses"]
     assert report.rows == {"agent_outputs": 4, "verdicts": 2, "messages": 6, "model_usage": 2,
-                           "business_facts": 3, "documents": 5, "chats": 1, "businesses": 1}
+                           "business_facts": 3, "documents": 5, "call_requests": 2, "chats": 1,
+                           "businesses": 1}
     # Every statement is keyed by this one business (Rule 0).
     for call in [*world.alpha.calls, *world.sessions_db.calls]:
         if call.sql.startswith("DELETE"):
@@ -335,9 +337,9 @@ async def test_an_accounts_businesses_go_with_it(world):
     )
 
     assert report.accounts == 1
-    assert world.deletes(world.alpha) == ["model_usage", "business_facts", "documents", "chats",
-                                          "businesses", "allowance_usage", "consent_records",
-                                          "users"]
+    assert world.deletes(world.alpha) == ["model_usage", "business_facts", "documents",
+                                          "call_requests", "chats", "businesses",
+                                          "allowance_usage", "consent_records", "users"]
 
 
 async def test_clerk_failing_keeps_the_user_row_for_the_next_run(world):

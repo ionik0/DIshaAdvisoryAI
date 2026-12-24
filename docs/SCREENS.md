@@ -42,6 +42,10 @@ founder's plan now decides who sits on the boardroom (see [BOARD.md](BOARD.md)).
 "Talk to a Disha consultant". Call card with consultant number and **Call** button (disabled until a real
 number is configured: "Calling turns on once the real number is added"). Contact details card: phone, email,
 and "Share your business name and plan when you get in touch…". Phone and email come from config, not code.
+Built 2026-12-24 (`/call`, ANSWERS 113-115): also "Calls in your plan" (left this period, a business
+picker, an optional note up to 500 characters, **Request my included call**, the business's requests
+with **Cancel** while open) and "Extra call" (₹99, ₹9 with a promo code, **Book on Topmate** once the
+link is set). Free sees "Your plan has no included calls" with a link to the plans page.
 
 ## 7. Buying a plan (first version, not the final design)
 - Plans page: the current plan and its end date, tokens left, a choice of the plans on sale (Starter, Growth,

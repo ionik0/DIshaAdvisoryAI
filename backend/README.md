@@ -17,11 +17,11 @@ Built: calculators -> DB foundation -> users -> consent -> businesses -> session
 the earlier `stages` feature) -> quotas -> agents -> boardroom + verdicts -> memory -> usage ->
 privacy -> billing -> knowledge (KB connection) -> privacy job calls the KB -> Helpful/Wrong
 feedback on answers -> quick questions (KB `/ask`) -> uploads (KB `/documents`) -> chat language
-rule, Copy and Make a branch.
+rule, Copy and Make a branch -> consultant (included calls requested in the app).
 
 The KB work planned with the user on 2026-12-22 is done, except the side chat (on hold, ANSWERS 111).
-Next: paid models (the user decides which) -> consultant (calls per plan, Topmate) -> voice -> admin
-dashboard (folders only so far). Later: team seats.
+Next: paid models (the user decides which) -> voice -> admin dashboard (folders only so far). Later:
+team seats.
 
 ## Not done yet (as of 2026-12-24)
 
@@ -32,7 +32,10 @@ Features not built:
   file with flagged lines must be fixed and uploaded again.
 - **Side chat** (a question about one answer that is not added to the session) is on hold until
   the user decides how it should work (ANSWERS 111).
-- **voice** (Groq Whisper), **consultant** (booking the calls each plan includes).
+- **voice** (Groq Whisper).
+- **consultant**: Disha is not told about a new request until the admin dashboard is built, and
+  only that dashboard will mark a request done. Pro yearly's quarterly review and priority booking
+  are catalogue text. The phone, email and Topmate link wait for Disha.
 - **privacy** is built and reaches the KB, but the daily run of the deletion job (and of `reapply`)
   waits for `infra/`. Uploaded files are not kept in Object Storage, so there is nothing there to
   delete. Old backups roll over on their own; `reapply` covers a restore from one.
@@ -140,6 +143,9 @@ From env vars or `backend/.env` (gitignored). With none set, the app runs as pro
 | `KB_URL` | empty | The KB service (`kb/`), for example `https://kb.internal:8100`. Must be `https://`; development also accepts `http://localhost:` or `http://127.0.0.1:`. Empty: the board answers without the KB |
 | `KB_API_KEY` | empty | The KB's shared signing key (the same `KB_API_KEY` as in `kb/.env`). Set both or neither |
 | `KB_TIMEOUT_S` | `8` | Seconds one KB call may take (one retry on a network error or 5xx) |
+| `CONSULTANT_PHONE` | empty | Disha's consultant number for the Call button, `+91` and a 10-digit mobile number. Empty: the button waits |
+| `CONSULTANT_EMAIL` | empty | Disha's contact email shown on the Personalised Call page |
+| `CONSULTANT_TOPMATE_URL` | empty | Where extra calls are booked, `https://topmate.io/...` only, no query string |
 | `DEV_SIGN_IN` | `false` | Development only: the token `dev` signs in as `user_dev`. Production refuses to start with it on |
 | `MAX_BUSINESSES_PER_USER` | `20` | Most businesses one founder may have (also the list page size) |
 | `MAX_SESSIONS_PER_BUSINESS` | `1000` | Most sessions one business may have |
@@ -215,6 +221,31 @@ Each feature folder holds `models.py`, `service.py` (the only entry point for ot
 `repository.py`, and `routes.py` / `tasks.py` when needed.
 
 ## Built features
+
+### consultant
+A founder talks to a human Disha consultant (ANSWERS 113-115). Included calls (Starter 1, Growth 1,
+Pro 2 a month, Free none) are requested here; extra calls (₹99, ₹9 with a promo code) are booked
+and paid on Topmate, which has no API, so the app does not count them.
+- `GET /api/consultant`: Disha's phone, email and Topmate link (each null until set), the plan's
+  calls per period, how many are left, when they refill (Pro) and the extra call prices.
+- `GET /api/businesses/{business_id}/call-requests`: the business's requests, newest first (at
+  most 20).
+- `POST /api/businesses/{business_id}/call-requests`, body `{"note"?}` (trimmed, at most 500
+  characters; unknown fields 422): takes one included call (quotas, kind `call`) and saves the
+  request. 201. Free 403 `not_in_plan`; used up 403 `plan_used_up` (Starter, Growth) or 429
+  `allowance_used` with Retry-After (Pro); both point to Topmate. A failed save gives the call back.
+- `POST /api/businesses/{business_id}/call-requests/{request_id}/cancel`: cancels an open request
+  and gives the call back to the period it came from. 409 `call_closed` if already closed.
+- All need sign-in and consent; another founder's business or request is 404.
+- Disha is not emailed and no phone or email is stored: Disha will see requests in the admin
+  dashboard and read the founder's sign-in email from Clerk. Status `done` is set there later.
+- Settings: `CONSULTANT_PHONE` (+91 mobile), `CONSULTANT_EMAIL`, `CONSULTANT_TOPMATE_URL`
+  (`https://topmate.io/...` only); all empty by default, checked at startup.
+- Table `call_requests` in Alpha and `call` in `allowance_usage` (migration `4c7d2e9a1b36`, which
+  drops and re-adds the kind check constraint, ANSWERS 116). The privacy deletion job removes a
+  deleted business's requests. Calls also show on `GET /api/quotas/me` (My usage).
+- Logs the plan and whether a note was given; never the note.
+- Frontend: `/call` (Personalised Call in the menu).
 
 ### chat language rule, Copy and Make a branch
 Three small parts in existing features (ANSWERS 110); no new feature folder, table or migration.

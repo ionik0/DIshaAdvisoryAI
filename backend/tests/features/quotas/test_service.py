@@ -274,12 +274,14 @@ async def test_usage():
     result = await service.usage(Databases({"alpha": alpha}), counters, ME, FREE, 10, 30, now=NOW)
 
     assert result.plan == "free"
-    board, deep, quick = result.allowances
+    board, deep, quick, call = result.allowances
     assert (board.kind, board.limit, board.used, board.left) == ("board_session", 3, 2, 1)
     assert board.refills_at.isoformat() == "2026-12-07T00:00:00+05:30"
     assert deep.refills_at is None  # no deep research on Free
     assert (quick.kind, quick.limit, quick.used, quick.left) == ("quick_task", 3, 1, 2)
     assert quick.refills_at.isoformat() == "2026-12-05T00:00:00+05:30"
+    # Free has no included consultant calls.
+    assert (call.kind, call.limit, call.used, call.left, call.refills_at) == ("call", 0, 0, 0, None)
     assert [(f.kind, f.limit_per_day, f.used_today) for f in result.fair_use] == [
         ("board_session", 10, 2),
         ("quick_task", 30, 0),
@@ -291,6 +293,7 @@ async def test_usage():
         "board_session_start": MONDAY,
         "deep_research_start": MONDAY,
         "quick_task_start": TODAY_IST,
+        "call_start": MONDAY,
         "limit": 10,
     }
 

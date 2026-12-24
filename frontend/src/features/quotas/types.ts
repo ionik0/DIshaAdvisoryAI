@@ -1,6 +1,6 @@
 // Shape of GET /api/quotas/me (backend: app/features/quotas/models.py).
 
-export type Kind = "board_session" | "deep_research" | "quick_task";
+export type Kind = "board_session" | "deep_research" | "quick_task" | "call";
 
 export type Allowance = {
   kind: Kind;
