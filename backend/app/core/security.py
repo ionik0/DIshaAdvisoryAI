@@ -1,6 +1,7 @@
 """Security and request logging for every HTTP request, plus safe error responses.
 
-``SecurityMiddleware`` is one thin layer (added once in app/main.py). For each request it:
+``SecurityMiddleware`` is one thin layer, added by install() to both apps (the founders' API in
+app/main.py and the admin API in app/admin_main.py). For each request it:
 1. rejects a body that is too large (413) or a body sent without a length (411); only a file
    upload (POST to UPLOAD_PATH) may be larger, up to UPLOAD_MAX_BODY_BYTES,
 2. gives the request an ID, sent back in the X-Request-ID header,
@@ -17,11 +18,21 @@ import re
 import time
 import uuid
 
-from fastapi import Request
+from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.datastructures import MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
+
+from app.core.config import Settings
+from app.core.db import DatabaseUnavailableError
+from app.core.ports import (
+    AccountDirectoryError,
+    CountersUnavailableError,
+    LLMBusyError,
+    LLMError,
+)
 
 log = logging.getLogger(__name__)
 
@@ -194,3 +205,30 @@ async def service_unavailable(request: Request, exc: Exception) -> JSONResponse:
     request_id = request.state.request_id
     log.warning("service unavailable", extra={"request_id": request_id, "reason": str(exc)})
     return _error(503, "Service temporarily unavailable.", request_id)
+
+
+def install(api: FastAPI, settings: Settings) -> None:
+    """Add the CORS rule, SecurityMiddleware and the error handlers to an app. Both apps call
+    this, so they share one set of protections and nothing is set up twice (rule 28)."""
+    # The last middleware added is the outermost, so SecurityMiddleware sees every request first.
+    if settings.cors_origins:
+        api.add_middleware(
+            CORSMiddleware,
+            allow_origins=settings.cors_origins,
+            allow_methods=["GET", "POST"],
+            allow_headers=["Authorization", "Content-Type"],
+            max_age=600,  # browsers cache the preflight for 10 minutes: fewer round trips
+        )
+    api.add_middleware(
+        SecurityMiddleware,
+        max_body_bytes=settings.max_body_bytes,
+        production=settings.is_production,
+    )
+    api.add_exception_handler(RequestValidationError, validation_error)
+    api.add_exception_handler(DatabaseUnavailableError, service_unavailable)
+    api.add_exception_handler(CountersUnavailableError, service_unavailable)
+    api.add_exception_handler(LLMBusyError, service_unavailable)
+    api.add_exception_handler(LLMError, service_unavailable)
+    api.add_exception_handler(AccountDirectoryError, service_unavailable)  # Clerk down (admin)
+    api.add_exception_handler(NotSignedInError, not_signed_in)
+    api.add_exception_handler(ApiError, api_error)

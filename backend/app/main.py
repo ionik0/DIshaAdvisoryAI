@@ -12,8 +12,6 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastapi import APIRouter, Depends, FastAPI
-from fastapi.exceptions import RequestValidationError
-from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import Settings, get_settings
 from app.core.container import (
@@ -26,18 +24,9 @@ from app.core.container import (
     check_counters,
     open_databases,
 )
-from app.core.db import Databases, DatabaseUnavailableError
+from app.core.db import Databases
 from app.core.logging import configure_logging
-from app.core.ports import CountersUnavailableError, LLMBusyError, LLMError
-from app.core.security import (
-    ApiError,
-    NotSignedInError,
-    SecurityMiddleware,
-    api_error,
-    not_signed_in,
-    service_unavailable,
-    validation_error,
-)
+from app.core.security import install as install_security
 from app.features.agents.routes import router as dev_agents_router
 from app.features.billing.routes import router as billing_router
 from app.features.billing.routes import webhook_router
@@ -105,27 +94,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     api.state.knowledge = None  # opened at startup
     api.state.redactor = build_redactor()
 
-    # The last middleware added is the outermost, so SecurityMiddleware sees every request first.
-    if settings.cors_origins:
-        api.add_middleware(
-            CORSMiddleware,
-            allow_origins=settings.cors_origins,
-            allow_methods=["GET", "POST"],
-            allow_headers=["Authorization", "Content-Type"],
-            max_age=600,  # browsers cache the preflight for 10 minutes: fewer round trips
-        )
-    api.add_middleware(
-        SecurityMiddleware,
-        max_body_bytes=settings.max_body_bytes,
-        production=settings.is_production,
-    )
-    api.add_exception_handler(RequestValidationError, validation_error)
-    api.add_exception_handler(DatabaseUnavailableError, service_unavailable)
-    api.add_exception_handler(CountersUnavailableError, service_unavailable)
-    api.add_exception_handler(LLMBusyError, service_unavailable)
-    api.add_exception_handler(LLMError, service_unavailable)
-    api.add_exception_handler(NotSignedInError, not_signed_in)
-    api.add_exception_handler(ApiError, api_error)
+    install_security(api, settings)  # CORS, SecurityMiddleware and error handlers (rule 28)
 
     # Deny by default (CLAUDE.md rule 23): every router goes inside `protected`, which needs a
     # signed-in user. Only two endpoints are public: the health check, and the payment webhook,

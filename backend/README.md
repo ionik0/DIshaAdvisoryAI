@@ -17,11 +17,12 @@ Built: calculators -> DB foundation -> users -> consent -> businesses -> session
 the earlier `stages` feature) -> quotas -> agents -> boardroom + verdicts -> memory -> usage ->
 privacy -> billing -> knowledge (KB connection) -> privacy job calls the KB -> Helpful/Wrong
 feedback on answers -> quick questions (KB `/ask`) -> uploads (KB `/documents`) -> chat language
-rule, Copy and Make a branch -> consultant (included calls requested in the app).
+rule, Copy and Make a branch -> consultant (included calls requested in the app) -> admin dashboard
+slice 1 (overview, founders list and page, activity log).
 
 The KB work planned with the user on 2026-12-22 is done, except the side chat (on hold, ANSWERS 111).
-Next: paid models (the user decides which) -> voice -> admin dashboard (folders only so far). Later:
-team seats.
+Next: admin slices 2 to 4 (Check with Razorpay, call requests, deletions with Restore; ANSWERS 126).
+Paid models wait for the user's choice; voice is on hold. Later: team seats.
 
 ## Not done yet (as of 2026-12-24)
 
@@ -33,8 +34,8 @@ Features not built:
 - **Side chat** (a question about one answer that is not added to the session) is on hold until
   the user decides how it should work (ANSWERS 111).
 - **voice** (Groq Whisper).
-- **consultant**: Disha is not told about a new request until the admin dashboard is built, and
-  only that dashboard will mark a request done. Pro yearly's quarterly review and priority booking
+- **consultant**: Disha is not told about a new request until the admin dashboard's call requests
+  slice is built, and only that slice will mark a request done. Pro yearly's quarterly review and priority booking
   are catalogue text. The phone, email and Topmate link wait for Disha.
 - **privacy** is built and reaches the KB, but the daily run of the deletion job (and of `reapply`)
   waits for `infra/`. Uploaded files are not kept in Object Storage, so there is nothing there to
@@ -73,6 +74,7 @@ uv run ruff check .                            # lint, including security checks
 
 $env:APP_ENV = "development"                   # once per terminal: turns on /docs
 uv run uvicorn app.main:app --reload --port 8000
+uv run uvicorn app.admin_main:app --reload --port 8010   # the admin API (admin/ site)
 
 uv run alembic --name alpha upgrade head --sql  # print migration SQL, no database needed
 uv run alembic --name alpha upgrade head        # apply migrations to Alpha (needs DB_ALPHA_*)
@@ -131,7 +133,7 @@ From env vars or `backend/.env` (gitignored). With none set, the app runs as pro
 | `FAIR_USE_SESSIONS_PER_DAY` | `10` | Board sessions per founder per day (pricing PDF, Suggested) |
 | `FAIR_USE_QUICK_TASKS_PER_DAY` | `30` | Quick tasks per founder per day (Suggested) |
 | `DAILY_SPEND_LIMIT_USD` | `0` | Most US dollars sessions on paid models may spend per India-time day, all founders together (0 to 1000, 2 decimals). 0 keeps paid models off. Free models are never limited by it |
-| `CLERK_SECRET_KEY` | empty | Clerk secret key (`sk_...`, dashboard, API keys). Used only by the deletion job to delete sign-in accounts. Empty: account deletions wait (logged), everything else works |
+| `CLERK_SECRET_KEY` | empty | Clerk secret key (`sk_...`, dashboard, API keys). Used by the deletion job to delete sign-in accounts, and by the admin API to list and search founders' names and emails. Empty: account deletions wait (logged) and the admin founders pages answer 503; everything else works |
 | `CLERK_API_URL` | `https://api.clerk.com/v1` | Clerk Backend API. Must be `https://` |
 | `CLERK_TIMEOUT_S` | `10` | Seconds one Clerk call may take |
 | `CLERK_MAX_RETRIES` | `2` | Retries on 429, 5xx and network errors (waits at most 30 s) |
@@ -146,6 +148,7 @@ From env vars or `backend/.env` (gitignored). With none set, the app runs as pro
 | `CONSULTANT_PHONE` | empty | Disha's consultant number for the Call button, `+91` and a 10-digit mobile number. Empty: the button waits |
 | `CONSULTANT_EMAIL` | empty | Disha's contact email shown on the Personalised Call page |
 | `CONSULTANT_TOPMATE_URL` | empty | Where extra calls are booked, `https://topmate.io/...` only, no query string |
+| `ADMIN_USER_IDS` | `[]` | Admin API only: the Clerk user IDs allowed in, as a JSON list, for example `["user_abc"]` (at most 20, each `user_...`). Anyone else gets 404. Empty: nobody can use it (logged at startup) |
 | `DEV_SIGN_IN` | `false` | Development only: the token `dev` signs in as `user_dev`. Production refuses to start with it on |
 | `MAX_BUSINESSES_PER_USER` | `20` | Most businesses one founder may have (also the list page size) |
 | `MAX_SESSIONS_PER_BUSINESS` | `1000` | Most sessions one business may have |
@@ -170,14 +173,15 @@ meets: docs/SECURITY_UPDATES.md.
 ```
 backend/
   app/
-    main.py            builds the app: middleware, routers, health check
+    main.py            builds the founders' API: middleware, routers, health check
+    admin_main.py      builds the admin API (admin/ site), a separate app on its own port
     core/              config, logging, formatting, models (InputModel), security,
                        ports.py, container.py, db.py (logical DB names only)
     adapters/          one folder per external service, each with a fake in fake/
       oracle/          python-oracledb pools for alpha, sessions, maint
       groq/            LLM calls (gpt-oss-120b, gpt-oss-20b)
       redis/           cache, rolling window, Celery broker
-      clerk/           verify Clerk session tokens
+      clerk/           verify Clerk session tokens; look up and delete accounts
       kb_client/       HTTP client for the kb/ service
       tavily/          web search
       firecrawl/       page fetch
@@ -206,6 +210,7 @@ backend/
       uploads/         founder documents
       consultant/      Personalised Call requests
       privacy/         DPDP deletion job (only hard-delete path)
+      admin/           admin dashboard: overview, founders, activity log (admin API only)
   migrations/
     runner.py          shared Alembic runner
     alpha/             Alembic for the Alpha DB
@@ -221,6 +226,39 @@ Each feature folder holds `models.py`, `service.py` (the only entry point for ot
 `repository.py`, and `routes.py` / `tasks.py` when needed.
 
 ## Built features
+
+### admin (slice 1: overview, founders, activity log)
+The admin dashboard's backend (ANSWERS 119-126). It is a **separate app**, `app/admin_main.py`
+(port 8010 locally), from the same code: the founders' API has no admin routes, so a mistake there
+can't open them. The website is `admin/` (see `admin/README.md`).
+- Who may call it: a signed-in Clerk user (same Clerk app as founders) whose ID is in
+  `ADMIN_USER_IDS`. Everyone else gets **404** "Not found." (not 403), logged as "admin access denied".
+- `GET /api/admin/overview`: founders (not deleted), new this week, active today (India time),
+  businesses, founders on Free now, and each plan and token board with purchases, founders who
+  bought it and founders on it now, most bought first.
+- `GET /api/admin/founders?q=&offset=`: 20 founders a page, newest first, from Clerk (name, email,
+  sign-up) joined with our data (accepted the terms, last seen, plan, due date, being deleted).
+  `q` (optional) is searched by Clerk in names and emails: 1 to 100 letters, digits, spaces and
+  `@ . + ' - _`, else 422. `offset` 0 to 10,000. 503 `accounts_unavailable` without `CLERK_SECRET_KEY`.
+- `GET /api/admin/founders/{user_id}` (`user_` and up to 59 letters or digits, else 422): one
+  founder, read only: Clerk details, our dates, number of businesses, plan, start, due date,
+  autopay, tokens left, and the last 20 payments with amount (Decimal), paid or not yet, paid at and
+  plan end. 404 if neither Clerk nor our database knows the ID. No payment links are sent.
+- `GET /api/admin/activity`: the last 50 admin actions, newest first.
+- Activity log: table `admin_activity` records listed, searched and viewed (with the founder's ID).
+  The search text is never stored or logged. When a founder's account is purged, the deletion job
+  sets `subject_user_id` to NULL in these rows (needs both developers' review, CLAUDE.md Rule 0).
+- Last seen: `users.last_seen_on` is set when the founders' app loads consent (`GET /api/consent`)
+  for an accepted founder, at most once a day: a Redis key `seen:<user>:<India date>` (kept 2 days)
+  makes later calls that day skip the database. If Redis is down, the day is not recorded (logged).
+- Clerk lookups (`GET /users` with `query` or repeated `user_id`): HTTPS, timeout, capped retries on
+  429, 5xx and network errors; anything but a JSON list is an error; names and emails are cut to
+  printable text of fixed length (rule 29).
+- Migration `7e2b5d8c3a41` (additive): `users.last_seen_on` with an index, table `admin_activity`.
+- Shared: security middleware and error handlers moved into `app/core/security.install()`, used by
+  both apps, so the admin API has exactly the same headers, body limits and error answers.
+- Tests: `tests/features/admin/` (39), `tests/features/users/test_last_seen.py`,
+  `tests/features/billing/test_admin_reads.py`, Clerk lookup tests in `tests/adapters/clerk/`.
 
 ### consultant
 A founder talks to a human Disha consultant (ANSWERS 113-115). Included calls (Starter 1, Growth 1,

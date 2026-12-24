@@ -42,6 +42,29 @@ Ask the user before acting on any of these.
     retention). Not decided; nothing is removed for now.
 19. ~~Number check versus simple sums~~ Answered 2026-12-23: code-checked sums (see below).
 
+## 2026-12-24: Admin dashboard: a separate API app and site, admins by Clerk ID, read-only first
+- **Decision:** the admin endpoints run as their own FastAPI app (`backend/app/admin_main.py`, port
+  8010 locally) from the same code, and the admin website is its own Next.js project in `admin/`
+  with the same package versions as `frontend/` (ANSWERS 122). Admins sign in through the same
+  Clerk app as founders (ANSWERS 121) and are listed by Clerk user ID in `ADMIN_USER_IDS`
+  (ANSWERS 120). Anyone else gets 404, as for another founder's object.
+- **Daily active** = founders whose `users.last_seen_on` is today (India time), written when the
+  founders' app loads consent, at most once a day thanks to a Redis key (ANSWERS 123). Clerk's own
+  "last active" was not used: counting it would need Clerk calls over every founder.
+- **Founder names and emails stay in Clerk.** The list and search ask Clerk (`GET /users`, ANSWERS
+  125) and join our data by user ID in one query of at most 20 IDs. Nothing personal is copied
+  into our database for the dashboard.
+- **Slice 1 is read only** (overview, founders list with search, founder page, activity log). Payment
+  fixes come next and only as "Check with Razorpay" (ANSWERS 124): no starting a plan by hand.
+  Then call requests, then deletions with Restore (ANSWERS 126).
+- **Why:** a separate app means a bug in the founders' API can never expose admin routes, and the
+  admin API can later get its own limited database login. Same Clerk app: no second sign-in system
+  to run (zero budget). Read only first: the riskiest actions (payments, deletions) come one at a
+  time, each with its own review.
+- **Free-tier limits used:** Clerk Backend API calls on the free plan (one per founders page or
+  search, one per founder page; its rate limit is met with capped retries), one Redis key per
+  founder per day, a second Vercel project on the free plan.
+
 ## 2026-12-24: Consultant calls: requested in the app, extra calls on Topmate
 - **Decision:** a founder requests an included call in the app (a business and an optional note);
   one call is taken from the plan (quotas, kind `call`) and saved in `call_requests`. Cancelling an

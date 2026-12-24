@@ -29,6 +29,26 @@ as any security work (CLAUDE.md rules 21-33). File paths are relative to `backen
 | Dependency vulnerability scanning | Not yet (a new tool needs the user's OK). |
 | Infra hardening (CIS) | Not yet (no infra built). |
 
+## 2026-12-24: Admin dashboard, slice 1 (read only)
+
+New packages only in the new `admin/` site, at the same versions as `frontend/` (approved, ANSWERS 122).
+No new backend packages.
+
+| Control | What it does | Files | Standards |
+|---|---|---|---|
+| Separate app | The admin routes exist only in `app/admin_main.py`; the founders' API (`app/main.py`) never mounts them. Both apps share one `install()` for security headers, body limits, request IDs, CORS and error answers, so nothing is duplicated or skipped. | `app/admin_main.py`, `core/security.py`, `app/main.py` | rule 23, 28; ASVS V4 |
+| Admin list, deny by default | Every admin route depends on `require_admin`: a valid Clerk token whose user ID is in `ADMIN_USER_IDS` (at most 20, each `user_...`, checked at startup). Anyone else gets 404 "Not found.", the same as a missing page, so the admin API can't be found by probing. An empty list lets nobody in and is logged at startup. | `features/admin/service.py`, `features/admin/routes.py`, `core/config.py` | rule 23; API1, API5 |
+| Input limits | `q`: 1 to 100 characters, letters, digits, spaces and `@ . + ' - _` only (422 otherwise). `offset`: 0 to 10,000. `user_id` in the path: `user_` and 1 to 59 letters or digits. Clerk lookups by ID re-check each ID and send at most 100. | `features/admin/config.py`, `features/admin/routes.py`, `adapters/clerk/accounts.py` | rule 22; API4 |
+| SQL | The founders' IDs from Clerk are bound one per variable (`:u0` to `:u19`, unused ones NULL), never joined into SQL text; every list query ends with `FETCH FIRST :limit ROWS ONLY`. | `features/users/repository.py`, `features/billing/repository.py` | rule 21, 36 |
+| Clerk calls | HTTPS only, the shared timeout, capped retries on 429, 5xx and network errors. A reply that is not a JSON list is an error (503 to the admin). Names and emails are kept to printable characters and cut to a fixed length before use (untrusted input). | `adapters/clerk/accounts.py` | rule 29; ASVS V12 |
+| Responses | Exact Pydantic models; amounts are `Decimal`; Razorpay payment links are never sent to the admin site. | `features/admin/models.py`, `features/billing/models.py` | rule 24, 25 |
+| Activity log, logs | Each list, search and founder view is stored in `admin_activity` (admin ID, action, founder ID if one was viewed) and logged as "admin action" with the action only. The search text is never stored or logged. Denied calls are logged as "admin access denied". | `features/admin/service.py`, `features/admin/repository.py` | rule 26; CSF DE.CM |
+| Personal data | Names and emails stay in Clerk and are read on each request, not copied. When a founder's account is purged, the DPDP job sets `subject_user_id` to NULL in `admin_activity` before the user row goes (delete path: both developers review before merge to main). | `features/privacy/repository.py`, `features/privacy/service.py` | rule 0, 10; DPDP |
+| Last seen | Written once a day at most, gated by a Redis key that includes the user ID and the India date; the UPDATE has `WHERE user_id = :user_id` and only moves the date forward. | `features/users/service.py`, `features/users/repository.py`, `features/consent/routes.py` | rule 9, 35 |
+| Admin site | Every page needs Clerk sign-in (`proxy.ts`); the backend checks the admin list on every call anyway. Pages carry `noindex, nofollow`; no `X-Powered-By`. | `admin/src/proxy.ts`, `admin/src/app/layout.tsx`, `admin/next.config.ts` | ASVS V14 |
+| Frontend fix | `/call` (Personalised Call) now needs sign-in in the founders' `proxy.ts`, like the other founder pages. The backend already refused its API calls without a token. | `frontend/src/proxy.ts` | rule 23 |
+| Migration | `7e2b5d8c3a41` is additive only (one column, one table, indexes). Applied only to the local test schema. | `migrations/alpha/versions/2026_12_24_7e2b5d8c3a41_admin_last_seen_and_activity.py` | rule 0 |
+
 ## 2026-12-24: Consultant calls
 
 No new packages.

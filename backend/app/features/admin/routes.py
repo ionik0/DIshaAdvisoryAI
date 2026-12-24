@@ -1,0 +1,54 @@
+"""/api/admin/*: the admin dashboard (admin API only, app/admin_main.py). Every endpoint needs a
+signed-in person on the admin list (require_admin, set on the whole router); anyone else gets 404.
+"""
+
+from __future__ import annotations
+
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Path, Query
+
+from app.core.db import Databases, get_databases
+from app.core.ports import AccountDirectory
+from app.features.admin import service
+from app.features.admin.config import MAX_OFFSET, SEARCH_PATTERN
+from app.features.admin.models import ActivityOut, FounderDetailOut, FoundersPage, OverviewOut
+from app.features.users.service import CurrentUser
+
+router = APIRouter(prefix="/admin", tags=["admin"])
+
+Admin = Annotated[CurrentUser, Depends(service.require_admin)]
+Dbs = Annotated[Databases, Depends(get_databases)]
+Accounts = Annotated[AccountDirectory, Depends(service.get_accounts)]
+UserId = Annotated[str, Path(pattern=r"^user_[A-Za-z0-9]{1,59}$")]
+
+
+@router.get("/overview")
+async def overview(admin: Admin, databases: Dbs) -> OverviewOut:
+    """Founders (total, new this week, active today), businesses, and plans bought."""
+    return await service.overview(databases)
+
+
+@router.get("/founders")
+async def founders(
+    admin: Admin,
+    databases: Dbs,
+    accounts: Accounts,
+    q: Annotated[str | None, Query(pattern=SEARCH_PATTERN)] = None,
+    offset: Annotated[int, Query(ge=0, le=MAX_OFFSET)] = 0,
+) -> FoundersPage:
+    """20 founders, newest first, or those whose name, email or ID contains `q`."""
+    return await service.founders_page(databases, accounts, admin, q, offset)
+
+
+@router.get("/founders/{user_id}")
+async def founder(admin: Admin, databases: Dbs, accounts: Accounts, user_id: UserId
+                  ) -> FounderDetailOut:
+    """One founder: plan, end date, autopay, tokens and last 20 payments (paid or waiting)."""
+    return await service.founder_detail(databases, accounts, admin, user_id)
+
+
+@router.get("/activity")
+async def activity(admin: Admin, databases: Dbs) -> list[ActivityOut]:
+    """The newest 50 things admins did."""
+    return await service.activity(databases)

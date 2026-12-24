@@ -370,8 +370,29 @@ class AccountDirectoryError(Exception):
     """The sign-in provider refused or could not be reached. The caller tries again later."""
 
 
+@dataclass(frozen=True)
+class Account:
+    """One sign-in account, as the admin dashboard shows it. Name and email stay in the sign-in
+    provider; they are read when needed and never stored by us."""
+
+    user_id: str
+    name: str | None
+    email: str | None
+    signed_up_at: datetime | None
+
+
 class AccountDirectory(ABC):
     """The founders' sign-in accounts (Clerk today): name, email and password live there."""
+
+    @abstractmethod
+    async def find_accounts(self, query: str | None, limit: int, offset: int) -> list[Account]:
+        """Accounts whose name, email or ID contains `query` (all accounts when None), newest
+        first. Raises AccountDirectoryError if the provider can't be reached."""
+
+    @abstractmethod
+    async def get_accounts(self, user_ids: list[str]) -> list[Account]:
+        """The accounts with these IDs (at most 100); a missing one is left out. Raises
+        AccountDirectoryError if the provider can't be reached."""
 
     @abstractmethod
     async def delete_account(self, user_id: str) -> None:

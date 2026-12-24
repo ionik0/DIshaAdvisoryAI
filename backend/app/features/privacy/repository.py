@@ -212,6 +212,10 @@ _UNLINK_PAYMENTS: LiteralString = (
 _UNLINK_SUBSCRIPTIONS: LiteralString = (
     "UPDATE subscriptions SET user_id = NULL, link_url = NULL WHERE user_id = :user_id"
 )
+# The admin activity log keeps what an admin did, but no longer says about whom.
+_UNLINK_ADMIN_ACTIVITY: LiteralString = (
+    "UPDATE admin_activity SET subject_user_id = NULL WHERE subject_user_id = :user_id"
+)
 
 _DELETE_USER: LiteralString = (
     "DELETE FROM users WHERE user_id = :user_id "
@@ -228,6 +232,11 @@ async def unlink_payments(alpha: Database, user_id: str) -> int:
     """Remove the person from their payments and subscriptions. Returns how many payments."""
     await alpha.execute(_UNLINK_SUBSCRIPTIONS, {"user_id": user_id})
     return await alpha.execute(_UNLINK_PAYMENTS, {"user_id": user_id})
+
+
+async def unlink_admin_activity(alpha: Database, user_id: str) -> int:
+    """Remove the person from the admin activity log. Returns how many entries."""
+    return await alpha.execute(_UNLINK_ADMIN_ACTIVITY, {"user_id": user_id})
 
 
 async def delete_user(alpha: Database, user_id: str, cutoff: datetime) -> int:

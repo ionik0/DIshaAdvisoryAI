@@ -17,6 +17,7 @@ const needsSignIn = createRouteMatcher([
   "/sessions(.*)",
   "/usage(.*)",
   "/account(.*)",
+  "/call(.*)",
   "/plans/paid(.*)",
 ]);
 

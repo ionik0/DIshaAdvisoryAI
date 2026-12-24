@@ -6,6 +6,7 @@ no cross-origin access, HSTS on). Local development sets APP_ENV=development.
 
 from __future__ import annotations
 
+import re
 from decimal import Decimal
 from functools import lru_cache
 from typing import Literal
@@ -122,6 +123,11 @@ class Settings(BaseSettings):
         default="", pattern=r"^(https://topmate\.io/[A-Za-z0-9_-]{1,100}(/[A-Za-z0-9_-]{1,100})?)?$"
     )
 
+    # The Disha team members who may use the admin API (app/admin_main.py), as a JSON list of
+    # Clerk user IDs (ANSWERS 120). Empty: nobody is an admin (fail closed). The admin API
+    # checks it on every request; the founders' API never reads it.
+    admin_user_ids: list[str] = Field(default=[], max_length=20)
+
     # Most businesses one founder may have, so one account can't fill the Alpha DB (API4).
     max_businesses_per_user: int = Field(default=20, ge=1, le=1000)
     # Most sessions one business may have, so empty sessions can't pile up without end (API4).
@@ -141,6 +147,9 @@ class Settings(BaseSettings):
             raise ValueError("CLERK_API_URL must start with https://.")
         self._check_payments()
         self._check_knowledge_base()
+        for admin_id in self.admin_user_ids:
+            if not re.fullmatch(r"user_[A-Za-z0-9]{1,59}", admin_id):
+                raise ValueError("ADMIN_USER_IDS must list Clerk user IDs (user_...).")
         if not self.is_production:
             return self
         if self.dev_sign_in:

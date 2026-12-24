@@ -23,6 +23,8 @@ __all__ = [
     "BusinessInput",
     "BusinessOut",
     "FormOptions",
+    "count_all",
+    "count_of_owner",
     "create",
     "form_options",
     "get",
@@ -61,6 +63,17 @@ async def create(
         paying_users=data.paying_users,
         created_at=created_at,
     )
+
+
+async def count_all(databases: Databases) -> int:
+    """Businesses not deleted, across all founders (admin overview)."""
+    return await repository.count_all(databases.get("alpha"))
+
+
+async def count_of_owner(databases: Databases, user_id: str) -> int:
+    """One founder's businesses that are not deleted (admin founder page). No names: the admin
+    page doesn't need them."""
+    return await repository.count_active(databases.get("alpha"), user_id)
 
 
 async def list_mine(databases: Databases, user: CurrentUser, limit: int) -> list[BusinessOut]:

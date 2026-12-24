@@ -149,6 +149,92 @@ async def active(
     return _read(await alpha.fetch_one(_ACTIVE, params))
 
 
+# --- the admin dashboard ----------------------------------------------------------------------
+# Read-only. The admin API checks the admin list before any of these run.
+
+# The plan each of up to 20 founders is on: the same rule as _ACTIVE (keep the two conditions the
+# same), with each founder's latest purchase picked by ROW_NUMBER, all in one query. The 20 bind
+# names are written out so the SQL never changes; an unused one is NULL and matches nothing.
+MAX_IDS = 20
+_ACTIVE_FOR_IDS: LiteralString = (
+    "SELECT user_id, plan, paid_at, plan_ends_at FROM ("
+    "SELECT o.user_id, o.plan, o.paid_at, o.plan_ends_at, "
+    "ROW_NUMBER() OVER (PARTITION BY o.user_id ORDER BY o.paid_at DESC) AS rn "
+    "FROM plan_orders o WHERE o.user_id IN ("
+    ":u0, :u1, :u2, :u3, :u4, :u5, :u6, :u7, :u8, :u9, "
+    ":u10, :u11, :u12, :u13, :u14, :u15, :u16, :u17, :u18, :u19) "
+    "AND o.status = 'paid' AND o.tokens = 0 AND (o.plan_ends_at > :now "
+    "OR (o.plan_ends_at > :grace_after AND EXISTS (SELECT 1 FROM subscriptions s "
+    "WHERE s.subscription_id = o.subscription_id AND s.status = 'active')))"
+    ") WHERE rn = 1 FETCH FIRST :limit ROWS ONLY"
+)
+
+# How many founders are on each paid plan right now (same rule as _ACTIVE).
+_PLANS_NOW: LiteralString = (
+    "SELECT plan, COUNT(*) AS founders FROM ("
+    "SELECT o.plan, ROW_NUMBER() OVER (PARTITION BY o.user_id ORDER BY o.paid_at DESC) AS rn "
+    "FROM plan_orders o WHERE o.user_id IS NOT NULL "
+    "AND o.status = 'paid' AND o.tokens = 0 AND (o.plan_ends_at > :now "
+    "OR (o.plan_ends_at > :grace_after AND EXISTS (SELECT 1 FROM subscriptions s "
+    "WHERE s.subscription_id = o.subscription_id AND s.status = 'active')))"
+    ") WHERE rn = 1 GROUP BY plan FETCH FIRST :limit ROWS ONLY"
+)
+
+# Every paid purchase ever, by plan or token board: how many founders bought it and how often.
+# A deleted founder's purchases have no user_id any more; they still count as purchases.
+_SALES: LiteralString = (
+    "SELECT plan, CASE WHEN tokens = 0 THEN 'plan' ELSE 'tokens' END AS kind, "
+    "COUNT(DISTINCT user_id) AS founders, COUNT(*) AS purchases, SUM(tokens) AS tokens "
+    "FROM plan_orders WHERE status = 'paid' "
+    "GROUP BY plan, CASE WHEN tokens = 0 THEN 'plan' ELSE 'tokens' END "
+    "FETCH FIRST :limit ROWS ONLY"
+)
+
+_ORDERS_OF: LiteralString = (
+    "SELECT order_id, plan, tokens, amount_paise, status, subscription_id, created_at, paid_at, "
+    "plan_ends_at FROM plan_orders WHERE user_id = :user_id "
+    "ORDER BY created_at DESC FETCH FIRST :limit ROWS ONLY"
+)
+
+
+def id_params(user_ids: list[str]) -> dict[str, object]:
+    """Binds :u0 to :u19 for an IN list of up to 20 user IDs (unused ones are NULL)."""
+    if len(user_ids) > MAX_IDS:
+        raise ValueError("At most 20 user IDs at once.")
+    params: dict[str, object] = {f"u{i}": None for i in range(MAX_IDS)}
+    for i, user_id in enumerate(user_ids):
+        params[f"u{i}"] = user_id
+    return params
+
+
+async def active_for_ids(
+    alpha: Database, user_ids: list[str], now: datetime, grace_after: datetime
+) -> list[Row]:
+    if not user_ids:
+        return []
+    params = {**id_params(user_ids), "now": to_db(now), "grace_after": to_db(grace_after)}
+    rows = await alpha.fetch_all(_ACTIVE_FOR_IDS, params, limit=MAX_IDS)
+    return [row for row in (_read(row) for row in rows) if row is not None]
+
+
+async def plans_now(alpha: Database, now: datetime, grace_after: datetime) -> list[Row]:
+    params = {"now": to_db(now), "grace_after": to_db(grace_after)}
+    return await alpha.fetch_all(_PLANS_NOW, params, limit=20)
+
+
+async def sales(alpha: Database) -> list[Row]:
+    return await alpha.fetch_all(_SALES, {}, limit=40)
+
+
+async def orders_of(alpha: Database, user_id: str, limit: int) -> list[Row]:
+    rows = await alpha.fetch_all(_ORDERS_OF, {"user_id": user_id}, limit=limit)
+    return [
+        {**row, "created_at": _from_db(row["created_at"]), "paid_at": _from_db(row["paid_at"]),
+         "plan_ends_at": _from_db(row["plan_ends_at"])}
+        for row in rows
+    ]
+
+
 # --- tokens -----------------------------------------------------------------------------------
 
 _TOKENS_LEFT: LiteralString = (

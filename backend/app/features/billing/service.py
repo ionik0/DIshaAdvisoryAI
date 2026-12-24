@@ -28,6 +28,7 @@ import calendar
 import logging
 import uuid
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from typing import Annotated
 
 from fastapi import Depends, Request
@@ -57,9 +58,12 @@ from app.features.billing.models import (
     BuyInput,
     BuyTokensInput,
     CheckoutOut,
+    FounderBilling,
     MyPlanOut,
     OrderOut,
     OrderStatus,
+    PaymentRecord,
+    PlanCount,
     TokensLeft,
 )
 from app.features.consent.service import require_consent
@@ -70,7 +74,12 @@ from app.features.users.service import CurrentUser
 __all__ = [
     "FREE",
     "ActivePlan",
+    "FounderBilling",
+    "PlanCount",
     "active_plan",
+    "active_plans_for",
+    "founder_billing",
+    "plan_counts",
     "add_months",
     "buy_plan",
     "buy_tokens",
@@ -101,6 +110,96 @@ async def get_active(databases: Databases, user_id: str, now: datetime | None = 
         return FREE
     return ActivePlan(
         plan=plans.get_plan(row["plan"]), started_at=row["paid_at"], ends_at=row["plan_ends_at"]
+    )
+
+
+# --- the admin dashboard (read-only; the admin API checks the admin list first) -------------
+
+MAX_PAYMENTS_SHOWN = 20
+
+
+async def active_plans_for(
+    databases: Databases, user_ids: list[str], now: datetime | None = None
+) -> dict[str, ActivePlan]:
+    """The plan each of up to 20 founders is on, in one query. A founder missing from the
+    result is on Free."""
+    now = now or datetime.now(UTC)
+    rows = await repository.active_for_ids(
+        databases.get("alpha"), user_ids, now, now - AUTOPAY_GRACE
+    )
+    return {
+        row["user_id"]: ActivePlan(
+            plan=plans.get_plan(row["plan"]), started_at=row["paid_at"],
+            ends_at=row["plan_ends_at"],
+        )
+        for row in rows
+    }
+
+
+async def plan_counts(databases: Databases, now: datetime | None = None) -> list[PlanCount]:
+    """Each paid plan and token board: founders on it now, founders who bought it, purchases.
+    Most bought first."""
+    now = now or datetime.now(UTC)
+    alpha = databases.get("alpha")
+    now_rows, sale_rows = await asyncio.gather(
+        repository.plans_now(alpha, now, now - AUTOPAY_GRACE), repository.sales(alpha)
+    )
+    on_now = {row["plan"]: int(row["founders"]) for row in now_rows}
+    counts = [
+        PlanCount(
+            plan=row["plan"],
+            plan_name=plans.get_plan(row["plan"]).name,
+            kind=row["kind"],
+            on_it_now=on_now.get(row["plan"], 0) if row["kind"] == "plan" else 0,
+            founders=int(row["founders"] or 0),
+            purchases=int(row["purchases"] or 0),
+            tokens=int(row["tokens"] or 0),
+        )
+        for row in sale_rows
+    ]
+    counts.sort(key=lambda count: count.purchases, reverse=True)
+    return counts
+
+
+async def founder_billing(
+    databases: Databases, user_id: str, now: datetime | None = None
+) -> FounderBilling:
+    """One founder's plan, end date, autopay, tokens and last 20 payments (admin founder page)."""
+    now = now or datetime.now(UTC)
+    alpha = databases.get("alpha")
+    active, charging, token_rows, order_rows = await asyncio.gather(
+        get_active(databases, user_id, now),
+        repository.can_charge(alpha, user_id, now),
+        repository.tokens_left(alpha, user_id, now),
+        repository.orders_of(alpha, user_id, MAX_PAYMENTS_SHOWN),
+    )
+    tokens = []
+    for row in token_rows:
+        token = plans.token_for_board(row["plan"])
+        tokens.append(TokensLeft(token=token.id, name=token.name, left=int(row["tokens_left"]),
+                                 first_ends_at=row["first_ends_at"]))
+    payments = [
+        PaymentRecord(
+            order_id=row["order_id"],
+            plan=row["plan"],
+            tokens=int(row["tokens"]),
+            amount_inr=(Decimal(int(row["amount_paise"])) / 100).quantize(Decimal("0.01")),
+            status=OrderStatus.PAID if row["status"] == "paid" else OrderStatus.PENDING,
+            autopay=row["subscription_id"] is not None,
+            created_at=row["created_at"],
+            paid_at=row["paid_at"],
+            plan_ends_at=row["plan_ends_at"],
+        )
+        for row in order_rows
+    ]
+    return FounderBilling(
+        plan=active.plan.id,
+        plan_name=active.plan.name,
+        started_at=active.started_at,
+        ends_at=active.ends_at,
+        autopay=any(row["status"] == "active" for row in charging),
+        tokens=tokens,
+        payments=payments,
     )
 
 

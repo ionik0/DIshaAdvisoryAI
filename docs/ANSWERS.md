@@ -6,6 +6,15 @@ the user answers a question or gives a decision in chat.
 
 | # | Date | Question | Answer | Applied in |
 |---|---|---|---|---|
+| 126 | 2026-12-24 | Admin dashboard build order? | **Yes:** 1) foundation (admin backend app, sign-in, admin list, activity log, admin/ Next.js project) + overview + founders list with search and a read-only detail page; 2) Check with Razorpay; 3) call requests; 4) deletions with Restore. | `admin/`, backend admin feature |
+| 125 | 2026-12-24 | Admin founders search: Clerk by name or email, or only our own data? | **Search Clerk by name or email** (CLERK_SECRET_KEY); plan and payment details added from our database; nothing new stored. | backend admin feature, `clerk/` adapter |
+| 124 | 2026-12-24 | Admin: how to fix a payment the site missed? | **Check with Razorpay only:** the backend asks Razorpay and starts the plan only if Razorpay says it is paid. No starting a plan by hand. Logged in the activity log. | admin slice 2 |
+| 123 | 2026-12-24 | Admin overview: what counts as a daily active user? | **Last-seen day per founder:** a `last_seen_on` date on the founder's row, written at most once a day; active today = used the app today. Today's count only, no history. | `users` feature, backend admin feature |
+| 122 | 2026-12-24 | Where do the admin pages live? | **A new Next.js project in `admin/`** with the same package versions as `frontend/`; `pnpm install` in `admin/` approved. | `admin/` |
+| 121 | 2026-12-24 | How do admins sign in? | **The same Clerk application as founders;** the backend checks the admin list on every request. | backend admin feature |
+| 120 | 2026-12-24 | Who counts as an admin? | **A setting with Clerk user IDs (`ADMIN_USER_IDS`);** empty means nobody. | `app/core/config.py` |
+| 119 | 2026-12-24 | Admin dashboard: what should the first slice show? | **All users visible: total users, daily active users, most bought plans, and a users list to scroll or search, showing each user's plan, due date and whether their plan payment was received. A way to confirm a payment when a user paid but the site shows no plan (should not happen, but just in case). "And similar features like these."** | `admin/`, backend admin feature |
+| 118 | 2026-12-24 | (said in chat) Next feature after consultant? | **Hold the voice feature for now; build the next one** (the admin dashboard, since paid models wait for the model choice). | backend README build order |
 | 117 | 2026-12-24 | Approve the consultant feature? | **Approved; commit and push to dev01.** | backend README "consultant" |
 | 116 | 2026-12-24 | Rule 0: may a migration drop and re-add the check constraint ck_allowance_usage_kind on allowance_usage to allow 'call' (no rows changed)? | **Yes, widen the constraint.** Apply it to the local test schema DISHA_TEST only after showing the SQL. | `backend/migrations/alpha/` |
 | 115 | 2026-12-24 | Consultant: how does Disha reach the founder for a requested call? | **The email the founder signed in with, read from Clerk when needed.** No phone or email is stored with the request. | `backend/app/features/consultant/` |

@@ -37,6 +37,15 @@ _GET: LiteralString = (
 )
 
 
+# Admin overview only (the admin API checks the admin list first).
+_COUNT_ALL: LiteralString = "SELECT COUNT(*) AS n FROM businesses WHERE deleted_at IS NULL"
+
+
+async def count_all(alpha: Database) -> int:
+    row = await alpha.fetch_one(_COUNT_ALL, {})
+    return int(row["n"]) if row is not None else 0
+
+
 async def count_active(alpha: Database, user_id: str) -> int:
     row = await alpha.fetch_one(_COUNT, {"user_id": user_id})
     return int(row["n"]) if row else 0

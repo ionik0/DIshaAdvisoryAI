@@ -405,6 +405,8 @@ async def _purge_account(
 
     unlinked = await repository.unlink_payments(alpha, user_id)
     report.add_rows("plan_orders (person removed)", unlinked)
+    unlinked = await repository.unlink_admin_activity(alpha, user_id)
+    report.add_rows("admin_activity (person removed)", unlinked)
 
     # The sign-in account before our user row: if Clerk fails, the user row stays as the
     # reminder and the next run tries again.

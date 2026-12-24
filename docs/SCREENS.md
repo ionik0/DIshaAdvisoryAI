@@ -58,5 +58,21 @@ link is set). Free sees "Your plan has no included calls" with a link to the pla
 - Payment page (after paying): "Checking your payment...", then "Payment received", or "We have not received this
   payment yet... Do not pay twice." with **Check again**.
 
+## 8. Admin site (Disha team only, `admin/`, built 2026-12-24, slice 1)
+A separate website. Top bar: Overview, Founders, Activity, and the Clerk account menu.
+- **Overview:** founders, active today (India time), new this week, on the Free plan now,
+  businesses; then "Most bought": each plan and token board with purchases, founders who bought
+  it, founders on it now and tokens bought, most bought first.
+- **Founders:** a search box (name or email) and a table of 20 a page, newest first: name and email,
+  plan, due date, last seen, signed up, with tags "Account being deleted" and "Never accepted the
+  terms". Previous and Next. Each name opens the founder page.
+- **Founder page** (read only): email, Clerk user ID, signed up, accepted the terms, last seen,
+  businesses; the plan (started, due date, autopay, tokens left); payments (started, what, amount,
+  "Received" with the date or "Not paid yet", plan end, order ID). A "Check with Razorpay" button
+  for a payment that shows "Not paid yet" comes in slice 2.
+- **Activity:** when, which admin, what (opened the founders list, searched, opened a founder's
+  page) and which founder.
+- Someone not on the admin list sees "Not found" on every page.
+
 ## Not yet designed
 The final look of the Plans page, All Sessions page, sign-in / sign-up, verdict rendering inside a session.

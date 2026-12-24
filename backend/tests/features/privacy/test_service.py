@@ -329,8 +329,9 @@ async def test_an_accounts_businesses_go_with_it(world):
         [{"business_id": BID, "deleted_at": LONG_AGO}],
     ])
     _queue_business_purge(world)
-    # allowance_usage, consent_records, subscriptions and plan_orders (unlinked), users
-    world.alpha.answers.extend([0, 1, 0, 0, 1])
+    # allowance_usage, consent_records, subscriptions and plan_orders (unlinked),
+    # admin_activity (unlinked), users
+    world.alpha.answers.extend([0, 1, 0, 0, 2, 1])
 
     report = await service.purge(
         world.databases, world.accounts, apply=True, now=NOW, **world.with_kb
@@ -340,6 +341,15 @@ async def test_an_accounts_businesses_go_with_it(world):
     assert world.deletes(world.alpha) == ["model_usage", "business_facts", "documents",
                                           "call_requests", "chats", "businesses",
                                           "allowance_usage", "consent_records", "users"]
+    # The admin activity log keeps its entries but no longer says about whom, before the user
+    # row goes.
+    [unlink] = [c for c in world.alpha.calls if c.sql.startswith("UPDATE admin_activity")]
+    assert unlink.sql.endswith("WHERE subject_user_id = :user_id")
+    assert unlink.params == {"user_id": "user_old"}
+    assert report.rows["admin_activity (person removed)"] == 2
+    order = [c.sql for c in world.alpha.calls]
+    assert order.index(unlink.sql) < next(i for i, sql in enumerate(order)
+                                          if sql.startswith("DELETE FROM users"))
 
 
 async def test_clerk_failing_keeps_the_user_row_for_the_next_run(world):

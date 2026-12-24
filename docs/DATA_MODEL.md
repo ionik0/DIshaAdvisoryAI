@@ -15,7 +15,9 @@ columns (docs/ANSWERS.md row 42); no database had run them.
 ## Alpha DB
 
 ```
-users          (user_id PK = Clerk user ID, created_at, deleted_at)   built; name, email, phone stay in Clerk
+users          (user_id PK = Clerk user ID, created_at, deleted_at, last_seen_on)   built; name, email,
+                phone stay in Clerk; last_seen_on (DATE, India day) is written at most once a day,
+                for daily active founders on the admin overview; index ix_users_last_seen (2026-12-24)
 consent_records (record_id PK, user_id FK, version, anonymised_use, created_at)   built; rows only added
 businesses     (business_id PK, user_id FK, name, industry, business_size, team_size, capital_inr,
                 users_count, paying_users, created_at, updated_at, deleted_at)
@@ -37,6 +39,11 @@ call_requests  (request_id PK, business_id FK, user_id FK, note, status, period_
                 from, so a cancel gives it back there; no phone or email (Disha reads the sign-in
                 email from Clerk); index (business_id, created_at)
 decisions      (decision_id PK, business_id FK, chat_id, text, follow_up_on, outcome)
+admin_activity (activity_id PK, admin_user_id, action, subject_user_id, created_at)   built 2026-12-24
+                (admin slice 1); action listed_founders|searched_founders|viewed_founder; the
+                search text is never stored; subject_user_id is the founder viewed (NULL once their
+                account is purged); no FK, so a founder's rows never block their deletion; indexes
+                on created_at and subject_user_id
 ```
 
 ```
@@ -168,6 +175,7 @@ user and all their businesses) at once. After 30 days the job in `app/features/p
 | each sessions DB the business's chats point to | `agent_outputs`, `verdicts`, `messages` | `business_id` |
 | Alpha | `model_usage`, `business_facts`, `documents`, `call_requests`, `chats`, then `businesses` (only if still deleted and past 30 days) | `business_id` |
 | Alpha | `plan_orders` and `subscriptions`: rows are kept as payment records; `user_id` and `link_url` are set to NULL, so they no longer point to the person | `user_id` |
+| Alpha, account only | `admin_activity`: rows are kept (who did what); `subject_user_id` is set to NULL | `subject_user_id` |
 | Alpha, account only | `allowance_usage`, `consent_records`, then the Clerk account, then `users` (same guard) | `user_id` |
 
 Indexes `ix_businesses_deleted` and `ix_users_deleted` (on `deleted_at`) let the job find what is due
