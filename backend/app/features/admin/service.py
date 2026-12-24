@@ -13,6 +13,9 @@ Slice 2 adds "Check with Razorpay" for one of a founder's orders or autopay setu
 It never starts a plan by hand.
 Slice 3 adds the Calls queue (ANSWERS 129-130): founders' included-call requests across all
 businesses, with Mark done (the call stays used) and Cancel (the call goes back to the plan).
+Slice 4 adds the Deletions page (ANSWERS 131): businesses and accounts founders deleted that
+are waiting out their 30 days, with Restore through privacy's own restore code (the KB first,
+then Alpha). It only brings data back; nothing here removes anything.
 Private files and session messages are never shown (kb/CLAUDE.md, ANSWERS 93).
 """
 
@@ -28,7 +31,13 @@ from fastapi import Depends, Request
 
 from app.core.config import Settings, app_settings
 from app.core.db import Databases
-from app.core.ports import Account, AccountDirectory, AccountDirectoryError, PaymentGateway
+from app.core.ports import (
+    Account,
+    AccountDirectory,
+    AccountDirectoryError,
+    KnowledgeBase,
+    PaymentGateway,
+)
 from app.core.security import ApiError
 from app.features.admin import repository
 from app.features.admin.config import MAX_ACTIVITY_SHOWN, PAGE_SIZE
@@ -37,16 +46,21 @@ from app.features.admin.models import (
     AdminAction,
     CallRow,
     CallsPage,
+    DeletionRow,
+    DeletionsPage,
     FounderDetailOut,
     FounderRow,
     FoundersPage,
     OverviewOut,
+    RestoreOut,
 )
 from app.features.billing import service as billing
 from app.features.billing.service import FREE, PaymentCheck
 from app.features.businesses import service as businesses
 from app.features.consultant import service as consultant
 from app.features.consultant.service import QueuedCall
+from app.features.privacy import service as privacy
+from app.features.privacy.service import RestoreResult
 from app.features.users import service as users
 from app.features.users.service import CurrentUser, current_user
 
@@ -55,6 +69,7 @@ __all__ = [
     "calls_page",
     "cancel_call",
     "check_payment",
+    "deletions_page",
     "founder_detail",
     "founders_page",
     "get_accounts",
@@ -62,6 +77,8 @@ __all__ = [
     "mark_call_done",
     "overview",
     "require_admin",
+    "restore_account",
+    "restore_business",
 ]
 
 log = logging.getLogger(__name__)
@@ -224,9 +241,9 @@ async def check_payment(
 
 
 async def _names(
-    accounts: AccountDirectory | None, user_ids: list[str]
+    accounts: AccountDirectory | None, user_ids: list[str], page: str = "call queue"
 ) -> dict[str, Account] | None:
-    """Clerk accounts by user ID, or None when Clerk is not set up or not reachable: the queue
+    """Clerk accounts by user ID, or None when Clerk is not set up or not reachable: the page
     still works, just without names (logged)."""
     if accounts is None:
         return None
@@ -235,7 +252,7 @@ async def _names(
     try:
         found = await accounts.get_accounts(user_ids)
     except AccountDirectoryError:
-        log.warning("call queue shown without names: Clerk not reachable")
+        log.warning("%s shown without names: Clerk not reachable", page)
         return None
     return {account.user_id: account for account in found}
 
@@ -296,6 +313,76 @@ async def cancel_call(
     call = await consultant.admin_cancel(databases, request_id, now)
     await _record(databases, admin, AdminAction.CANCELLED_CALL, call.user_id, now)
     return _call_row(call, None, None)
+
+
+async def deletions_page(
+    databases: Databases, accounts: AccountDirectory | None, accounts_kind: bool, offset: int,
+    now: datetime | None = None,
+) -> DeletionsPage:
+    """One page of deleted accounts (with the businesses deleted with them) or businesses deleted
+    on their own, soonest removed first, with names and emails from Clerk. One query, then one
+    Clerk call (no N+1)."""
+    waiting = await privacy.waiting(databases, accounts_kind, offset, PAGE_SIZE + 1, now)
+    page = waiting[:PAGE_SIZE]
+    user_ids = list(dict.fromkeys(row.user_id for row in page))
+    accounts_by_id = await _names(accounts, user_ids, "deletions page")
+    rows = []
+    for row in page:
+        account = accounts_by_id.get(row.user_id) if accounts_by_id is not None else None
+        rows.append(
+            DeletionRow(
+                kind=row.kind,
+                user_id=row.user_id,
+                name=account.name if account else None,
+                email=account.email if account else None,
+                business_id=row.business_id,
+                business_name=row.business_name,
+                businesses=row.businesses,
+                deleted_at=row.deleted_at,
+                removed_after=row.removed_after,
+                can_restore=row.can_restore,
+            )
+        )
+    return DeletionsPage(deletions=rows, offset=offset, has_more=len(waiting) > PAGE_SIZE,
+                         names_shown=accounts_by_id is not None)
+
+
+async def _after_restore(
+    databases: Databases, admin: CurrentUser, action: AdminAction, result: RestoreResult,
+    now: datetime,
+) -> RestoreOut:
+    """Write a restore that worked to the activity log; a refused one changes nothing, so it is
+    only logged."""
+    if result.restored:
+        await _record(databases, admin, action, result.user_id, now)
+    else:
+        log.info("admin restore refused", extra={"action": action.value})
+    return RestoreOut(restored=result.restored, message=result.message)
+
+
+async def restore_business(
+    databases: Databases, kb: KnowledgeBase | None, kb_required: bool, admin: CurrentUser,
+    business_id: str, now: datetime | None = None,
+) -> RestoreOut:
+    """Restore: bring back a business the founder deleted, inside its 30 days."""
+    now = now or datetime.now(UTC)
+    result = await privacy.restore_business(
+        databases, business_id, kb=kb, kb_required=kb_required, now=now
+    )
+    return await _after_restore(databases, admin, AdminAction.RESTORED_BUSINESS, result, now)
+
+
+async def restore_account(
+    databases: Databases, kb: KnowledgeBase | None, kb_required: bool, admin: CurrentUser,
+    user_id: str, now: datetime | None = None,
+) -> RestoreOut:
+    """Restore: bring back an account the founder deleted and the businesses deleted with it,
+    inside its 30 days. Autopay that was stopped stays stopped."""
+    now = now or datetime.now(UTC)
+    result = await privacy.restore_account(
+        databases, user_id, kb=kb, kb_required=kb_required, now=now
+    )
+    return await _after_restore(databases, admin, AdminAction.RESTORED_ACCOUNT, result, now)
 
 
 async def activity(databases: Databases) -> list[ActivityOut]:

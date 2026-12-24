@@ -1,9 +1,9 @@
-"""Admin dashboard (ANSWERS 119-130): slice 1, the admin API's overview, founders list, founder
-page and activity log; slice 2, Check with Razorpay; slice 3, the Calls queue. Fakes only: no real
-database, Clerk or Razorpay."""
+"""Admin dashboard (ANSWERS 119-131): slice 1, the admin API's overview, founders list, founder
+page and activity log; slice 2, Check with Razorpay; slice 3, the Calls queue; slice 4, the
+Deletions page with Restore. Fakes only: no real database, Clerk, Razorpay or KB."""
 
 import logging
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 import pytest
@@ -12,15 +12,23 @@ from pydantic import ValidationError
 
 from app.adapters.fake.accounts import FakeAccountDirectory
 from app.adapters.fake.database import FakeDatabase
+from app.adapters.fake.knowledge import FakeKnowledgeBase
 from app.adapters.fake.payments import FakePaymentGateway
 from app.admin_main import create_admin_app
 from app.core.config import Settings
 from app.core.db import Databases, get_databases
-from app.core.ports import Account, AccountDirectoryError, PaymentError, PaymentState
+from app.core.ports import (
+    Account,
+    AccountDirectoryError,
+    KnowledgeBaseError,
+    PaymentError,
+    PaymentState,
+)
 from app.core.security import ApiError
 from app.features.admin import service
 from app.features.admin.service import get_accounts
 from app.features.billing.service import get_gateway
+from app.features.knowledge.service import get_knowledge
 from app.features.users.service import CurrentUser
 from app.main import create_app
 from tests.clerk_test_keys import USER_ID, auth_header
@@ -45,6 +53,7 @@ class World:
         self.accounts = FakeAccountDirectory()
         self.accounts.accounts.extend([ASHA, RAVI])
         self.gateway = FakePaymentGateway()
+        self.kb = FakeKnowledgeBase()
 
     def activity(self) -> list:
         return [c for c in self.alpha.calls if c.sql.startswith("INSERT INTO admin_activity")]
@@ -339,10 +348,104 @@ async def test_closing_a_closed_request_is_409_and_not_logged(world):
     assert world.activity() == []
 
 
+# --- deletions (slice 4) ------------------------------------------------------------------------
+
+RECENTLY = NOW - timedelta(days=5)  # inside the 30 days
+LONG_AGO = NOW - timedelta(days=31)  # past them: removed at the next run
+
+
+def _deleted_account(user_id="user_asha1", deleted_at=RECENTLY, businesses=2):
+    return {"user_id": user_id, "deleted_at": deleted_at, "businesses": businesses}
+
+
+def _deleted_business(deleted_at=RECENTLY):
+    return {"business_id": BID, "user_id": "user_ravi1", "name": "SAMPLE Chai Co",
+            "deleted_at": deleted_at}
+
+
+async def test_the_deletions_page_lists_accounts_with_names(world):
+    world.alpha.answers.append([_deleted_account(), _deleted_account("user_ravi1", LONG_AGO, 0)])
+    page = await service.deletions_page(world.databases, world.accounts, True, 0, now=NOW)
+    asha, ravi = page.deletions
+    assert (asha.name, asha.email, asha.businesses, asha.can_restore) == (
+        "Asha SAMPLE", "asha@example.com", 2, True)
+    assert asha.removed_after == RECENTLY + timedelta(days=30)
+    assert ravi.can_restore is False  # past 30 days: no Restore, removed at the next run
+    assert (page.names_shown, page.has_more) == (True, False)
+    assert len(world.alpha.calls) == 1 and world.alpha.calls[0].params["limit"] == 21
+    assert world.activity() == []  # looking changes nothing
+
+
+async def test_the_deletions_page_lists_businesses_deleted_alone(world):
+    world.alpha.answers.append([_deleted_business()])
+    page = await service.deletions_page(world.databases, world.accounts, False, 0, now=NOW)
+    [row] = page.deletions
+    assert (row.kind, row.business_name, row.name) == ("business", "SAMPLE Chai Co", "Ravi SAMPLE")
+    assert "u.deleted_at IS NULL" in world.alpha.calls[0].sql
+
+
+async def test_the_deletions_page_survives_clerk_being_down(world, caplog):
+    world.accounts.errors.append(AccountDirectoryError("clerk 500"))
+    world.alpha.answers.append([_deleted_account()])
+    page = await service.deletions_page(world.databases, world.accounts, True, 0, now=NOW)
+    assert page.names_shown is False and page.deletions[0].name is None
+    assert "deletions page shown without names" in caplog.text
+
+
+async def test_the_deletions_page_has_more_after_20(world):
+    world.alpha.answers.append([_deleted_account(f"user_a{i}") for i in range(21)])
+    page = await service.deletions_page(world.databases, None, True, 0, now=NOW)
+    assert (len(page.deletions), page.has_more, page.names_shown) == (20, True, False)
+
+
+async def test_restoring_a_business_asks_the_kb_first_and_is_logged(world):
+    world.alpha.answers.extend([
+        {"user_id": "user_ravi1", "deleted_at": RECENTLY, "owner_deleted_at": None}, 1, 1,
+    ])
+    out = await service.restore_business(world.databases, world.kb, True, ADMIN, BID, now=NOW)
+    assert (out.restored, out.message) == (True, "Restored.")
+    assert world.kb.privacy_calls == [("restore", BID)]
+    [entry] = world.activity()
+    assert entry.params["action"] == "restored_business"
+    assert entry.params["subject_user_id"] == "user_ravi1"  # the owner, never the business
+
+
+async def test_a_refused_restore_changes_nothing_and_is_not_in_the_activity_log(world):
+    world.alpha.answers.append(
+        {"user_id": "user_ravi1", "deleted_at": LONG_AGO, "owner_deleted_at": None}
+    )
+    out = await service.restore_business(world.databases, world.kb, True, ADMIN, BID, now=NOW)
+    assert out.restored is False and "Too late" in out.message
+    assert world.kb.privacy_calls == [] and world.activity() == []
+    assert not any(c.method == "execute" for c in world.alpha.calls)
+
+
+async def test_restore_needs_the_kb_in_production(world):
+    world.alpha.answers.append(
+        {"user_id": "user_ravi1", "deleted_at": RECENTLY, "owner_deleted_at": None}
+    )
+    out = await service.restore_business(world.databases, None, True, ADMIN, BID, now=NOW)
+    assert out.restored is False and "Nothing changed" in out.message
+    assert world.activity() == []
+
+
+async def test_restoring_an_account_brings_its_businesses_and_is_logged(world):
+    world.alpha.answers.extend([
+        {"deleted_at": RECENTLY}, [{"business_id": BID}], 1, 1, 1,
+    ])
+    out = await service.restore_account(
+        world.databases, world.kb, True, ADMIN, "user_asha1", now=NOW
+    )
+    assert (out.restored, out.message) == (True, "Restored, with 1 businesses.")
+    [entry] = world.activity()
+    assert entry.params["action"] == "restored_account"
+    assert entry.params["subject_user_id"] == "user_asha1"
+
+
 # --- the admin API over HTTP -------------------------------------------------------------------
 
 
-def _app(world, admins=(USER_ID,), accounts="fake", payments="fake"):
+def _app(world, admins=(USER_ID,), accounts="fake", payments="fake", kb="fake"):
     app = create_admin_app(Settings(_env_file=None, app_env="production",
                                     admin_user_ids=list(admins)))
     app.dependency_overrides[get_databases] = lambda: world.databases
@@ -350,6 +453,8 @@ def _app(world, admins=(USER_ID,), accounts="fake", payments="fake"):
         app.dependency_overrides[get_accounts] = lambda: world.accounts
     if payments == "fake":
         app.dependency_overrides[get_gateway] = lambda: world.gateway
+    if kb == "fake":
+        app.dependency_overrides[get_knowledge] = lambda: world.kb
     return app
 
 
@@ -460,6 +565,87 @@ def test_calls_need_an_admin(world):
     assert world.alpha.calls == []
 
 
+RESTORE_BUSINESS = f"/api/admin/deletions/businesses/{BID}/restore"
+RESTORE_ACCOUNT = "/api/admin/deletions/accounts/user_asha1/restore"
+
+
+def test_deletions_over_http(client, world):
+    world.alpha.answers.append([_deleted_business()])
+    response = client.get("/api/admin/deletions", params={"kind": "businesses"})
+    assert response.status_code == 200
+    body = response.json()
+    assert set(body) == {"deletions", "offset", "has_more", "names_shown"}
+    assert set(body["deletions"][0]) == {
+        "kind", "user_id", "name", "email", "business_id", "business_name", "businesses",
+        "deleted_at", "removed_after", "can_restore"}
+
+
+@pytest.mark.parametrize("params", [
+    {"kind": "all"}, {"kind": "<b>"}, {"offset": -1}, {"offset": 10_001},
+])
+def test_deletions_bad_params_are_422(client, world, params):
+    assert client.get("/api/admin/deletions", params=params).status_code == 422
+    assert world.alpha.calls == []
+
+
+def test_restore_over_http(client, world):
+    world.alpha.answers.extend([
+        {"user_id": "user_ravi1", "deleted_at": RECENTLY, "owner_deleted_at": None}, 1, 1,
+    ])
+    response = client.post(RESTORE_BUSINESS, json={})
+    assert response.status_code == 200
+    assert response.json() == {"restored": True, "message": "Restored."}
+    assert [e.params["action"] for e in world.activity()] == ["restored_business"]
+
+
+def test_restore_when_the_kb_is_down_over_http(client, world):
+    world.alpha.answers.append({"deleted_at": RECENTLY})
+    world.alpha.answers.append([{"business_id": BID}])
+    world.kb.privacy_answers.append(KnowledgeBaseError("kb 500 secret detail"))
+    response = client.post(RESTORE_ACCOUNT, json={})
+    assert response.status_code == 200
+    body = response.json()
+    assert body["restored"] is False and "secret" not in response.text
+    assert world.activity() == []
+
+
+def test_restore_without_the_kb_in_production_changes_nothing(world):
+    world.alpha.answers.append(
+        {"user_id": "user_ravi1", "deleted_at": RECENTLY, "owner_deleted_at": None}
+    )
+    client = TestClient(_app(world, kb=None), headers=auth_header())
+    response = client.post(RESTORE_BUSINESS, json={})
+    assert response.json()["restored"] is False
+    assert not any(c.method == "execute" for c in world.alpha.calls)
+
+
+@pytest.mark.parametrize("path", [
+    "/api/admin/deletions/businesses/abc/restore",
+    f"/api/admin/deletions/businesses/{'B' * 32}/restore",
+    f"/api/admin/deletions/businesses/{'b' * 33}/restore",
+    "/api/admin/deletions/accounts/asha/restore",
+    "/api/admin/deletions/accounts/user_a-b/restore",
+])
+def test_restore_with_a_bad_id_is_422(client, world, path):
+    assert client.post(path, json={}).status_code == 422
+    assert world.alpha.calls == [] and world.kb.privacy_calls == []
+
+
+def test_restore_is_post_only(client):
+    assert client.get(RESTORE_BUSINESS).status_code == 405
+
+
+def test_deletions_need_an_admin(world):
+    not_admin = TestClient(_app(world, admins=["user_admin1"]), headers=auth_header())
+    assert not_admin.get("/api/admin/deletions").status_code == 404
+    assert not_admin.post(RESTORE_BUSINESS, json={}).status_code == 404
+    assert not_admin.post(RESTORE_ACCOUNT, json={}).status_code == 404
+    signed_out = TestClient(_app(world))
+    assert signed_out.get("/api/admin/deletions").status_code == 401
+    assert signed_out.post(RESTORE_ACCOUNT, json={}).status_code == 401
+    assert world.alpha.calls == [] and world.kb.privacy_calls == []
+
+
 @pytest.fixture
 def client(world) -> TestClient:
     return TestClient(_app(world), headers=auth_header())
@@ -559,7 +745,10 @@ def test_the_founders_api_has_no_admin_endpoints(world):
     assert founders_api.post(CHECK, json={}).status_code == 404
     assert founders_api.get("/api/admin/call-requests").status_code == 404
     assert founders_api.post(f"/api/admin/call-requests/{RID}/done", json={}).status_code == 404
-    assert world.alpha.calls == []
+    assert founders_api.get("/api/admin/deletions").status_code == 404
+    assert founders_api.post(RESTORE_BUSINESS, json={}).status_code == 404
+    assert founders_api.post(RESTORE_ACCOUNT, json={}).status_code == 404
+    assert world.alpha.calls == [] and world.kb.privacy_calls == []
 
 
 def test_the_admin_api_has_the_security_headers(client):

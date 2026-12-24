@@ -55,7 +55,7 @@ async def mark_account_deleted(alpha: Database, user_id: str, now: datetime) -> 
 # --- restoring (by Disha, within the grace period) ---------------------------------------------
 
 _GET_DELETED_BUSINESS: LiteralString = (
-    "SELECT b.deleted_at, u.deleted_at AS owner_deleted_at FROM businesses b "
+    "SELECT b.user_id, b.deleted_at, u.deleted_at AS owner_deleted_at FROM businesses b "
     "JOIN users u ON u.user_id = b.user_id "
     "WHERE b.business_id = :business_id AND b.deleted_at IS NOT NULL"
 )
@@ -112,14 +112,41 @@ async def businesses_deleted_with(
 
 async def restore_account(
     alpha: Database, user_id: str, deleted_at: datetime, cutoff: datetime, now: datetime
-) -> int:
+) -> int | None:
     """The account first (it is the check that the grace period hasn't passed), then the
-    businesses that were hidden with it. Returns the businesses restored."""
+    businesses that were hidden with it. Returns the businesses restored, or None when the
+    account was not restored (the grace period ended just now)."""
     restored = await alpha.execute(_RESTORE_USER, {"user_id": user_id, "cutoff": cutoff})
     if restored == 0:
-        return 0
+        return None
     params = {"user_id": user_id, "deleted_at": deleted_at, "now": now}
     return await alpha.execute(_RESTORE_ACCOUNT_BUSINESSES, params)
+
+
+# --- what is waiting (admin Deletions page, read only, ANSWERS 131) ----------------------------
+
+# Deleted accounts, soonest removed first, each with the businesses deleted together with it (they
+# carry the account's exact time), in one round trip.
+_WAITING_ACCOUNTS: LiteralString = (
+    "SELECT u.user_id, u.deleted_at, (SELECT COUNT(*) FROM businesses b "
+    "WHERE b.user_id = u.user_id AND b.deleted_at = u.deleted_at) AS businesses "
+    "FROM users u WHERE u.deleted_at IS NOT NULL "
+    "ORDER BY u.deleted_at, u.user_id OFFSET :offset ROWS FETCH FIRST :limit ROWS ONLY"
+)
+
+# Businesses deleted on their own: the owner's account is not deleted (a business of a deleted
+# account comes back only with the account).
+_WAITING_BUSINESSES: LiteralString = (
+    "SELECT b.business_id, b.user_id, b.name, b.deleted_at FROM businesses b "
+    "JOIN users u ON u.user_id = b.user_id "
+    "WHERE b.deleted_at IS NOT NULL AND u.deleted_at IS NULL "
+    "ORDER BY b.deleted_at, b.business_id OFFSET :offset ROWS FETCH FIRST :limit ROWS ONLY"
+)
+
+
+async def waiting(alpha: Database, accounts: bool, offset: int, limit: int) -> list[Row]:
+    sql = _WAITING_ACCOUNTS if accounts else _WAITING_BUSINESSES
+    return await alpha.fetch_all(sql, {"offset": offset}, limit=limit)
 
 
 # --- what is due --------------------------------------------------------------------------------

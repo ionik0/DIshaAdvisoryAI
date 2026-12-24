@@ -16,6 +16,7 @@ const LINKS = [
   { href: "/", label: "Overview" },
   { href: "/founders", label: "Founders" },
   { href: "/calls", label: "Calls" },
+  { href: "/deletions", label: "Deletions" },
   { href: "/activity", label: "Activity" },
 ];
 

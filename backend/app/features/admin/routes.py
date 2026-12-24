@@ -8,20 +8,24 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Path, Query
 
+from app.core.config import Settings, app_settings
 from app.core.db import Databases, get_databases
-from app.core.ports import AccountDirectory, PaymentGateway
+from app.core.ports import AccountDirectory, KnowledgeBase, PaymentGateway
 from app.features.admin import service
 from app.features.admin.config import MAX_OFFSET, SEARCH_PATTERN
 from app.features.admin.models import (
     ActivityOut,
     CallRow,
     CallsPage,
+    DeletionsPage,
     FounderDetailOut,
     FoundersPage,
     OverviewOut,
+    RestoreOut,
 )
 from app.features.billing import service as billing
 from app.features.billing.service import PaymentCheck
+from app.features.knowledge.service import get_knowledge
 from app.features.users.service import CurrentUser
 
 router = APIRouter(prefix="/admin", tags=["admin"])
@@ -34,6 +38,9 @@ Gateway = Annotated[PaymentGateway, Depends(billing.get_gateway)]
 OrderId = Annotated[str, Path(pattern=r"^[0-9a-f]{32}$")]  # our order or autopay setup ID
 RequestId = Annotated[str, Path(pattern=r"^[0-9a-f]{32}$")]  # a call request
 MaybeAccounts = Annotated[AccountDirectory | None, Depends(service.get_accounts_if_any)]
+BusinessId = Annotated[str, Path(pattern=r"^[0-9a-f]{32}$")]
+Knowledge = Annotated[KnowledgeBase | None, Depends(get_knowledge)]
+AppSettings = Annotated[Settings, Depends(app_settings)]
 
 
 @router.get("/overview")
@@ -91,6 +98,38 @@ async def call_done(admin: Admin, databases: Dbs, request_id: RequestId) -> Call
 async def call_cancel(admin: Admin, databases: Dbs, request_id: RequestId) -> CallRow:
     """Cancel the request; the call goes back to the founder's plan. 409 if already closed."""
     return await service.cancel_call(databases, admin, request_id)
+
+
+@router.get("/deletions")
+async def deletions(
+    admin: Admin,
+    databases: Dbs,
+    accounts: MaybeAccounts,
+    kind: Literal["accounts", "businesses"] = "accounts",
+    offset: Annotated[int, Query(ge=0, le=MAX_OFFSET)] = 0,
+) -> DeletionsPage:
+    """Deleted accounts, or businesses deleted on their own, waiting out their 30 days, soonest
+    removed first."""
+    return await service.deletions_page(databases, accounts, kind == "accounts", offset)
+
+
+@router.post("/deletions/businesses/{business_id}/restore")
+async def restore_business(
+    admin: Admin, databases: Dbs, kb: Knowledge, settings: AppSettings, business_id: BusinessId
+) -> RestoreOut:
+    """Bring back a deleted business inside its 30 days (the KB first, then our database).
+    `restored` is False, with the reason, if it can't be (nothing changes then)."""
+    return await service.restore_business(
+        databases, kb, settings.is_production, admin, business_id
+    )
+
+
+@router.post("/deletions/accounts/{user_id}/restore")
+async def restore_account(
+    admin: Admin, databases: Dbs, kb: Knowledge, settings: AppSettings, user_id: UserId
+) -> RestoreOut:
+    """Bring back a deleted account and the businesses deleted with it, inside its 30 days."""
+    return await service.restore_account(databases, kb, settings.is_production, admin, user_id)
 
 
 @router.get("/activity")

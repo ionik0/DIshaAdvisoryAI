@@ -29,6 +29,21 @@ as any security work (CLAUDE.md rules 21-33). File paths are relative to `backen
 | Dependency vulnerability scanning | Not yet (a new tool needs the user's OK). |
 | Infra hardening (CIS) | Not yet (no infra built). |
 
+## 2026-12-25: Admin dashboard, slice 4 (Deletions page with Restore)
+
+No new packages. No migration (the `deleted_at` indexes already exist).
+
+| Control | What it does | Files | Standards |
+|---|---|---|---|
+| Rule 9 exception, contained | The waiting lists read `users` and `businesses` across founders only in the admin API, behind `require_admin`, 20 rows a page (`FETCH FIRST :limit`), offset at most 10,000. Read only. Approved by the user (ANSWERS 131). The founders' API has no such query or route. | `features/privacy/repository.py`, `features/admin/routes.py` | rule 9, 23, 36; API1, API4 |
+| One restore path | Restore calls privacy's `restore_business` / `restore_account` (also used by `purge.py`): KB first, then Alpha, each `UPDATE` by one ID and only inside the 30 days (`deleted_at >= :cutoff`). In production it refuses without the KB, so files and rows can't come back out of step. Nothing in this slice can remove data. | `features/privacy/service.py`, `features/admin/service.py` | rule 0, 9; API6 |
+| Input limits | `kind`: only `accounts` or `businesses`; `offset` 0 to 10,000; business ID 32 lower-case hex characters; user ID `user_` plus letters or digits; 422 otherwise, before any query or KB call. | `features/admin/routes.py` | rule 21, 22 |
+| Who may call | Admins only (404 for others, 401 signed out). | `features/admin/routes.py` | rule 23 |
+| Responses | `DeletionRow` and `RestoreOut` list exactly the fields shown. The reason a restore was refused is one of fixed texts; KB errors never reach the answer. Clerk failure gives the page without names. | `features/admin/models.py`, `features/admin/service.py` | rule 24 |
+| Audit, logs | A restore that worked is stored in `admin_activity` (`restored_business`, `restored_account`, with the founder's ID) and logged; a refused one is logged as "admin restore refused" (no IDs or text). | `features/admin/service.py` | rule 26; CSF DE.CM |
+| Admin site | Restore asks once more (`window.confirm`, "Only do this if the founder asked"), names the business or the number of businesses that come back, and says autopay stays off. | `admin/src/features/deletions/components/DeletionsList.tsx` | CISA Secure by Design |
+| Review | The privacy restore return type and the account-restore race fix touch the delete paths' code: both developers review before merge (CLAUDE.md Rule 0). | `features/privacy/` | rule 0; SSDF PW.7 |
+
 ## 2026-12-24: Admin dashboard, slice 3 (Calls queue)
 
 No new packages.

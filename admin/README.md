@@ -6,19 +6,20 @@ The admin dashboard website, for the Disha team only. Next.js, with the same pac
 
 Built (2026-12-24): slice 1, Overview, Founders (search and pages), one founder's page and the
 Activity log; slice 2, "Check with Razorpay" on a founder's unpaid payments and autopay setups;
-slice 3, the Calls queue (Mark done, Cancel). Next: deletions with Restore.
+slice 3, the Calls queue (Mark done, Cancel); slice 4, the Deletions page (Restore).
 
 ```
 admin/src/
-  app/                  pages (thin, like frontend/): /, /founders, /founders/[id], /calls, /activity
+  app/                  pages (thin, like frontend/): /, /founders, /founders/[id], /calls, /deletions, /activity
   proxy.ts              every page needs Clerk sign-in
   features/
     auth/               Clerk sign-in (copied from frontend/)
     overview/           founder counts and the most bought plans
     founders/           list with search, and one founder's page (Check with Razorpay)
     calls/              founders' call requests: Mark done, Cancel
+    deletions/          deleted accounts and businesses waiting out 30 days: Restore
     activity/           which admin did what, and when
-    usage/, deletions/  later slices (folders only)
+    usage/              later (folder only)
   shared/lib, shared/ui code used by two or more features (copied from frontend/)
 ```
 

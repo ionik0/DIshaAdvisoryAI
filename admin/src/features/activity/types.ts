@@ -9,7 +9,9 @@ export type Activity = {
     | "viewed_founder"
     | "checked_payment"
     | "marked_call_done"
-    | "cancelled_call";
+    | "cancelled_call"
+    | "restored_business"
+    | "restored_account";
   subject_user_id: string | null; // the founder it was about; null after their account is deleted
   created_at: string;
 };

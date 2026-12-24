@@ -81,9 +81,16 @@ A separate website. Top bar: Overview, Founders, Calls, Activity, and the Clerk 
   done? The call stays used." / "Cancel the request from ...? The call goes back to their plan.")
   or the closed status with its time. A line above the table says what was done. Without Clerk:
   "Names and emails are not available right now (Clerk)..."
+- **Deletions** (slice 4): a line explains that a deleted business or account stays hidden 30
+  days, then is removed for good, and to restore only when the founder asks. Tabs **Accounts**
+  and **Businesses** (businesses deleted on their own), soonest removed first, 20 a page. Each
+  row: founder name and email (a link to the founder page), businesses deleted with it (accounts)
+  or business name, deleted at, removed after, and **Restore** (asks once more; for an account it
+  says autopay stays off) or "Removed at the next run" past 30 days. A line above the table says
+  "Restored." or "Not restored: " with the reason.
 - **Activity:** when, which admin, what (opened the founders list, searched, opened a founder's
-  page, checked a payment with Razorpay, marked a call request done, cancelled a call request) and
-  which founder.
+  page, checked a payment with Razorpay, marked a call request done, cancelled a call request,
+  restored a deleted business or account) and which founder.
 - Someone not on the admin list sees "Not found" on every page.
 
 ## Not yet designed

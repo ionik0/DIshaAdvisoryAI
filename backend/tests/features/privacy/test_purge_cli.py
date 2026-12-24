@@ -6,7 +6,12 @@ from app.adapters.fake.database import FakeDatabase
 from app.core.config import Settings
 from app.core.db import Databases
 from app.features.privacy import purge
-from app.features.privacy.models import PurgeRefusedError, PurgeReport, ReapplyReport
+from app.features.privacy.models import (
+    PurgeRefusedError,
+    PurgeReport,
+    ReapplyReport,
+    RestoreResult,
+)
 
 
 @pytest.fixture
@@ -31,11 +36,11 @@ def calls(monkeypatch):
 
     async def fake_restore_business(dbs, business_id, kb, kb_required):
         seen["restore_business"] = business_id
-        return "Restored."
+        return RestoreResult(True, "Restored.")
 
     async def fake_restore_account(dbs, user_id, kb, kb_required):
         seen["restore_account"] = user_id
-        return "Restored, with 0 businesses."
+        return RestoreResult(True, "Restored, with 0 businesses.")
 
     monkeypatch.setattr(purge, "get_settings", lambda: Settings(_env_file=None))
     monkeypatch.setattr(purge, "open_databases", open_databases)

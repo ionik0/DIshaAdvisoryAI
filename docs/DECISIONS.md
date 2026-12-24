@@ -42,6 +42,25 @@ Ask the user before acting on any of these.
     retention). Not decided; nothing is removed for now.
 19. ~~Number check versus simple sums~~ Answered 2026-12-23: code-checked sums (see below).
 
+## 2026-12-25: Admin Deletions page lists deleted accounts and businesses (second rule 9 exception)
+- **Decision:** the admin Deletions page lists every account and every business founders deleted
+  that is waiting out its 30 days, across all founders, soonest removed first, with Restore
+  (ANSWERS 131). This is a second admin-only exception to rule 9, limited like the first: admin
+  API only, behind the admin list, 20 rows a page, reading only IDs, business names and
+  `deleted_at`.
+- Restore uses privacy's own `restore_business` and `restore_account`, the same code as the
+  `purge.py restore-*` commands, so there is one restore path: the KB first, then Alpha, and in
+  production never without the KB. A business of a deleted account is listed only with its
+  account and comes back only with it. Rows past 30 days have no Restore; the next run removes them.
+- A refused restore answers 200 with `restored: false` and the reason, because the admin needs the
+  reason, and nothing changed. Only restores that worked go in the activity log.
+- The restore functions now return a `RestoreResult` (restored, message, the founder's ID) instead
+  of text, so the admin API can log the founder. If the 30 days end during an account restore,
+  the result is "Too late" (it used to say "Restored, with 0 businesses."). These are changes to
+  privacy code, so they need both developers' review before merge (Rule 0).
+- **Why:** founders ask Disha to undo a deletion by email or phone; Disha needs to see what can
+  still come back without the command line.
+
 ## 2026-12-24: Admin Calls queue reads call requests across businesses (rule 9 exception)
 - **Decision:** the admin Calls queue lists included-call requests from all businesses: open ones
   oldest first, closed ones most recently closed first (ANSWERS 129). This is an approved exception

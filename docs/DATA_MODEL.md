@@ -47,7 +47,9 @@ admin_activity (activity_id PK, admin_user_id, action, subject_user_id, created_
                 restored_account allowed for slices 3 and 4 (migration 5b9e1f3c7d20); the
                 search text is never stored; subject_user_id is the founder viewed (NULL once their
                 account is purged); no FK, so a founder's rows never block their deletion; indexes
-                on created_at and subject_user_id
+                on created_at and subject_user_id. The admin Deletions page (slice 4, 2026-12-25)
+                adds no table: it reads users and businesses by deleted_at (indexes
+                ix_users_deleted, ix_businesses_deleted)
 ```
 
 ```

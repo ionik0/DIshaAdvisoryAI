@@ -120,56 +120,62 @@ async def test_deleting_an_account_hides_every_business_in_the_kb(world):
 # --- Disha restores: the KB first, and nothing changes if it fails ----------------------------
 
 
+def _alone(deleted_at):
+    """A deleted business whose owner's account is not deleted."""
+    return {"user_id": "user_abc", "deleted_at": deleted_at, "owner_deleted_at": None}
+
+
 async def test_restore_asks_the_kb_before_alpha(world):
-    world.alpha.answers.extend([{"deleted_at": RECENTLY, "owner_deleted_at": None}, 1])
+    world.alpha.answers.extend([_alone(RECENTLY), 1])
     result = await service.restore_business(
         world.databases, BID, kb=world.kb, kb_required=True, now=NOW
     )
-    assert result == "Restored."
+    assert result.restored and result.message == "Restored."
     assert world.kb.privacy_calls == [("restore", BID)]
 
 
 async def test_restore_stops_when_the_kb_does_not_answer(world):
-    world.alpha.answers.append({"deleted_at": RECENTLY, "owner_deleted_at": None})
+    world.alpha.answers.append(_alone(RECENTLY))
     world.kb.privacy_answers.append(KnowledgeBaseError("kb unreachable"))
     result = await service.restore_business(
         world.databases, BID, kb=world.kb, kb_required=True, now=NOW
     )
-    assert "nothing changed" in result
+    assert not result.restored and "nothing changed" in result.message
     assert not any(c.sql.startswith("UPDATE") for c in world.alpha.calls)
 
 
 async def test_restore_refuses_without_the_kb_in_production(world):
-    world.alpha.answers.append({"deleted_at": RECENTLY, "owner_deleted_at": None})
+    world.alpha.answers.append(_alone(RECENTLY))
     result = await service.restore_business(
         world.databases, BID, kb=None, kb_required=True, now=NOW
     )
-    assert "Nothing changed" in result
+    assert not result.restored and "Nothing changed" in result.message
     assert not any(c.sql.startswith("UPDATE") for c in world.alpha.calls)
 
 
 async def test_restore_without_the_kb_in_development_says_so(world):
-    world.alpha.answers.extend([{"deleted_at": RECENTLY, "owner_deleted_at": None}, 1])
+    world.alpha.answers.extend([_alone(RECENTLY), 1])
     result = await service.restore_business(
         world.databases, BID, kb=None, kb_required=False, now=NOW
     )
-    assert result.startswith("Restored.") and "not asked" in result
+    assert result.restored and result.message.startswith("Restored.")
+    assert "not asked" in result.message
 
 
 async def test_restore_too_late_does_not_ask_the_kb(world):
-    world.alpha.answers.append({"deleted_at": LONG_AGO, "owner_deleted_at": None})
+    world.alpha.answers.append(_alone(LONG_AGO))
     result = await service.restore_business(
         world.databases, BID, kb=world.kb, kb_required=True, now=NOW
     )
-    assert "Too late" in result and world.kb.privacy_calls == []
+    assert "Too late" in result.message and world.kb.privacy_calls == []
 
 
 async def test_grace_period_ending_during_the_restore_hides_it_again(world):
-    world.alpha.answers.extend([{"deleted_at": RECENTLY, "owner_deleted_at": None}, 0])
+    world.alpha.answers.extend([_alone(RECENTLY), 0])
     result = await service.restore_business(
         world.databases, BID, kb=world.kb, kb_required=True, now=NOW
     )
-    assert "Too late" in result
+    assert not result.restored and "Too late" in result.message
     assert world.kb.privacy_calls == [("restore", BID), ("hide", BID)]
 
 
@@ -181,7 +187,7 @@ async def test_restore_account_stops_when_the_kb_fails_for_one_business(world):
     result = await service.restore_account(
         world.databases, "user_abc", kb=world.kb, kb_required=True, now=NOW
     )
-    assert "nothing changed" in result
+    assert not result.restored and "nothing changed" in result.message
     assert not any(c.sql.startswith("UPDATE") for c in world.alpha.calls)
 
 

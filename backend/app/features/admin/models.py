@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from datetime import date, datetime
 from enum import StrEnum
+from typing import Literal
 
 from pydantic import BaseModel
 
@@ -86,6 +87,38 @@ class CallsPage(BaseModel):
     names_shown: bool  # False: Clerk was not available, so names and emails are missing
 
 
+class DeletionRow(BaseModel):
+    """A business or account a founder deleted, waiting out its 30 days (Deletions page). Name and
+    email come from Clerk (None when Clerk is not set up or not reachable)."""
+
+    kind: Literal["account", "business"]
+    user_id: str
+    name: str | None
+    email: str | None
+    business_id: str | None  # None for an account
+    business_name: str | None  # None for an account
+    businesses: int  # an account: businesses deleted with it (Restore brings them back too)
+    deleted_at: datetime
+    removed_after: datetime  # the next run of the deletion job after this removes it for good
+    can_restore: bool  # False: past 30 days, so it is removed at the next run
+
+
+class DeletionsPage(BaseModel):
+    """GET /api/admin/deletions."""
+
+    deletions: list[DeletionRow]
+    offset: int
+    has_more: bool
+    names_shown: bool  # False: Clerk was not available, so names and emails are missing
+
+
+class RestoreOut(BaseModel):
+    """POST /api/admin/deletions/.../restore: whether it came back, and why not."""
+
+    restored: bool
+    message: str
+
+
 class AdminAction(StrEnum):
     LISTED_FOUNDERS = "listed_founders"
     SEARCHED_FOUNDERS = "searched_founders"  # the search text is never stored
@@ -93,6 +126,8 @@ class AdminAction(StrEnum):
     CHECKED_PAYMENT = "checked_payment"  # Check with Razorpay (slice 2)
     MARKED_CALL_DONE = "marked_call_done"  # Calls queue (slice 3)
     CANCELLED_CALL = "cancelled_call"  # Calls queue (slice 3); the call went back to the plan
+    RESTORED_BUSINESS = "restored_business"  # Deletions page (slice 4); only when it came back
+    RESTORED_ACCOUNT = "restored_account"  # Deletions page (slice 4); only when it came back
 
 
 class ActivityOut(BaseModel):

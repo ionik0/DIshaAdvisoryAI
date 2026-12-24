@@ -19,10 +19,10 @@ privacy -> billing -> knowledge (KB connection) -> privacy job calls the KB -> H
 feedback on answers -> quick questions (KB `/ask`) -> uploads (KB `/documents`) -> chat language
 rule, Copy and Make a branch -> consultant (included calls requested in the app) -> admin dashboard
 slice 1 (overview, founders list and page, activity log) -> admin slice 2 (Check with Razorpay) ->
-admin slice 3 (Calls queue).
+admin slice 3 (Calls queue) -> admin slice 4 (Deletions page with Restore).
 
 The KB work planned with the user on 2026-12-22 is done, except the side chat (on hold, ANSWERS 111).
-Next: admin slice 4 (deletions with Restore; ANSWERS 126).
+The admin dashboard's four planned slices are built (ANSWERS 126). Next: to be agreed with the user.
 Paid models wait for the user's choice; voice is on hold. Later: team seats.
 
 ## Not done yet (as of 2026-12-24)
@@ -228,7 +228,7 @@ Each feature folder holds `models.py`, `service.py` (the only entry point for ot
 
 ## Built features
 
-### admin (slice 1: overview, founders, activity log; slice 2: Check with Razorpay; slice 3: Calls)
+### admin (slice 1: overview, founders, activity log; slice 2: Check with Razorpay; slice 3: Calls; slice 4: Deletions)
 The admin dashboard's backend (ANSWERS 119-126). It is a **separate app**, `app/admin_main.py`
 (port 8010 locally), from the same code: the founders' API has no admin routes, so a mistake there
 can't open them. The website is `admin/` (see `admin/README.md`).
@@ -269,6 +269,24 @@ can't open them. The website is `admin/` (see `admin/README.md`).
   422 for an ID that is not 32 lower-case hex characters. Logged in the activity log
   (`marked_call_done`, `cancelled_call`).
 - The overview adds `calls_waiting`, the number of open requests.
+- `GET /api/admin/deletions?kind=accounts|businesses&offset=` (slice 4, ANSWERS 131): what
+  founders deleted that is waiting out its 30 days, soonest removed first, 20 a page, across all
+  founders (a second admin-only exception to rule 9). `accounts`: each deleted account with the
+  number of businesses deleted with it. `businesses`: businesses deleted on their own (a business
+  of a deleted account comes back only with the account). Each row: founder name and email from
+  Clerk (works without Clerk, `names_shown: false`), business name, `deleted_at`,
+  `removed_after` (deleted_at + 30 days) and `can_restore` (false past 30 days: the next run of
+  the deletion job removes it). Read only. `kind` other than accounts or businesses, or `offset`
+  outside 0 to 10,000, is 422.
+- `POST /api/admin/deletions/businesses/{business_id}/restore` (32 lower-case hex characters) and
+  `POST /api/admin/deletions/accounts/{user_id}/restore` (`user_` and letters or digits), else
+  422. They call privacy's own `restore_business` and `restore_account` (the same code as the
+  `purge.py restore-*` commands): the KB first, then Alpha; in production they refuse without the
+  KB. Answer: `{"restored", "message"}`, always 200; `restored: false` with the reason (not
+  found or not deleted, too late, restore the account instead, the KB did not answer) means
+  nothing changed. Only a restore that worked goes in the activity log (`restored_business`,
+  `restored_account`, with the founder's ID). Nothing here can remove data.
+- The admin app opens the KB client at startup (`KB_URL`, `KB_API_KEY`), used only by Restore.
 - Activity log: table `admin_activity` records listed, searched, viewed and checked a payment
   (with the founder's ID; the log line also has the order ID and outcome).
   The search text is never stored or logged. When a founder's account is purged, the deletion job
@@ -286,7 +304,7 @@ can't open them. The website is `admin/` (see `admin/README.md`).
   both apps, so the admin API has exactly the same headers, body limits and error answers.
 - Migration `8d3a6c1e4f52` (additive): index `ix_call_requests_status` (status, created_at) for
   the queue.
-- Tests: `tests/features/admin/` (73), `tests/features/users/test_last_seen.py`,
+- Tests: `tests/features/admin/` (96), `tests/features/privacy/` (restore results, waiting lists), `tests/features/users/test_last_seen.py`,
   `tests/features/billing/test_admin_reads.py`, `tests/features/billing/test_admin_check.py` (19),
   `tests/features/consultant/test_admin_queue.py` (12), Clerk lookup tests in
   `tests/adapters/clerk/`.
@@ -513,6 +531,9 @@ to it before merge.
   `restore-account <user_id>` (an account comes back with the businesses deleted with it). The KB
   is asked first (`/privacy/restore`); if it doesn't answer, nothing changes and it says to try
   again. In production a restore refuses without the KB; in development it says the KB was skipped.
+  The admin Deletions page (admin slice 4) runs the same restore code. A restore returns
+  `RestoreResult(restored, message, user_id)`; if the 30 days end during an account restore, it
+  now says "Too late" instead of "Restored, with 0 businesses."
 - After 30 days the deletion job removes it for good:
   `python -m app.features.privacy.purge due` (or `run`) shows what is due and changes nothing;
   `run --apply` removes it. It refuses to start without the Maint DB (`DB_MAINT_*`), and in

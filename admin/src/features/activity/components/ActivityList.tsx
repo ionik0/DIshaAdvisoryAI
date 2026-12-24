@@ -19,6 +19,8 @@ const ACTION_TEXT: Record<Activity["action"], string> = {
   checked_payment: "Checked a payment with Razorpay",
   marked_call_done: "Marked a call request done",
   cancelled_call: "Cancelled a call request (call given back)",
+  restored_business: "Restored a deleted business",
+  restored_account: "Restored a deleted account",
 };
 
 export function ActivityList() {
