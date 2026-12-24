@@ -97,6 +97,8 @@ export function PlanTable() {
               cell={(p) => (p.carry_over_sessions ? `up to ${p.carry_over_sessions}` : "-")} />
             <Row label="Discussion round" plans={data.plans}
               cell={(p) => (p.discussion_round ? "yes" : "no")} />
+            <Row label="Upload your own files" plans={data.plans}
+              cell={(p) => (p.document_upload ? "yes" : "no")} />
             <Row label="Extras" plans={data.plans} cell={(p) => p.extras.join("; ") || "-"} />
           </TableBody>
       </Table>

@@ -1,6 +1,7 @@
 """KB adapter for the KnowledgeBase port, with httpx: the kb/ service's POST /retrieve, and
 POST /privacy/hide, /privacy/restore and /privacy/delete for the DPDP deletion job,
-POST /feedback for the Helpful and Wrong buttons, and POST /ask for quick questions.
+POST /feedback for the Helpful and Wrong buttons, POST /ask for quick questions, and
+POST /documents and /documents/delete for the founder's own files.
 
 Every request is signed the way the KB checks it (kb/app/core/auth.py, `sign`): headers
 X-Timestamp (Unix seconds), X-Nonce (new for every request and every retry) and
@@ -10,7 +11,8 @@ The key never travels, and the KB refuses a copied request (each nonce works onc
 Rule 29: HTTPS only (settings check KB_URL at startup), a time limit on every call, one retry on a
 network error or a 5xx, and the reply checked against a strict shape before use. Nothing of the
 question or the passages is logged. /ask is never retried: each call uses the KB's shared daily
-cap and a model call, and it may take long (ASK_TIMEOUT_S).
+cap and a model call, and it may take long (ASK_TIMEOUT_S). /documents is not retried either: a
+file can take minutes to read (DOCUMENT_TIMEOUT_S). /documents/delete is safe to repeat.
 """
 
 from __future__ import annotations
@@ -22,14 +24,15 @@ import logging
 import secrets
 import time
 from collections.abc import Sequence
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 import httpx
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 
 from app.core.ports import (
     KbAnswer,
     KbCitation,
+    KbDocumentResult,
     KbFigure,
     KbPassage,
     KbProfile,
@@ -38,6 +41,7 @@ from app.core.ports import (
     KnowledgeBaseBusyError,
     KnowledgeBaseError,
     KnowledgeBaseLimitError,
+    KnowledgeBaseUnreadableError,
 )
 
 log = logging.getLogger(__name__)
@@ -48,8 +52,12 @@ FEEDBACK_PATH = "/feedback"
 ASK_PATH = "/ask"
 # A quick answer may search trusted web sites and call a model: about 2-15 s when tested.
 ASK_TIMEOUT_S = 30.0
+DOCUMENTS_PATH = "/documents"  # + /delete
+# A fully scanned 25-page PDF takes up to about 2 minutes to read (kb/CLAUDE.md).
+DOCUMENT_TIMEOUT_S = 180.0
 DELETE_CONFIRM = "delete permanently"
 MAX_RETRIES = 1  # one more try after a network error or a 5xx
+MAX_UNREADABLE_CHARS = 300  # the KB's "can't read this file" sentence, as shown to the founder
 
 
 def sign(key: str, timestamp: str, nonce: str, method: str, path: str, body: bytes) -> str:
@@ -112,6 +120,40 @@ def _safe_url(url: str) -> str:
     if url.startswith("https://") and not any(char.isspace() for char in url):
         return url
     return ""
+
+
+def _unreadable_message(response: httpx.Response) -> str | None:
+    """The KB's sentence for the founder from a 422 on /documents, or None when the 422 is about
+    our request (then `detail` is a list of fields, not one sentence). The text is untrusted:
+    characters that don't print are dropped and it is cut to MAX_UNREADABLE_CHARS. The frontend
+    shows it as escaped text."""
+    try:
+        detail = response.json().get("detail")
+    except (ValueError, AttributeError):
+        return None
+    if not isinstance(detail, str):
+        return None
+    text = "".join(char for char in detail if char.isprintable()).strip()
+    if not text:
+        return None
+    return text[:MAX_UNREADABLE_CHARS]
+
+
+class _DocumentReply(_Reply):
+    """The KB's answer to /documents (kb documents/models.py UploadResult)."""
+
+    document_id: str = Field(max_length=36)
+    status: Literal["loaded", "needs_changes"]
+    passages: int = Field(ge=0, le=100_000)
+    personal_details_removed: int = Field(ge=0, le=1_000_000)
+    flagged_lines: list[Annotated[str, StringConstraints(max_length=1000)]] = Field(max_length=50)
+
+
+class _DocumentDeleteReply(_Reply):
+    """The KB's answer to /documents/delete (kb documents/models.py DeleteResult)."""
+
+    document_id: str = Field(max_length=36)
+    passages: int = Field(ge=0)
 
 
 class _PrivacyReply(_Reply):
@@ -231,6 +273,51 @@ class KbClient(KnowledgeBase):
             ),
         )
 
+    async def upload_document(
+        self,
+        business_id: str,
+        document_id: str,
+        file_name: str,
+        kind: str,
+        content_base64: str,
+        keep_names: Sequence[str],
+    ) -> KbDocumentResult:
+        payload = {
+            "business_id": business_id,
+            "document_id": document_id,
+            "file_name": file_name,
+            "kind": kind,
+            "country": "IN",  # all businesses are in India for now
+            "keep_names": list(keep_names),
+            "content": content_base64,
+        }
+        data = await self._post(DOCUMENTS_PATH, payload, retries=0, timeout_s=DOCUMENT_TIMEOUT_S)
+        try:
+            reply = _DocumentReply.model_validate(data)
+        except ValidationError as exc:
+            raise KnowledgeBaseError("unreadable reply") from exc
+        if reply.document_id != document_id:
+            raise KnowledgeBaseError("reply does not match the request")
+        return KbDocumentResult(
+            status=reply.status,
+            passages=reply.passages,
+            personal_details_removed=reply.personal_details_removed,
+            flagged_lines=tuple(reply.flagged_lines),
+        )
+
+    async def delete_document(self, business_id: str, document_id: str) -> int:
+        # The KB refuses a delete without these exact words (kb/CLAUDE.md, "Delete code").
+        payload = {"business_id": business_id, "document_id": document_id,
+                   "confirm": DELETE_CONFIRM}
+        data = await self._post(f"{DOCUMENTS_PATH}/delete", payload)
+        try:
+            reply = _DocumentDeleteReply.model_validate(data)
+        except ValidationError as exc:
+            raise KnowledgeBaseError("unreadable reply") from exc
+        if reply.document_id != document_id:
+            raise KnowledgeBaseError("reply does not match the request")
+        return reply.passages
+
     async def _privacy(
         self, action: Literal["hide", "restore", "delete"], payload: dict[str, str]
     ) -> int:
@@ -278,6 +365,10 @@ class KbClient(KnowledgeBase):
                     raise KnowledgeBaseLimitError("kb 429")
                 if response.status_code == 503:  # /ask: the answer model is busy
                     raise KnowledgeBaseBusyError("kb 503")
+                if response.status_code == 422 and path == DOCUMENTS_PATH:
+                    message = _unreadable_message(response)
+                    if message is not None:  # the KB could not read the founder's file
+                        raise KnowledgeBaseUnreadableError(message)
                 raise KnowledgeBaseError(f"kb {response.status_code}")
             try:
                 return response.json()

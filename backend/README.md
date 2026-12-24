@@ -16,21 +16,23 @@ One feature at a time; each is tested and approved before the next (CLAUDE.md, "
 Built: calculators -> DB foundation -> users -> consent -> businesses -> sessions -> plans (replaced
 the earlier `stages` feature) -> quotas -> agents -> boardroom + verdicts -> memory -> usage ->
 privacy -> billing -> knowledge (KB connection) -> privacy job calls the KB -> Helpful/Wrong
-feedback on answers -> quick questions (KB `/ask`).
+feedback on answers -> quick questions (KB `/ask`) -> uploads (KB `/documents`).
 
-Next, KB work (planned with the user 2026-12-22, one at a time): uploads -> chat language rule and
-the buttons under an answer. Also: paid models (the user decides which) -> consultant (calls per plan, Topmate)
+Next, KB work (planned with the user 2026-12-22, one at a time): chat language rule and the
+buttons under an answer. Also: paid models (the user decides which) -> consultant (calls per plan, Topmate)
 -> voice -> admin dashboard (folders only so far). Later: team seats.
 
 ## Not done yet (as of 2026-12-23)
 
 Features not built:
-- **KB**: the board uses KB passages, Helpful/Wrong feedback and quick questions call the KB, but
-  uploads don't yet. Quick answers are not saved. Searching past sessions by meaning also waits for the KB.
-- **uploads**, **voice** (Groq Whisper), **consultant** (booking the calls each plan includes).
+- **KB**: the board, Helpful/Wrong feedback, quick questions and uploads use the KB. Quick answers
+  are not saved. Searching past sessions by meaning also waits for the KB.
+- **uploads** don't keep the original file (ANSWERS 107), so there is no download or preview; a
+  file with flagged lines must be fixed and uploaded again.
+- **voice** (Groq Whisper), **consultant** (booking the calls each plan includes).
 - **privacy** is built and reaches the KB, but the daily run of the deletion job (and of `reapply`)
-  waits for `infra/`, and it does not yet reach Object Storage (uploads, not built). Old backups
-  roll over on their own; `reapply` covers a restore from one.
+  waits for `infra/`. Uploaded files are not kept in Object Storage, so there is nothing there to
+  delete. Old backups roll over on their own; `reapply` covers a restore from one.
 - **billing**: no refunds (made by hand in Razorpay; a refund does not end the plan), invoices,
   payment history page, reminder before a plan ends, or use of the college code beyond saving it. **Team seats** are not built.
 - **Deep research** and **quick tasks**: the allowances are counted, but there are no endpoints that
@@ -211,6 +213,48 @@ Each feature folder holds `models.py`, `service.py` (the only entry point for ot
 
 ## Built features
 
+### uploads
+A founder's own files for one business (paid plans only, ANSWERS 107). The KB (`POST /documents`)
+reads each file, removes personal details and keeps its passages for that business only; the board
+and quick questions then search them. The file itself is not kept anywhere.
+- `GET /api/businesses/{business_id}/documents`: the files, newest first (at most 50), plus
+  `can_upload` (from the plan) and `max_files` (20).
+- `POST /api/businesses/{business_id}/documents`, body `{"file_name", "kind", "content"}`:
+  `kind` is pdf, docx, txt, csv, jpg or png; `content` is the whole file in standard base64, at most
+  10 MB decoded. The name must end like the kind (jpg also .jpeg), hold no folders or control
+  characters and be at most 200 characters; the content must start like that kind (PDF, ZIP, JPEG,
+  PNG signatures) and text files must be UTF-8 without NUL. Unknown fields 422. Answers 202 at once
+  with status `reading`; the reading runs as a background task after the reply.
+- `POST /api/businesses/{business_id}/documents/{document_id}/delete`: deletes the file's passages
+  in the KB (which needs the words "delete permanently"), then its row. 204. 409 while it is still
+  being read; 503 if the KB can't delete it (then nothing is removed). A POST, like the other delete
+  actions, so CORS stays GET and POST only.
+- Status: `reading`, then `loaded` (with the number of passages), `needs_changes` (nothing stored:
+  up to 10 lines that look like instructions to the AI, shown so the founder can remove them) or
+  `failed`. When the KB could not read the file (its 422 on `/documents`), its sentence for the
+  founder is saved in `message` (for example "The PDF is password-protected. Upload an unlocked
+  copy."): characters that don't print are dropped and it is cut to 300 characters; it is never
+  logged. A file still `reading` after 10 minutes (for example after a restart) becomes `failed`.
+- Limits: Free plan 403 `not_in_plan`; 20 files per business that are reading or loaded (409
+  `too_many_files`); 10 uploads a day per founder, India time (429 `uploads_today` with
+  Retry-After to midnight; a failed reading gives the upload back); at most 2 files read by the KB
+  at the same time. The KB adds its own limits (25 pages, English and Hinglish).
+- The business name is sent as a name the KB must not remove as a personal detail. The KB call is
+  signed like `/retrieve`, has a 180 s limit and is never retried (a second try reads the whole file
+  again). Removing is retried once (safe to repeat).
+- Body limit: only `POST` to `/api/businesses/{id}/documents` may be up to 14.2 MB
+  (`app/core/security.py`); every other body keeps the normal limit.
+- Table `documents` in Alpha (migrations `1fcd6b19693c`, and `89bea774bb15` for `message`). The privacy deletion job removes a deleted
+  business's rows; the KB removes its passages through `/privacy/delete`.
+- Logs the kind, size, status, passage count and time; never the file name or its content.
+- Frontend: "Your files" on the business page (upload button, status, flagged lines, the KB's
+  reason for a file it could not read, Remove with
+  a confirm step; asks again every 5 s while a file is being read). The Free plan sees a note with a
+  link to the plans page. `next.config.ts` raises Next's forwarded body limit to 15 MB.
+
+To try it: apply the migration (`uv run alembic --name alpha upgrade head`), run the KB with
+`KB_URL` and `KB_API_KEY` set, sign in with a paid plan, open a business and upload a file.
+
 ### quick_questions
 One short question answered by Disha's knowledge base (the KB's `POST /ask`), not by the board.
 - `POST /api/businesses/{business_id}/quick-questions` (sign-in and consent), body
@@ -258,8 +302,8 @@ own: it runs inside `POST /api/sessions/{chat_id}/ask`.
   KB's reply must name the same business and action, or it counts as a failure.
 - The verdict row keeps the IDs of the KB passages the answer cites (their tags appear in its
   text, at most 10); Helpful/Wrong feedback sends them to the KB (see "boardroom + verdicts").
-- Quick questions use the same client for `/ask` (see "quick_questions").
-- Not yet: uploads.
+- Quick questions use the same client for `/ask` (see "quick_questions"), uploads for
+  `/documents` and `/documents/delete` (see "uploads").
 
 To try it: run the KB locally (`kb/CLAUDE.md`, port 8100, needs its models and database), set
 `KB_URL=http://localhost:8100` and the same `KB_API_KEY` in both `.env` files, then ask the board in

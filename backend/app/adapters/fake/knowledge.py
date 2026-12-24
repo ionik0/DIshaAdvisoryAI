@@ -15,6 +15,11 @@ With an empty queue it answers that every passage was saved.
 
 Quick questions too: kb.ask_answers (KbAnswer or an Exception) and kb.ask_calls (AskCall).
 With an empty queue it answers kind "sources" with one cited SAMPLE source.
+
+Uploads: kb.document_answers (KbDocumentResult or an Exception) and kb.document_calls
+(DocumentCall); with an empty queue a file is "loaded" with 3 passages. Deletes:
+kb.document_delete_answers (int or an Exception) and kb.document_deletes ((business_id,
+document_id)); with an empty queue 3 passages are deleted.
 """
 
 from __future__ import annotations
@@ -24,7 +29,14 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from app.core.ports import KbAnswer, KbCitation, KbProfile, KbResult, KnowledgeBase
+from app.core.ports import (
+    KbAnswer,
+    KbCitation,
+    KbDocumentResult,
+    KbProfile,
+    KbResult,
+    KnowledgeBase,
+)
 
 SAMPLE_ANSWER = KbAnswer(
     kind="sources",
@@ -52,6 +64,16 @@ class AskCall:
 
 
 @dataclass(frozen=True)
+class DocumentCall:
+    business_id: str
+    document_id: str
+    file_name: str
+    kind: str
+    content_base64: str
+    keep_names: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class FeedbackCall:
     business_id: str
     chunk_ids: tuple[str, ...]
@@ -69,6 +91,10 @@ class FakeKnowledgeBase(KnowledgeBase):
         self.feedback_answers: deque[Any] = deque()  # int (saved) or an Exception
         self.ask_calls: list[AskCall] = []
         self.ask_answers: deque[Any] = deque()  # KbAnswer or an Exception
+        self.document_calls: list[DocumentCall] = []
+        self.document_answers: deque[Any] = deque()  # KbDocumentResult or an Exception
+        self.document_deletes: list[tuple[str, str]] = []  # (business_id, document_id)
+        self.document_delete_answers: deque[Any] = deque()  # int or an Exception
         self.closed = False
 
     async def retrieve(
@@ -107,6 +133,30 @@ class FakeKnowledgeBase(KnowledgeBase):
     async def ask(self, query: str, business_id: str, profile: KbProfile) -> KbAnswer:
         self.ask_calls.append(AskCall(query, business_id, profile))
         answer = self.ask_answers.popleft() if self.ask_answers else SAMPLE_ANSWER
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    async def upload_document(
+        self,
+        business_id: str,
+        document_id: str,
+        file_name: str,
+        kind: str,
+        content_base64: str,
+        keep_names: Sequence[str],
+    ) -> KbDocumentResult:
+        self.document_calls.append(DocumentCall(business_id, document_id, file_name, kind,
+                                                content_base64, tuple(keep_names)))
+        default = KbDocumentResult(status="loaded", passages=3, personal_details_removed=1)
+        answer = self.document_answers.popleft() if self.document_answers else default
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    async def delete_document(self, business_id: str, document_id: str) -> int:
+        self.document_deletes.append((business_id, document_id))
+        answer = self.document_delete_answers.popleft() if self.document_delete_answers else 3
         if isinstance(answer, Exception):
             raise answer
         return answer

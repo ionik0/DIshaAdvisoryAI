@@ -189,6 +189,7 @@ SESSIONS_DB_DELETES: tuple[tuple[str, LiteralString], ...] = (
 ALPHA_BUSINESS_DELETES: tuple[tuple[str, LiteralString], ...] = (
     ("model_usage", "DELETE FROM model_usage WHERE business_id = :business_id"),
     ("business_facts", "DELETE FROM business_facts WHERE business_id = :business_id"),
+    ("documents", "DELETE FROM documents WHERE business_id = :business_id"),
     ("chats", "DELETE FROM chats WHERE business_id = :business_id"),
     (
         "businesses",

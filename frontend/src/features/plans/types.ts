@@ -22,6 +22,7 @@ export type Plan = {
   expires_after_extra_days: number;
   free_months: number;
   discussion_round: boolean;
+  document_upload: boolean;
   extras: string[];
   services: string[];
 };

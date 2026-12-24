@@ -20,6 +20,14 @@ def test_every_plan_once_in_order():
     ]
 
 
+def test_only_paid_plans_can_upload_documents():
+    # ANSWERS 107: document upload is part of the paid plans.
+    assert {p.id: p.document_upload for p in PLANS} == {
+        PlanId.FREE: False, PlanId.STARTER: True, PlanId.GROWTH: True,
+        PlanId.PRO_MONTHLY: True, PlanId.PRO_YEARLY: True,
+    }
+
+
 def test_free_plan_is_the_three_agent_board_on_free_models():
     free = service.get_plan("free")
     assert free.agents == (A.STRATEGIST, A.CMO, A.FUNDING_FINDER)

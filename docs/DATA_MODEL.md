@@ -25,6 +25,12 @@ chats          (chat_id PK, business_id FK, user_id FK, messages_db, title, crea
 business_facts (fact_id PK, business_id FK, kind, value, status, source_chat_id, created_at,
                 decided_at)   built; status pending|confirmed|rejected|replaced (replaces the
                 planned pending_facts)
+documents      (document_id PK = UUID4 with dashes, business_id FK, file_name, kind, size_bytes,
+                status, passages, flagged_json, message, created_at, finished_at)   built 2026-12-23
+                (uploads); status reading|loaded|needs_changes|failed; kind pdf|docx|txt|csv|jpg|png;
+                flagged_json is ASCII JSON up to 4,000 characters; message (300 characters) is
+                the KB's reason when it could not read the file; index (business_id, created_at).
+                The file itself is not kept: the KB holds its passages, private to the business
 decisions      (decision_id PK, business_id FK, chat_id, text, follow_up_on, outcome)
 ```
 
@@ -55,7 +61,8 @@ The founder's current plan is their latest `paid` row in `plan_orders` with `tok
 is the exact moment of purchase, so a second plan bought the same day has its own allowance.
 
 Still to design: calls and team seats. Daily fair-use counts live in Redis
-(keys `fair:<kind>:<user_id>:<date>`, kept 2 days).
+(keys `fair:<kind>:<user_id>:<date>`, kept 2 days), and so do daily upload counts
+(`uploads:<user_id>:<date>`, India date, kept 2 days).
 
 `size` (Solo founder / Micro / Small / Medium) and `employees` come from the New Business form; see
 [SCREENS.md](SCREENS.md).
@@ -149,7 +156,7 @@ user and all their businesses) at once. After 30 days the job in `app/features/p
 | DB | Tables, in this order | Key |
 |---|---|---|
 | each sessions DB the business's chats point to | `agent_outputs`, `verdicts`, `messages` | `business_id` |
-| Alpha | `model_usage`, `business_facts`, `chats`, then `businesses` (only if still deleted and past 30 days) | `business_id` |
+| Alpha | `model_usage`, `business_facts`, `documents`, `chats`, then `businesses` (only if still deleted and past 30 days) | `business_id` |
 | Alpha | `plan_orders` and `subscriptions`: rows are kept as payment records; `user_id` and `link_url` are set to NULL, so they no longer point to the person | `user_id` |
 | Alpha, account only | `allowance_usage`, `consent_records`, then the Clerk account, then `users` (same guard) | `user_id` |
 
@@ -165,5 +172,5 @@ our own rows. Before that, the job saves a row in the **Maint DB**:
 |---|---|---|
 | `deletion_records` (Maint DB) | `subject_id` (business ID or Clerk user ID, primary key), `kind` (`business` or `account`), `removed_at` | Survives a restore of Alpha or the KB from an older backup. After any restore, `purge reapply --apply` marks each recorded business or account that came back as due again and asks the KB to delete the business's files again; the next `run --apply` removes them. No name, text or anything else about the person. |
 
-Not yet reached: Object Storage (uploads, not built). Backups roll over on their own (KB 30 days,
+Object Storage holds no uploads: the original file is not kept (ANSWERS 107). Backups roll over on their own (KB 30 days,
 ANSWERS 120); a restore from one is covered by `reapply`.

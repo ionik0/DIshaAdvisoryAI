@@ -1,7 +1,8 @@
 """Security and request logging for every HTTP request, plus safe error responses.
 
 ``SecurityMiddleware`` is one thin layer (added once in app/main.py). For each request it:
-1. rejects a body that is too large (413) or a body sent without a length (411),
+1. rejects a body that is too large (413) or a body sent without a length (411); only a file
+   upload (POST to UPLOAD_PATH) may be larger, up to UPLOAD_MAX_BODY_BYTES,
 2. gives the request an ID, sent back in the X-Request-ID header,
 3. adds security headers to every response, errors included,
 4. turns an unexpected error into a plain 500 with the request ID, never internal details,
@@ -12,6 +13,7 @@ It never logs bodies, query strings, headers or IP addresses, so no personal dat
 from __future__ import annotations
 
 import logging
+import re
 import time
 import uuid
 
@@ -40,6 +42,11 @@ _HSTS = {"Strict-Transport-Security": "max-age=63072000; includeSubDomains"}
 
 # Methods that carry a body and must say how long it is.
 _BODY_METHODS = frozenset({"POST", "PUT", "PATCH"})
+
+# The one route that takes a file: a founder's document as base64 JSON (uploads feature). A
+# 10 MB file is 13,981,016 base64 characters; the rest is room for the other JSON fields.
+UPLOAD_PATH = re.compile(r"^/api/businesses/[0-9a-f]{32}/documents$")
+UPLOAD_MAX_BODY_BYTES = 14_200_000
 
 
 def _error(status: int, detail: str, request_id: str) -> JSONResponse:
@@ -120,7 +127,10 @@ class SecurityMiddleware:
             return None
         if not length.isdigit():
             return 400, "Invalid Content-Length header."
-        if int(length) > self.max_body_bytes:
+        limit = self.max_body_bytes
+        if scope["method"] == "POST" and UPLOAD_PATH.match(scope["path"]):
+            limit = max(limit, UPLOAD_MAX_BODY_BYTES)
+        if int(length) > limit:
             return 413, "Request body is too large."
         return None
 

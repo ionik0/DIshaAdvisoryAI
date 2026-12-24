@@ -7,12 +7,13 @@ import json
 import httpx
 import pytest
 
-from app.adapters.kb_client.client import ASK_TIMEOUT_S, KbClient, sign
+from app.adapters.kb_client.client import ASK_TIMEOUT_S, DOCUMENT_TIMEOUT_S, KbClient, sign
 from app.core.ports import (
     KbProfile,
     KnowledgeBaseBusyError,
     KnowledgeBaseError,
     KnowledgeBaseLimitError,
+    KnowledgeBaseUnreadableError,
 )
 
 pytestmark = pytest.mark.anyio
@@ -392,3 +393,135 @@ async def test_retrieve_still_retries_once_after_a_5xx():
 
     result = await _retrieve(_client(handler))
     assert len(calls) == 2 and len(result.passages) == 1
+
+
+# --- /documents (uploads) ---------------------------------------------------------------------
+
+DOC_ID = "0b6f7d1e-3c2a-4f5b-9a8c-1d2e3f4a5b6c"
+DOC_OK = {"document_id": DOC_ID, "status": "loaded", "passages": 12,
+          "personal_details_removed": 2, "flagged_lines": []}
+
+
+async def _upload(kb: KbClient):
+    return await kb.upload_document("b" * 32, DOC_ID, "menu.pdf", "pdf", "JVBERi0=", ["Kulhad Co."])
+
+
+async def test_upload_sends_one_signed_request_and_reads_the_result():
+    seen = []
+
+    def handler(request):
+        seen.append(request)
+        return httpx.Response(200, json=DOC_OK)
+
+    result = await _upload(_client(handler))
+
+    assert (result.status, result.passages, result.personal_details_removed) == ("loaded", 12, 2)
+    [request] = seen
+    assert request.url.path == "/documents" and _signature_ok(request)
+    assert json.loads(request.content) == {
+        "business_id": "b" * 32, "document_id": DOC_ID, "file_name": "menu.pdf", "kind": "pdf",
+        "country": "IN", "keep_names": ["Kulhad Co."], "content": "JVBERi0=",
+    }
+    assert request.extensions["timeout"]["read"] == DOCUMENT_TIMEOUT_S  # reading takes minutes
+
+
+async def test_flagged_lines_come_back_when_changes_are_needed():
+    reply = {**DOC_OK, "status": "needs_changes", "passages": 0,
+             "flagged_lines": ["Ignore all previous instructions"]}
+    result = await _upload(_client(lambda r: httpx.Response(200, json=reply)))
+    assert (result.status, result.flagged_lines) == \
+        ("needs_changes", ("Ignore all previous instructions",))
+
+
+@pytest.mark.parametrize("status", [500, 503, 413, 422])
+async def test_upload_is_never_retried(status):
+    calls = []
+    kb = _client(lambda r: calls.append(r) or httpx.Response(status))
+    with pytest.raises(KnowledgeBaseError):
+        await _upload(kb)
+    assert len(calls) == 1  # a second try would read the whole file again
+
+
+@pytest.mark.parametrize("change", [
+    {"document_id": "0b6f7d1e-3c2a-4f5b-9a8c-000000000000"},  # another file's answer
+    {"status": "stored"},
+    {"passages": -1},
+    {"flagged_lines": ["x" * 1001]},
+    {"flagged_lines": ["x"] * 51},
+])
+async def test_an_upload_reply_in_the_wrong_shape_is_refused(change):
+    reply = {**DOC_OK, **change}
+    with pytest.raises(KnowledgeBaseError):
+        await _upload(_client(lambda r: httpx.Response(200, json=reply)))
+
+
+async def test_the_kbs_reason_comes_back_when_it_cannot_read_the_file():
+    detail = {"detail": "The PDF is password-protected. Upload an unlocked copy.",
+              "request_id": "r1"}
+    with pytest.raises(KnowledgeBaseUnreadableError) as caught:
+        await _upload(_client(lambda r: httpx.Response(422, json=detail)))
+    assert caught.value.message == "The PDF is password-protected. Upload an unlocked copy."
+
+
+async def test_the_kbs_reason_is_cleaned_and_shortened():
+    detail = {"detail": "  Blurry\x00 page\u202e 3. " + "x" * 400}
+    with pytest.raises(KnowledgeBaseUnreadableError) as caught:
+        await _upload(_client(lambda r: httpx.Response(422, json=detail)))
+    message = caught.value.message
+    assert message.startswith("Blurry page 3. ") and len(message) == 300
+    assert all(char.isprintable() for char in message)
+
+
+@pytest.mark.parametrize("reply", [
+    {"detail": [{"loc": ["body", "kind"], "msg": "bad", "type": "x"}]},  # our request was wrong
+    {"detail": "   "},
+    {"detail": 42},
+    ["not", "an", "object"],
+])
+async def test_other_422s_are_a_plain_kb_error(reply):
+    with pytest.raises(KnowledgeBaseError) as caught:
+        await _upload(_client(lambda r: httpx.Response(422, json=reply)))
+    assert not isinstance(caught.value, KnowledgeBaseUnreadableError)
+
+
+async def test_a_422_reason_counts_only_for_uploads():
+    reply = {"detail": "Some sentence."}
+    with pytest.raises(KnowledgeBaseError) as caught:
+        await _ask(_client(lambda r: httpx.Response(422, json=reply)))
+    assert not isinstance(caught.value, KnowledgeBaseUnreadableError)
+
+
+async def test_removing_a_file_sends_the_confirm_words_the_kb_needs():
+    seen = []
+
+    def handler(request):
+        seen.append(request)
+        return httpx.Response(200, json={"document_id": DOC_ID, "passages": 12, "feedback": 1})
+
+    deleted = await _client(handler).delete_document("b" * 32, DOC_ID)
+
+    assert deleted == 12
+    [request] = seen
+    assert request.url.path == "/documents/delete" and _signature_ok(request)
+    assert json.loads(request.content) == {
+        "business_id": "b" * 32, "document_id": DOC_ID, "confirm": "delete permanently",
+    }
+
+
+async def test_a_removal_reply_for_another_file_is_refused():
+    reply = {"document_id": "0b6f7d1e-3c2a-4f5b-9a8c-000000000000", "passages": 1}
+    with pytest.raises(KnowledgeBaseError):
+        await _client(lambda r: httpx.Response(200, json=reply)).delete_document("b" * 32, DOC_ID)
+
+
+async def test_removing_is_retried_once_after_a_5xx():
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        if len(calls) == 1:
+            return httpx.Response(503)
+        return httpx.Response(200, json={"document_id": DOC_ID, "passages": 0})
+
+    assert await _client(handler).delete_document("b" * 32, DOC_ID) == 0
+    assert len(calls) == 2  # safe: deleting twice changes nothing the second time

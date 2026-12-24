@@ -93,6 +93,8 @@ class Plan(BaseModel):
     # Round 2: agents see each other's findings and answer once more. Costs one more model call
     # per agent, so only paid plans have it (docs/ANSWERS.md, row 51).
     discussion_round: bool = False
+    # The founder may upload their own files to the knowledge base: paid plans only (ANSWERS 107).
+    document_upload: bool = False
     extras: tuple[str, ...] = ()
     # What this plan adds to the plan before it (display text from the pricing PDF). Most of these
     # services are not built yet.

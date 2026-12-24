@@ -29,6 +29,23 @@ as any security work (CLAUDE.md rules 21-33). File paths are relative to `backen
 | Dependency vulnerability scanning | Not yet (a new tool needs the user's OK). |
 | Infra hardening (CIS) | Not yet (no infra built). |
 
+## 2026-12-23: Uploads (KB /documents)
+
+No new packages.
+
+| Control | What it does | Files | Standards |
+|---|---|---|---|
+| Input limits | Body is `UploadInput` (extends `InputModel`, unknown fields refused): `file_name` 1-200 characters with no `/`, `\` or control characters, ending that fits `kind`; `kind` one of six; `content` strict base64 (no spaces or newlines), not empty, at most 10 MB decoded. The content must start like its kind (PDF, ZIP/DOCX, JPEG, PNG signatures); TXT and CSV must be UTF-8 without NUL. Path IDs: business 32 hex, document a lower-case UUID4. Bad input gets a 422 and is not echoed. | `features/uploads/models.py`, `features/uploads/routes.py` | rule 22; ASVS V2, V5 |
+| Body size | Only `POST /api/businesses/{32 hex}/documents` may send up to 14.2 MB (a 10 MB file in base64 plus JSON); every other path and method keeps the normal limit, checked from Content-Length before the body is read. | `core/security.py` | rule 28; API4 |
+| Ownership | Sign-in and consent required; the business is read with its owner, so another founder's business gives 404. Every documents query has `business_id = :business_id`; a file of another business gives 404. The document ID is made by the server (`uuid4`), never by the browser. | `features/uploads/service.py`, `features/uploads/repository.py` | rule 9, 13, 23; API1 |
+| Plan and limits | Free plan 403; 20 files per business; 10 uploads a day per founder (Redis counter, India date, given back if the reading fails); at most 2 files read by the KB at once. | `features/uploads/service.py`, `features/plans/config.py` | rule 18, 20; API4 |
+| Delete path (Rule 0) | Removing deletes one file: the KB first (it needs "delete permanently"), then one row by `document_id` and `business_id`. If the KB fails, nothing is removed. A file still being read can't be removed. The DPDP job also deletes a deleted business's `documents` rows, before the business row. Both need review by both developers before merge to main. | `features/uploads/service.py`, `features/uploads/repository.py`, `features/privacy/repository.py` | Rule 0; DPDP |
+| Personal details | The file is not kept here. The KB removes personal details before storing passages; the business name is sent as a name to keep. | `features/uploads/service.py` | rule 10, 11; DPDP |
+| Prompt injection | The KB refuses a file whose lines look like instructions to the AI (`needs_changes`, nothing stored). The flagged lines are stored as ASCII-only JSON (at most 10 lines of 300 characters, under 4,000 bytes) and shown as escaped text. | `features/uploads/service.py`, `frontend/src/features/uploads/components/DocumentList.tsx` | rule 30; LLM01 |
+| KB reply untrusted | Strict shape (status one of two, passage counts in range, at most 50 flagged lines of 1,000 characters); the reply must name the same document, or it counts as a failure. The one KB text passed on is its 422 sentence on `/documents` saying why a file could not be read (written for the founder, never file contents, kb/CLAUDE.md): used only when `detail` is a single string, characters that don't print dropped, cut to 300 characters, stored in `documents.message`, never logged, shown as escaped text. Any other KB error gets our own message. | `adapters/kb_client/client.py`, `features/uploads/service.py`, `frontend/src/features/uploads/components/DocumentList.tsx` | rule 24, 26, 29, 30 |
+| Outbound call | Signed like `/retrieve`, HTTPS in production, 180 s for `/documents` and no retry (a retry would read the file again); `/documents/delete` 8 s with one retry (safe to repeat). | `adapters/kb_client/client.py` | rule 29 |
+| Logs | Kind, size, status, passage count and time. Never the file name, its content or the flagged lines. | `features/uploads/service.py` | rule 26 |
+
 ## 2026-12-23: Quick questions (KB /ask)
 
 No new packages.

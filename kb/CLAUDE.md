@@ -113,11 +113,15 @@ Requests older or newer than `SIGNATURE_MAX_AGE_S` (60) are refused, and a nonce
   Limits (ANSWERS 93): 10 MB and 25 pages per file; the upload screen can check the size before sending.
   An answer with `"status": "needs_changes"` means lines that try to instruct the AI were found and
   nothing was stored (the file's own name is checked too): show the founder `flagged_lines`, ask them to remove those lines and upload again.
-- **Nobody at Disha reads private files** (ANSWERS 93): the originals the backend keeps in Object Storage
-  are for the founder only; no staff screen, export or admin path may open them.
+  Built in the backend 2026-12-23 (`uploads`, backend ANSWERS 107): paid plans only, a FastAPI
+  background task with a 180 s limit and no retry, at most 2 files at once; `keep_names` holds the
+  business name. The KB's 422 sentence is shown to the founder under the file (cleaned, at most
+  300 characters, never logged; backend ANSWERS 108).
+- **Nobody at Disha reads private files** (ANSWERS 93): no staff screen, export or admin path may open
+  them. (The backend does not keep the originals for now, backend ANSWERS 107.)
 - **Removing a file (`POST /documents/delete`, ANSWERS 106):** when the founder removes a file, send
-  `{"business_id", "document_id", "confirm": "delete permanently"}` and delete your own copy of the
-  original in Object Storage. The answer says how many passages went; calling it again is safe.
+  `{"business_id", "document_id", "confirm": "delete permanently"}` (the backend keeps no copy of
+  the original, so there is nothing else to delete). The answer says how many passages went; calling it again is safe.
   After it, the founder can upload the same file again.
 - **Follow-up questions (ANSWERS 110):** the KB never sees the chat; it gets one question per call.
   So `/retrieve` and `/ask` always get the full, standalone question, written by the Strategist from the
@@ -148,8 +152,8 @@ Requests older or newer than `SIGNATURE_MAX_AGE_S` (60) are refused, and a nonce
   only; each message is a Groq call, so it counts against the free-tier limits and needs a cap like
   `/ask`). Plan each with the user before building.
 - **Reading files is done here, not in the backend:** text, scanned pages and photos (OCR) are read by
-  this service. The backend's `uploads` feature only keeps the original in Object Storage and calls
-  `POST /documents`; it needs no OCR of its own.
+  this service. The backend's `uploads` feature only calls `POST /documents` (it keeps no original
+  for now); it needs no OCR of its own.
 - **Deleting a business or account (ANSWERS 121, follows dev01's built `privacy` job):** the backend's
   `privacy` feature is the single DPDP deletion job. No choice is asked: when a founder deletes a
   business or their account, the data is hidden at once; Disha can restore it on request for 30 days;

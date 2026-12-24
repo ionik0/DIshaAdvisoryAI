@@ -211,6 +211,18 @@ class KbAnswer:
     citations: tuple[KbCitation, ...] = ()
 
 
+@dataclass(frozen=True)
+class KbDocumentResult:
+    """What the KB did with one uploaded file. `status` is "loaded" (stored, private to the
+    business) or "needs_changes" (nothing stored: `flagged_lines` look like instructions to the
+    AI, so the founder must remove them and upload again)."""
+
+    status: str
+    passages: int
+    personal_details_removed: int
+    flagged_lines: tuple[str, ...] = ()
+
+
 class KnowledgeBaseError(Exception):
     """The KB could not be reached, refused the request, or sent something we can't read.
     The board goes on without it; the deletion job tries that business again on its next run."""
@@ -222,6 +234,16 @@ class KnowledgeBaseLimitError(KnowledgeBaseError):
 
 class KnowledgeBaseBusyError(KnowledgeBaseError):
     """The KB's answer model is busy or not set up (its 503)."""
+
+
+class KnowledgeBaseUnreadableError(KnowledgeBaseError):
+    """The KB could not read an uploaded file (its 422 on /documents). `message` is the KB's
+    sentence for the founder, such as "The PDF is password-protected. Upload an unlocked copy."
+    It never holds the file's contents (kb/CLAUDE.md); the adapter cleans and shortens it."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__("kb could not read the file")
+        self.message = message
 
 
 class KnowledgeBase(ABC):
@@ -270,6 +292,25 @@ class KnowledgeBase(ABC):
         """Answer one quick question from the KB (then trusted web sites), with the business's
         own files included. Raises KnowledgeBaseLimitError (shared daily cap used up),
         KnowledgeBaseBusyError (answer model busy) or KnowledgeBaseError."""
+
+    @abstractmethod
+    async def upload_document(
+        self,
+        business_id: str,
+        document_id: str,
+        file_name: str,
+        kind: str,
+        content_base64: str,
+        keep_names: Sequence[str],
+    ) -> KbDocumentResult:
+        """Send one of the founder's files (base64, at most 10 MB) to be read and stored for this
+        business only. May take up to about 2 minutes. Raises KnowledgeBaseUnreadableError (the
+        file could not be read; its message is for the founder) or KnowledgeBaseError."""
+
+    @abstractmethod
+    async def delete_document(self, business_id: str, document_id: str) -> int:
+        """Delete one uploaded file's passages (and their feedback) for good. Safe to call again.
+        Returns how many passages were deleted. Raises KnowledgeBaseError."""
 
     @abstractmethod
     async def close(self) -> None:

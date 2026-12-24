@@ -42,6 +42,29 @@ Ask the user before acting on any of these.
     retention). Not decided; nothing is removed for now.
 19. ~~Number check versus simple sums~~ Answered 2026-12-23: code-checked sums (see below).
 
+## 2026-12-23: Uploads: paid plans, no original kept, read in a background task
+
+- **Decision:** a founder on a paid plan uploads a file (PDF, DOCX, TXT, CSV, JPG, PNG; at most
+  10 MB) as base64 JSON to `POST /api/businesses/{business_id}/documents`. The reply comes at once
+  (202, `reading`); a FastAPI background task sends the file to the KB's `/documents` (180 s, no
+  retry, at most 2 at a time) and saves the result in the Alpha table `documents`. The original file
+  is not kept. 20 files per business, 10 uploads a day per founder (ANSWERS 107). Removing a file
+  deletes its KB passages first, then its row; a file still being read can't be removed.
+- **Why:** the four choices were the user's (ANSWERS 107). Base64 JSON needs no new package
+  (multipart would need `python-multipart`). Not keeping the file means no Object Storage, nothing
+  more for the DPDP job and no paid storage. A background task keeps the request short (the KB
+  may take 2 minutes) without Celery, which is not set up yet. The KB first, then the row, so a
+  failed KB delete leaves the file listed and the founder can try again; nothing can be left in
+  the KB without a row pointing at it. Remove is a POST, like the privacy and autopay actions, so
+  CORS stays GET and POST.
+- **Consequence:** a file being read when the backend restarts is lost; after 10 minutes it shows as
+  failed and the founder uploads it again (its day count is not given back in that case). When the
+  KB can't read a file, its own sentence for the founder is shown (cleaned, at most 300 characters,
+  in `documents.message`; the user asked for it, ANSWERS 108). The file
+  can't be downloaded or shown again. When Celery exists, the reading can move to a worker without
+  changing the API. Next.js passes on only 10 MB of a body by default, so `next.config.ts` raises
+  `proxyClientMaxBodySize` to 15 MB; the production limit on Vercel must be checked before launch.
+
 ## 2026-12-23: Quick questions: a quick task each, given back when no checked answer came
 
 - **Decision:** a quick question is `POST /api/businesses/{business_id}/quick-questions`, answered

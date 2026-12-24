@@ -90,6 +90,7 @@ PLANS: tuple[Plan, ...] = (
         carry_over_sessions=0,
         expires_after_months=3,  # was 6 in the PDF (ANSWERS row 71)
         discussion_round=True,
+        document_upload=True,  # "Included in every paid plan" (ANSWERS 107)
         services=(
             "Market research: size, trends, segments, competitors",
             "Idea and data validation: demand, problem fit, willingness to pay, assumptions",
@@ -121,6 +122,7 @@ PLANS: tuple[Plan, ...] = (
         expires_after_months=3,  # 3 months + 15 days; was 6 in the PDF (ANSWERS row 71)
         expires_after_extra_days=15,
         discussion_round=True,
+        document_upload=True,  # "Included in every paid plan" (ANSWERS 107)
         services=(
             "Product planning: feature priorities, roadmap, build or buy",
             "Customer discovery: interview guides, feedback analysis",
@@ -150,6 +152,7 @@ PLANS: tuple[Plan, ...] = (
         carry_over_sessions=10,
         expires_after_months=None,
         discussion_round=True,
+        document_upload=True,  # "Included in every paid plan" (ANSWERS 107)
         extras=("Model swap",),
         services=(
             "Financial model: revenue model, unit economics, projections, Excel download",
@@ -185,6 +188,7 @@ PLANS: tuple[Plan, ...] = (
         expires_after_months=13,
         free_months=1,  # 13 months of use for the yearly price (ANSWERS row 71)
         discussion_round=True,
+        document_upload=True,  # "Included in every paid plan" (ANSWERS 107)
         extras=(
             "1 month free: 13 months of use for the yearly price",
             "Model swap",

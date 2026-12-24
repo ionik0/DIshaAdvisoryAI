@@ -75,6 +75,34 @@ def test_invalid_content_length_is_400():
     assert middleware._body_problem(scope) == (400, "Invalid Content-Length header.")
 
 
+UPLOAD = "/api/businesses/" + "b" * 32 + "/documents"
+
+
+def _scope(method: str, path: str, length: int) -> dict:
+    return {"method": method, "path": path, "headers": [(b"content-length", str(length).encode())]}
+
+
+def test_a_file_upload_may_be_larger_than_other_bodies():
+    # A 10 MB file in base64 is about 14 MB; every other body keeps the small limit.
+    middleware = SecurityMiddleware(app=None, max_body_bytes=1_000_000, production=True)
+    assert middleware._body_problem(_scope("POST", UPLOAD, 14_000_000)) is None
+    too_large = (413, "Request body is too large.")
+    assert middleware._body_problem(_scope("POST", UPLOAD, 14_200_001)) == too_large
+
+
+@pytest.mark.parametrize(("method", "path"), [
+    ("POST", "/api/calculators/cac"),
+    ("POST", UPLOAD + "/" + "1" * 36 + "/delete"),  # removing a file is a small request
+    ("POST", UPLOAD.upper()),
+    ("POST", "/api/businesses/" + "b" * 31 + "/documents"),
+    ("PUT", UPLOAD),
+])
+def test_only_the_upload_endpoint_gets_the_larger_limit(method, path):
+    middleware = SecurityMiddleware(app=None, max_body_bytes=1_000_000, production=True)
+    assert middleware._body_problem(_scope(method, path, 2_000_000)) == \
+        (413, "Request body is too large.")
+
+
 def test_startup_and_shutdown_pass_through():
     app = create_app(Settings(_env_file=None, app_env="production"))
     with TestClient(app) as client:  # "with" runs the app's startup and shutdown

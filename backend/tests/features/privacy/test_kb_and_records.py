@@ -44,7 +44,7 @@ def _queue_business_purge(world):
     world.alpha.answers.extend([
         {"business_id": BID},  # still due
         [{"messages_db": "sessions"}],
-        2, 3, 1, 1,  # model_usage, business_facts, chats, businesses
+        2, 3, 5, 1, 1,  # model_usage, business_facts, documents, chats, businesses
     ])
     world.sessions_db.answers.extend([4, 2, 6])  # agent_outputs, verdicts, messages
 
@@ -241,7 +241,7 @@ async def test_a_business_is_recorded_then_deleted_in_the_kb_then_here(world):
     assert "WHEN NOT MATCHED THEN INSERT" in record.sql  # a second save keeps the first date
     assert record.params == {"subject_id": BID, "kind": "business", "removed_at": NOW}
     assert world.kb.privacy_calls == [("delete", BID)]
-    assert len(_deletes(world)) == 7
+    assert len(_deletes(world)) == 8  # 3 in the sessions DB, 5 in Alpha
 
 
 async def test_when_the_kb_fails_the_business_waits_with_everything_in_place(world):

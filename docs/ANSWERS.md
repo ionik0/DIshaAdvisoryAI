@@ -6,6 +6,9 @@ the user answers a question or gives a decision in chat.
 
 | # | Date | Question | Answer | Applied in |
 |---|---|---|---|---|
+| 109 | 2026-12-24 | Approve feature 5 (uploads) and commit it? | **Add the KB message now, then commit and push.** | commit on dev01 |
+| 108 | 2026-12-24 | The KB's sentence for a file it can't read (for example a blurry page) is not shown yet: add it now or later? | **Now.** Saved in `documents.message` (300 characters, cleaned, never logged) and shown under the file. | `backend/app/adapters/kb_client/client.py`, `backend/app/features/uploads/`, migration `89bea774bb15`, `frontend/src/features/uploads/` |
+| 107 | 2026-12-23 | Feature 5 (uploads): which plans; keep originals; how to process; limits? | **Paid plans only. Don't keep originals for now (only the KB's passages). Background task with a status the page shows. 20 files per business, 10 a day per founder.** The browser sends the file as base64 JSON, so no new package. | `backend/app/features/uploads/`, `frontend/src/features/uploads/` |
 | 106 | 2026-12-23 | Approve feature 4 (quick questions through the KB's /ask) and commit it? | **Approved. Commit and push.** | commit on dev01 |
 | 105 | 2026-12-23 | Build feature 4 (quick questions)? | **Yes.** Built with: one quick task per question, given back when no checked answer came; answers not saved; no usage row; no retry, 30 s limit (docs/DECISIONS.md). | `backend/app/features/quick_questions/`, `frontend/src/features/quick_questions/` |
 | 104 | 2026-12-23 | The number check fails verdicts that do simple sums (rent + other costs, a month's cups per day): let the code accept exact sums, differences, products and ratios of allowed numbers (A), add calculators (B), or keep the check (C)? | **A: code-checked sums.** | `backend/app/features/verdicts/`, docs/DECISIONS.md |
