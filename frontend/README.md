@@ -2,8 +2,12 @@
 
 A Next.js frontend (TypeScript, App Router) for trying the backend on your own computer. It uses
 shadcn/ui components with Tailwind CSS v4, styled in the Swiss style (black and white, cream bands,
-Helvetica, square corners), a left sidebar, and a light/dark button in the top bar. Page content is still
-the development version, not the final design.
+Helvetica, square corners, one signal red), a left sidebar, and a light/dark button in the top bar.
+Every page has its final design (2026-12-25, docs/SCREENS.md "Design rules"); the privacy and terms pages
+wait for Disha's text (docs/QUESTIONS_FOR_LATER.md, 23).
+
+Sign-in uses our own pages, `/sign-in` and `/sign-up`, with Clerk's form inside (set in `proxy.ts` and
+`AuthProvider.tsx`, so no extra setting is needed).
 
 ## Run it
 

@@ -42,6 +42,30 @@ Ask the user before acting on any of these.
     retention). Not decided; nothing is removed for now.
 19. ~~Number check versus simple sums~~ Answered 2026-12-23: code-checked sums (see below).
 
+## 2026-12-25: Founder website design: Swiss minimalist, one signal red
+- **Decision:** the real founder website keeps the current Swiss style (ANSWERS 137): black, white,
+  cream bands, Helvetica, square corners, no shadows, a 2px black rule opening each section. Added:
+  one signal red (`--signal`, `#D52B1E` light, `#FF6B5E` dark) used only for "Not viable", errors and
+  the "working now" dot (`--destructive` now uses it too, so there is one red); a 4/8 column split
+  (`.split`) for label and content; fixed-width digits (`.num`) for numbers.
+- The verdict shows filled squares out of three (3 Viable, 2 Viable with conditions, 1 Not viable),
+  so it reads without relying on colour.
+- Helvetica stays for now (Android phones show Arial or Roboto); Inter through `next/font` is the
+  option if the look must match on every phone.
+- Session and verdict were built first; the user then asked for every other screen at once
+  (2026-12-25, ANSWERS 138): sidebar session list, Home, sign-in and sign-up pages, Businesses, the
+  business page, All sessions, Plans. Privacy and terms pages wait for Disha's text.
+- Sign-in uses our own `/sign-in` and `/sign-up` pages with Clerk's form, set in code
+  (`proxy.ts`, `AuthProvider.tsx`), so no environment variable is needed.
+- The sidebar learns which business is on screen from a small shared context
+  (`shared/lib/currentBusiness.tsx`): the business and session pages mark their business ID, which
+  they already loaded from the backend. It changes only what the menu lists; the backend still
+  checks ownership on every call.
+- All sessions asks for each business's sessions at the same time, because the backend has no
+  "all my sessions" endpoint; founders have only a few businesses. Add the endpoint if that grows.
+- **Why:** the style already works and passes contrast checks; a single accent keeps it minimal and
+  makes a Not viable verdict impossible to miss.
+
 ## 2026-12-25: Paid plans run on Amazon Bedrock, India-only routing
 - **Decision:** paid plans' models run on Amazon Bedrock (ANSWERS 136), only through India
   geographic inference profiles (`in.` model IDs, Mumbai and Hyderabad). The Bedrock adapter refuses

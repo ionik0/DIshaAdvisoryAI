@@ -21,9 +21,13 @@ const needsSignIn = createRouteMatcher([
   "/plans/paid(.*)",
 ]);
 
-const withClerk = clerkMiddleware(async (auth, request) => {
-  if (needsSignIn(request)) await auth.protect();
-});
+// Signed-out visitors are sent to our own sign-in page (app/sign-in), which stays public.
+const withClerk = clerkMiddleware(
+  async (auth, request) => {
+    if (needsSignIn(request)) await auth.protect();
+  },
+  { signInUrl: "/sign-in", signUpUrl: "/sign-up" },
+);
 
 function passThrough(): NextResponse {
   return NextResponse.next();

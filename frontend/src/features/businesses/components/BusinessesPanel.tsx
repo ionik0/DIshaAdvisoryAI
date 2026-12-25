@@ -1,70 +1,77 @@
 "use client";
 
-// The founder's businesses, and the New Business form.
+// The founder's businesses, and the New business form (shown at once when there are none).
 
 import Link from "next/link";
 import { type FormEvent, useState } from "react";
 
 import { errorText } from "@/shared/lib/api";
-import { dateTime } from "@/shared/lib/format";
 import { useLoad } from "@/shared/lib/useLoad";
+import { ArrowRightIcon, PlusIcon } from "lucide-react";
 import { Button } from "@/shared/ui/button";
 import { Field } from "@/shared/ui/Field";
 import { Input } from "@/shared/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/shared/ui/native-select";
 import { ErrorLine, Loading, Muted } from "@/shared/ui/Status";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/shared/ui/table";
 
 import { createBusiness, getFormOptions, listBusinesses } from "../api";
+import { labelsFrom } from "../labels";
 import type { BusinessInput, FormOptions } from "../types";
 
 export function BusinessesPanel() {
   const list = useLoad("businesses", listBusinesses);
   const options = useLoad("business-form-options", getFormOptions);
+  const [adding, setAdding] = useState(false);
+  const empty = list.data !== null && list.data.length === 0;
+  const labels = labelsFrom(options.data);
 
   return (
     <>
-      <h2 className="mt-0">Your businesses</h2>
+      <div className="flex flex-wrap items-center justify-between gap-4 border-t-2 border-rule pt-6">
+        <p className="text-sm text-muted-foreground">Each business keeps its own sessions.</p>
+        {!adding && !empty && (
+          <Button type="button" variant="outline" onClick={() => setAdding(true)}>
+            <PlusIcon aria-hidden="true" />
+            New business
+          </Button>
+        )}
+      </div>
       {list.loading && !list.data && <Loading />}
       {list.error && <ErrorLine text={list.error} />}
-      {list.data && list.data.length === 0 && <Muted>No businesses yet.</Muted>}
       {list.data && list.data.length > 0 && (
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Name</TableHead>
-              <TableHead>Industry</TableHead>
-              <TableHead>Team</TableHead>
-              <TableHead>Created</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {list.data.map((business) => (
-              <TableRow key={business.business_id}>
-                <TableCell className="font-medium">
-                  <Link href={`/businesses/${business.business_id}`}>{business.name}</Link>
-                </TableCell>
-                <TableCell>{business.industry}</TableCell>
-                <TableCell>{business.team_size}</TableCell>
-                <TableCell className="text-muted-foreground">
-                  {dateTime(business.created_at)}
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
+        <ul className="mt-6 list-none border-t pl-0!">
+          {list.data.map((business) => (
+            <li key={business.business_id} className="mt-0! border-b">
+              <Link href={`/businesses/${encodeURIComponent(business.business_id)}`}
+                data-slot="business-link"
+                className="group grid min-h-16 grid-cols-[minmax(0,1fr)_auto] items-center gap-4 py-4 transition-colors duration-200 hover:bg-muted/60 md:grid-cols-[minmax(0,4fr)_minmax(0,6fr)_auto]">
+                <span className="truncate text-xl font-light tracking-[-0.01em]">{business.name}</span>
+                <span className="hidden text-sm text-muted-foreground md:block">
+                  {labels.industry(business.industry)}, {labels.size(business.size)}, team of {business.team_size}
+                </span>
+                <ArrowRightIcon className="size-4 text-muted-foreground transition-colors duration-200 group-hover:text-foreground"
+                  aria-hidden="true" />
+              </Link>
+            </li>
+          ))}
+        </ul>
       )}
 
-      <h2>New business</h2>
-      {options.error && <ErrorLine text={options.error} />}
-      {options.data && <NewBusinessForm options={options.data} onCreated={list.reload} />}
+      {(adding || empty) && (
+        <>
+          <h2>{empty ? "Tell the board about your business" : "New business"}</h2>
+          {empty && <Muted>No businesses yet. Add your first one to start a session.</Muted>}
+          {options.error && <ErrorLine text={options.error} />}
+          {options.data && (
+            <NewBusinessForm options={options.data}
+              onCancel={empty ? undefined : () => setAdding(false)}
+              onCreated={() => {
+                setAdding(false);
+                list.reload();
+              }} />
+          )}
+        </>
+      )}
     </>
   );
 }
@@ -73,9 +80,10 @@ function optionalNumber(text: string): number | undefined {
   return text.trim() === "" ? undefined : Number(text);
 }
 
-function NewBusinessForm({ options, onCreated }: {
+function NewBusinessForm({ options, onCreated, onCancel }: {
   options: FormOptions;
   onCreated: () => void;
+  onCancel?: () => void; // no Cancel for the first business
 }) {
   const [name, setName] = useState("");
   const [industry, setIndustry] = useState(options.industries[0]?.value ?? "");
@@ -114,8 +122,8 @@ function NewBusinessForm({ options, onCreated }: {
   return (
     <form onSubmit={submit} className="panel">
       <div className="grid gap-6 md:grid-cols-2">
-        <Field label="Name">
-          <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={80} required />
+        <Field label="Business name">
+          <Input placeholder="e.g. Kulhad Co." value={name} onChange={(e) => setName(e.target.value)} maxLength={80} required />
         </Field>
         <Field label="Industry">
           <NativeSelect value={industry} onChange={(e) => setIndustry(e.target.value)}>
@@ -146,8 +154,13 @@ function NewBusinessForm({ options, onCreated }: {
             onChange={(e) => setPayingUsers(e.target.value)} />
         </Field>
       </div>
-      <div>
-        <Button type="submit" disabled={sending}>Create business</Button>
+      <div className="flex flex-wrap gap-3">
+        <Button type="submit" disabled={sending}>
+          {sending ? "Creating..." : "Create business"}
+        </Button>
+        {onCancel && (
+          <Button type="button" variant="ghost" onClick={onCancel} disabled={sending}>Cancel</Button>
+        )}
       </div>
       {error && <ErrorLine text={error} />}
     </form>

@@ -9,11 +9,14 @@ import {
   GaugeIcon,
   HouseIcon,
   type LucideIcon,
+  MessagesSquareIcon,
   PhoneIcon,
   UserRoundIcon,
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+
+import { SessionsNav } from "@/features/sessions";
 
 import {
   Sidebar,
@@ -33,11 +36,13 @@ type NavLink = {
   label: string;
   icon: LucideIcon;
   alsoActiveOn?: string; // a session page belongs to Businesses
+  exact?: boolean; // active only on this exact path, not on pages under it
 };
 
 const WORKSPACE: NavLink[] = [
   { href: "/", label: "Home", icon: HouseIcon },
-  { href: "/businesses", label: "Businesses", icon: BriefcaseBusinessIcon, alsoActiveOn: "/sessions" },
+  { href: "/businesses", label: "Businesses", icon: BriefcaseBusinessIcon, alsoActiveOn: "/sessions/" },
+  { href: "/sessions", label: "All sessions", icon: MessagesSquareIcon, exact: true },
   { href: "/plans", label: "Plans", icon: CreditCardIcon },
   { href: "/usage", label: "My usage", icon: GaugeIcon },
   { href: "/call", label: "Personalised Call", icon: PhoneIcon },
@@ -46,7 +51,7 @@ const WORKSPACE: NavLink[] = [
 const ACCOUNT: NavLink[] = [{ href: "/account", label: "Account", icon: UserRoundIcon }];
 
 function isActive(pathname: string, link: NavLink): boolean {
-  if (link.href === "/") return pathname === "/";
+  if (link.href === "/" || link.exact) return pathname === link.href;
   if (pathname === link.href || pathname.startsWith(`${link.href}/`)) return true;
   return link.alsoActiveOn !== undefined && pathname.startsWith(link.alsoActiveOn);
 }
@@ -117,6 +122,7 @@ export function AppSidebar() {
       </SidebarHeader>
       <SidebarContent>
         <NavGroup label="Workspace" links={WORKSPACE} pathname={pathname} />
+        <SessionsNav />
         <NavGroup label="Settings" links={ACCOUNT} pathname={pathname} />
       </SidebarContent>
       <SidebarRail />

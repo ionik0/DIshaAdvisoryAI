@@ -4,7 +4,8 @@ import { ConsentGate } from "@/features/consent";
 export default function BusinessesPage() {
   return (
     <>
-      <h1>Businesses</h1>
+      <p className="eyebrow mb-4">Workspace</p>
+      <h1>Your businesses</h1>
       <ConsentGate>
         <BusinessesPanel />
       </ConsentGate>

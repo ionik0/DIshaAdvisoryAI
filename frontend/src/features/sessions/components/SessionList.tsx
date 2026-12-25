@@ -1,13 +1,16 @@
 "use client";
 
-// The sessions of one business, and a button to start a new one.
+// On a business page: the boardroom card (who sits on the founder's board, sessions left,
+// Start new session) and this business's sessions, grouped by day.
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type FormEvent, useState } from "react";
 
+import { getCatalogue } from "@/features/plans";
+import { getMyUsage } from "@/features/quotas";
 import { errorText } from "@/shared/lib/api";
-import { dateTime } from "@/shared/lib/format";
+import { agentName, dateTime, groupByDay, timeOnly } from "@/shared/lib/format";
 import { useLoad } from "@/shared/lib/useLoad";
 import { ArrowRightIcon } from "lucide-react";
 
@@ -16,11 +19,29 @@ import { Input } from "@/shared/ui/input";
 import { ErrorLine, Loading, Muted } from "@/shared/ui/Status";
 
 import { listSessions, startSession } from "../api";
+import type { Session } from "../types";
 
 export function SessionList({ businessId }: { businessId: string }) {
   const { data, error, loading } = useLoad(
     `sessions:${businessId}`, () => listSessions(businessId),
   );
+
+  return (
+    <>
+      <BoardroomCard businessId={businessId} />
+      <h2>Sessions</h2>
+      {loading && !data && <Loading />}
+      {error && <ErrorLine text={error} />}
+      {data && data.length === 0 && <Muted>No sessions yet. Start one above.</Muted>}
+      {data && data.length > 0 && <SessionRows sessions={data} />}
+    </>
+  );
+}
+
+// Who sits on the founder's board (from their plan), sessions left, and Start new session.
+function BoardroomCard({ businessId }: { businessId: string }) {
+  const usage = useLoad("usage", getMyUsage);
+  const catalogue = useLoad("plans", getCatalogue);
   const router = useRouter();
   const [title, setTitle] = useState("");
   const [startError, setStartError] = useState<string | null>(null);
@@ -32,45 +53,89 @@ export function SessionList({ businessId }: { businessId: string }) {
     setStartError(null);
     try {
       const session = await startSession(businessId, title);
-      router.push(`/sessions/${session.chat_id}`);
+      router.push(`/sessions/${encodeURIComponent(session.chat_id)}`);
     } catch (err) {
       setStartError(errorText(err));
       setSending(false);
     }
   }
 
+  const plan = catalogue.data?.plans.find((p) => p.id === usage.data?.plan);
+  const sessions = usage.data?.allowances.find((a) => a.kind === "board_session");
+
   return (
-    <>
-      <h2>Sessions</h2>
-      <form onSubmit={start} className="flex max-w-xl flex-col gap-3 sm:flex-row">
-        <Input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={80}
-          placeholder="Title (optional)" aria-label="Session title (optional)" />
-        <Button type="submit" disabled={sending}>Start a new session</Button>
-      </form>
-      {startError && <ErrorLine text={startError} />}
-      {loading && !data && <Loading />}
-      {error && <ErrorLine text={error} />}
-      {data && data.length === 0 && <div className="mt-6"><Muted>No sessions yet.</Muted></div>}
-      {data && data.length > 0 && (
-        <ul className="mt-6 list-none border-t-2 border-rule pl-0!">
-          {data.map((session) => (
-            <li key={session.chat_id} className="mt-0! border-b">
-              <Link
-                href={`/sessions/${session.chat_id}`}
-                data-slot="session-link"
-                className="group flex items-center justify-between gap-4 py-4 transition-colors duration-200 hover:bg-muted/60"
-              >
-                <span className="font-medium">{session.title}</span>
-                <span className="flex items-center gap-3 text-sm text-muted-foreground">
-                  {dateTime(session.last_active_at)}
-                  <ArrowRightIcon className="size-4 transition-colors duration-200 group-hover:text-foreground"
-                    aria-hidden="true" />
-                </span>
-              </Link>
+    <section className="panel mt-10" aria-label="Boardroom">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-8 gap-y-2">
+        <h2 className="m-0">{plan ? `${plan.name} boardroom` : "Your boardroom"}</h2>
+        {sessions && (
+          <p className="num text-sm">
+            {sessions.left === null
+              ? "Sessions: fair use"
+              : `${sessions.left} of ${sessions.limit} sessions left`}
+            {sessions.refills_at && (
+              <span className="text-muted-foreground">, refills {dateTime(sessions.refills_at)}</span>
+            )}
+          </p>
+        )}
+      </div>
+      {plan && (
+        <ul className="flex list-none flex-wrap gap-x-6 gap-y-1 pl-0! text-sm">
+          {plan.agents.map((agent) => (
+            <li key={agent} className={agent === "strategist" ? "mt-0! font-medium" : "mt-0!"}>
+              {agentName(agent)}
             </li>
           ))}
         </ul>
       )}
-    </>
+      <form onSubmit={start} className="flex flex-col gap-3 sm:flex-row">
+        <Input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={80}
+          placeholder="Title (optional)" aria-label="Session title (optional)"
+          className="bg-background sm:max-w-sm" />
+        <Button type="submit" disabled={sending}>
+          {sending ? "Starting..." : "Start new session"}
+          {!sending && <ArrowRightIcon aria-hidden="true" />}
+        </Button>
+      </form>
+      {startError && <ErrorLine text={startError} />}
+      {usage.error && <ErrorLine text={usage.error} />}
+    </section>
+  );
+}
+
+/** Sessions grouped by day (Today, Yesterday, a date), newest first. Also used by All sessions. */
+export function SessionRows({ sessions, extra }: {
+  sessions: Session[];
+  extra?: (session: Session) => string; // for example the business name
+}) {
+  const groups = groupByDay(sessions, (s) => s.last_active_at);
+  return (
+    <div className="border-t-2 border-rule">
+      {groups.map((group) => (
+        <section key={group.day} className="split py-0! first:border-t-0">
+          <h3 className="mt-4! mb-0!">{group.day}</h3>
+          <ul className="list-none pl-0!">
+            {group.items.map((session) => (
+              <li key={session.chat_id} className="mt-0! border-b last:border-b-0">
+                <Link
+                  href={`/sessions/${encodeURIComponent(session.chat_id)}`}
+                  data-slot="session-link"
+                  className="group flex min-h-14 items-center justify-between gap-4 py-3 transition-colors duration-200 hover:bg-muted/60"
+                >
+                  <span className="min-w-0">
+                    <span className="block truncate font-medium">{session.title}</span>
+                    {extra && <span className="block text-sm text-muted-foreground">{extra(session)}</span>}
+                  </span>
+                  <span className="num flex shrink-0 items-center gap-3 text-sm text-muted-foreground">
+                    {timeOnly(session.last_active_at)}
+                    <ArrowRightIcon className="size-4 transition-colors duration-200 group-hover:text-foreground"
+                      aria-hidden="true" />
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+    </div>
   );
 }

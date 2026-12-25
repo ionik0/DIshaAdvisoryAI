@@ -29,6 +29,16 @@ as any security work (CLAUDE.md rules 21-33). File paths are relative to `backen
 | Dependency vulnerability scanning | Not yet (a new tool needs the user's OK). |
 | Infra hardening (CIS) | Not yet (no infra built). |
 
+## 2026-12-25: Founder website, final design (frontend)
+
+No new packages. No backend change.
+
+| Control | What it does | Files | Standards |
+|---|---|---|---|
+| Sign-in pages | Our own public `/sign-in` and `/sign-up` pages hold Clerk's form (Clerk handles passwords; we never see them). The route guard is unchanged: founder-only pages still call `auth.protect()`, which now sends signed-out visitors to `/sign-in`. `/sessions` (All sessions) is covered by the existing `/sessions(.*)` rule. | `frontend/src/proxy.ts`, `frontend/src/features/auth/components/AuthProvider.tsx`, `frontend/src/features/auth/components/SignInPanel.tsx`, `frontend/src/app/sign-in/`, `frontend/src/app/sign-up/` | V6 Authentication; rule 23 |
+| What is shown is not access | `SignedInOnly` and the sidebar's "current business" only change what the page shows. The business ID comes from data the page already loaded from the backend, never from the URL alone; every API call is still checked by the backend (Clerk token, ownership by `business_id`). | `frontend/src/features/auth/components/SignedInOnly.tsx`, `frontend/src/shared/lib/currentBusiness.tsx` | rule 23; API1 |
+| Model output stays text | The new verdict, numbers and session views render model and backend text through React only (escaped), never as HTML; calculator values are reformatted as text, never parsed into JavaScript numbers. | `frontend/src/features/boardroom/components/VerdictView.tsx`, `frontend/src/features/boardroom/numbers.ts` | rule 25, 30; LLM05 |
+
 ## 2026-12-25: Paid models on Amazon Bedrock (India-only routing)
 
 No new packages.

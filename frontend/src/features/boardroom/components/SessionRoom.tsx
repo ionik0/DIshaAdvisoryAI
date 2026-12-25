@@ -8,6 +8,7 @@ import Link from "next/link";
 import { useState } from "react";
 
 import { getSession, MessageList } from "@/features/sessions";
+import { useMarkCurrentBusiness } from "@/shared/lib/currentBusiness";
 import { useLoad } from "@/shared/lib/useLoad";
 import { ArrowLeftIcon } from "lucide-react";
 
@@ -25,6 +26,8 @@ export function SessionRoom({ chatId }: { chatId: string }) {
   const answers = useLoad(`answers:${chatId}`, () => listAnswerFeedback(chatId));
   // Choices made on this page since it loaded, by verdict ID; they win over the loaded ones.
   const [chosen, setChosen] = useState<Record<string, FeedbackChoice>>({});
+  // The left menu lists this business's sessions while this page is on screen.
+  useMarkCurrentBusiness(data ? data.session.business_id : null);
 
   // Looked up by key, not by scanning the list for every message (CLAUDE.md rule 34).
   const loadedChoice = new Map(answers.data?.map((a) => [a.verdict_id, a.feedback]) ?? []);
@@ -57,7 +60,7 @@ export function SessionRoom({ chatId }: { chatId: string }) {
         </Link>
       </Button>
       <p className="eyebrow mb-4">Session</p>
-      <h1 className="text-4xl md:text-5xl">{data.session.title}</h1>
+      <h1 className="mb-0 text-4xl md:text-5xl">{data.session.title}</h1>
       <MessageList messages={data.messages} footer={(message) => {
         const verdictId = verdictOfMessage.get(message.message_id);
         return verdictId ? buttonsFor(verdictId, message.content) : null;

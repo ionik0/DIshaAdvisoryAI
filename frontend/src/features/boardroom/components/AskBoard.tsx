@@ -7,9 +7,8 @@ import { type FormEvent, type ReactNode, useState } from "react";
 
 import { getMyPlan } from "@/features/billing";
 import { errorText } from "@/shared/lib/api";
-import { agentName } from "@/shared/lib/format";
 import { useLoad } from "@/shared/lib/useLoad";
-import { CheckIcon } from "lucide-react";
+import { ArrowRightIcon } from "lucide-react";
 
 import { Button } from "@/shared/ui/button";
 import { Field } from "@/shared/ui/Field";
@@ -19,17 +18,10 @@ import { Textarea } from "@/shared/ui/textarea";
 
 import { askBoard } from "../api";
 import type { VerdictEvent } from "../types";
+import { type AgentState, BoardProgress } from "./BoardProgress";
 import { VerdictView } from "./VerdictView";
 
 const MAX_QUESTION_CHARS = 2000; // the backend refuses longer questions
-
-const STEP_TEXT: Record<string, string> = {
-  reading: "Reading your business and earlier answers",
-  planning: "The Strategist is planning who should answer",
-  searching: "Searching Disha's knowledge base",
-  discussing: "The board is discussing",
-  writing: "The Strategist is writing the answer",
-};
 
 type Props = {
   chatId: string;
@@ -45,7 +37,8 @@ export function AskBoard({ chatId, businessId, onFinished, feedbackFor }: Props)
   const [useToken, setUseToken] = useState(""); // empty: a session from the plan
   const [question, setQuestion] = useState("");
   const [running, setRunning] = useState(false);
-  const [progress, setProgress] = useState<string[]>([]);
+  const [step, setStep] = useState(""); // empty: nothing asked yet on this page
+  const [agentStates, setAgentStates] = useState<Record<string, AgentState>>({});
   const [verdict, setVerdict] = useState<VerdictEvent | null>(null);
   const [clarify, setClarify] = useState<string | null>(null);
   const [newFacts, setNewFacts] = useState(0);
@@ -54,17 +47,20 @@ export function AskBoard({ chatId, businessId, onFinished, feedbackFor }: Props)
   function onEvent(name: string, data: unknown) {
     const event = data as Record<string, unknown>;
     if (name === "status") {
-      const step = String(event.step);
-      setProgress((lines) => [...lines, STEP_TEXT[step] ?? step]);
+      setStep(String(event.step));
     } else if (name === "agent_started") {
-      setProgress((lines) => [...lines, `${agentName(String(event.agent))} is working`]);
+      const role = String(event.agent);
+      // The first round has no status event of its own: the first agent starting begins it.
+      setStep((old) => (old === "discussing" ? old : "agents"));
+      setAgentStates((old) => ({ ...old, [role]: "working" }));
     } else if (name === "agent_done") {
-      const who = agentName(String(event.agent));
-      const line = event.ok ? `${who} finished` : `${who} could not answer`;
-      setProgress((lines) => [...lines, line]);
+      const role = String(event.agent);
+      setAgentStates((old) => ({ ...old, [role]: event.ok ? "done" : "failed" }));
     } else if (name === "verdict") {
+      setStep("done");
       setVerdict(data as VerdictEvent);
     } else if (name === "clarify") {
+      setStep("clarify");
       setClarify(String(event.question));
     } else if (name === "facts") {
       setNewFacts(Array.isArray(event.pending) ? event.pending.length : 0);
@@ -76,7 +72,8 @@ export function AskBoard({ chatId, businessId, onFinished, feedbackFor }: Props)
   async function submit(formEvent: FormEvent) {
     formEvent.preventDefault();
     setRunning(true);
-    setProgress([]);
+    setStep("reading");
+    setAgentStates({});
     setVerdict(null);
     setClarify(null);
     setNewFacts(0);
@@ -97,8 +94,7 @@ export function AskBoard({ chatId, businessId, onFinished, feedbackFor }: Props)
   return (
     <>
       <form onSubmit={submit} className="panel">
-        <Field label={`Your question (${question.length} of ${MAX_QUESTION_CHARS} characters)`}
-          className="max-w-none">
+        <Field label="Your question" className="max-w-none">
           <Textarea value={question} onChange={(e) => setQuestion(e.target.value)}
             maxLength={MAX_QUESTION_CHARS} rows={5} required disabled={running}
             className="min-h-32 bg-background" />
@@ -117,25 +113,17 @@ export function AskBoard({ chatId, businessId, onFinished, feedbackFor }: Props)
               </NativeSelect>
             </Field>
           )}
+          <p className="num ml-auto self-center text-sm text-muted-foreground">
+            {question.length} of {MAX_QUESTION_CHARS} characters
+          </p>
           <Button type="submit" disabled={running || question.trim() === ""}>
             {running ? "The board is working..." : "Ask the board"}
+            {!running && <ArrowRightIcon aria-hidden="true" />}
           </Button>
         </div>
       </form>
 
-      {progress.length > 0 && (
-        <ol className="my-6 list-none border-t pl-0! text-sm" aria-live="polite">
-          {progress.map((line, index) => (
-            <li key={index} className="mt-0! flex items-center gap-3 border-b py-2">
-              <span className="w-6 text-xs tabular-nums text-muted-foreground">
-                {String(index + 1).padStart(2, "0")}
-              </span>
-              <CheckIcon className="size-3.5 text-muted-foreground" aria-hidden="true" />
-              {line}
-            </li>
-          ))}
-        </ol>
-      )}
+      {step && <BoardProgress step={step} agents={agentStates} running={running} />}
       {error && <ErrorLine text={error} />}
       {clarify && (
         <p className="panel">

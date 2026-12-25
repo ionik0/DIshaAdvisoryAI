@@ -3,14 +3,16 @@ import type { ReactNode } from "react";
 
 import { AuthBar, AuthProvider } from "@/features/auth";
 import { AppSidebar, ThemeProvider, ThemeToggle } from "@/features/shell";
+import { CurrentBusinessProvider } from "@/shared/lib/currentBusiness";
 import { Separator } from "@/shared/ui/separator";
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/shared/ui/sidebar";
 
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Disha AI boardroom (development)",
-  description: "Minimal frontend for trying the Disha AI backend locally.",
+  title: "Disha AI boardroom",
+  description:
+    "Ask a board of AI executives one question about your business and get one answer with a verdict.",
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
@@ -20,6 +22,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       <body>
         <ThemeProvider>
           <AuthProvider>
+            <CurrentBusinessProvider>
             <SidebarProvider>
               <AppSidebar />
               <SidebarInset className="min-w-0">
@@ -32,14 +35,16 @@ export default function RootLayout({ children }: { children: ReactNode }) {
                     <AuthBar />
                   </div>
                 </header>
-                <div className="mx-auto w-full max-w-6xl flex-1 px-6 py-12 md:px-10 md:py-16">
+                <div className="mx-auto w-full max-w-6xl flex-1 px-4 py-10 sm:px-6 md:px-10 md:py-16">
                   {children}
                 </div>
-                <footer className="mx-auto w-full max-w-6xl border-t px-6 py-6 text-sm text-muted-foreground md:px-10">
-                  Decision support only, not legal, tax or investment advice.
+                <footer className="mx-auto flex w-full max-w-6xl flex-wrap justify-between gap-x-8 gap-y-2 border-t px-4 py-6 text-sm text-muted-foreground sm:px-6 md:px-10">
+                  <span>Decision support only, not legal, tax or investment advice.</span>
+                  <span>Disha Startup Advisory</span>
                 </footer>
               </SidebarInset>
             </SidebarProvider>
+            </CurrentBusinessProvider>
           </AuthProvider>
         </ThemeProvider>
       </body>

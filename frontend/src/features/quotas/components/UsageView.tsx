@@ -2,6 +2,7 @@
 
 // What the founder has used and has left on their plan.
 
+import { getCatalogue } from "@/features/plans";
 import { dateTime } from "@/shared/lib/format";
 import { useLoad } from "@/shared/lib/useLoad";
 import { ErrorLine, Loading } from "@/shared/ui/Status";
@@ -26,6 +27,7 @@ const KIND_TEXT: Record<Kind, string> = {
 
 export function UsageView() {
   const { data, error, loading } = useLoad("usage", getMyUsage);
+  const catalogue = useLoad("plans", getCatalogue); // for the plan's name; its ID shows until then
   if (loading && !data) return <Loading />;
   if (error) return <ErrorLine text={error} />;
   if (!data) return null;
@@ -34,7 +36,9 @@ export function UsageView() {
     <>
       <div className="mb-10">
         <p className="eyebrow">Your plan</p>
-        <p className="mt-2 text-3xl font-light tracking-[-0.01em]">{data.plan}</p>
+        <p className="mt-2 text-3xl font-light tracking-[-0.01em]">
+          {catalogue.data?.plans.find((plan) => plan.id === data.plan)?.name ?? data.plan}
+        </p>
         {data.plan_ends_at && (
           <p className="mt-1 text-sm text-muted-foreground">Until {dateTime(data.plan_ends_at)}</p>
         )}

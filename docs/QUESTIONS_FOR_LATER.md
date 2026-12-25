@@ -53,3 +53,11 @@ moves each one to [ANSWERS.md](ANSWERS.md) once it is answered. Technical questi
 | 20 | Do these students pay inside the app (Razorpay) or to Disha or the college directly? If directly, how do we know which students paid? | They pay Disha outside the app (ANSWERS 134). Only an in-app Razorpay payment starts a plan, so how these students get access is still open |
 | 21 | Will the colleges share student lists with Disha? If yes, under what agreement (DPDP Act)? | No lists are taken |
 | 22 | The plan cards named GPT-6 Sol, Sonnet 5.5 and GPT-6.1 Terra; with India-only Bedrock the paid plans run on Claude Sonnet 5 (Pro's Strategist on Opus 5). Is that fine for the plan text and marketing? | Paid plans use Claude Sonnet 5 and Opus 5 (docs/BOARD.md) |
+
+## Founder website
+
+| # | Question | What we do now |
+|---|---|---|
+| 23 | What is the text of the privacy policy and the terms of use? Razorpay and the consent screen need both on public pages. | No privacy or terms pages yet; Claude does not write legal text |
+| 24 | Which web address does the app use: a subdomain of Disha's site (for example app.<Disha's domain>), or a new domain? Does it replace the prototype site? | Runs on localhost only |
+| 25 | Does Disha have a logo or brand colours the app should use? | A black square with "D" and the Swiss black and white style |

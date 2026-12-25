@@ -4,6 +4,7 @@ import { DeleteAccount } from "@/features/privacy";
 export default function AccountPage() {
   return (
     <>
+      <p className="eyebrow mb-4">Settings</p>
       <h1>Account</h1>
       <DeleteAccount />
     </>

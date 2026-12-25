@@ -13,8 +13,8 @@ export default async function BusinessPage({ params }: Props) {
   return (
     <ConsentGate>
       <BusinessHeader businessId={id} />
-      <QuickQuestion businessId={id} />
       <SessionList businessId={id} />
+      <QuickQuestion businessId={id} />
       <FactList businessId={id} />
       <DocumentList businessId={id} />
       <DeleteBusiness businessId={id} />

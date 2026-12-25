@@ -22,7 +22,8 @@ const CLERK_LOOK = {
 export function AuthProvider({ children }: { children: ReactNode }) {
   if (DEV_SIGN_IN) return <>{children}</>;
   return (
-    <ClerkProvider appearance={CLERK_LOOK}>
+    // Our own sign-in and sign-up pages (app/sign-in, app/sign-up) instead of Clerk's hosted ones.
+    <ClerkProvider appearance={CLERK_LOOK} signInUrl="/sign-in" signUpUrl="/sign-up">
       <ClerkTokenBridge>{children}</ClerkTokenBridge>
     </ClerkProvider>
   );
