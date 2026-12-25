@@ -19,11 +19,12 @@ privacy -> billing -> knowledge (KB connection) -> privacy job calls the KB -> H
 feedback on answers -> quick questions (KB `/ask`) -> uploads (KB `/documents`) -> chat language
 rule, Copy and Make a branch -> consultant (included calls requested in the app) -> admin dashboard
 slice 1 (overview, founders list and page, activity log) -> admin slice 2 (Check with Razorpay) ->
-admin slice 3 (Calls queue) -> admin slice 4 (Deletions page with Restore).
+admin slice 3 (Calls queue) -> admin slice 4 (Deletions page with Restore) -> paid models (Amazon
+Bedrock, India-only routing).
 
-The KB work planned with the user on 2026-12-22 is done, except the side chat (on hold, ANSWERS 111).
+The KB work planned with the user on 2026-12-22 is done. The side chat is dropped for now (ANSWERS 132).
 The admin dashboard's four planned slices are built (ANSWERS 126). Next: to be agreed with the user.
-Paid models wait for the user's choice; voice is on hold. Later: team seats.
+Paid models are wired to Amazon Bedrock (India only) but not yet tried with a real AWS key. Voice is built last, after every other feature (ANSWERS 132). Later: team seats.
 
 ## Not done yet (as of 2026-12-24)
 
@@ -32,9 +33,9 @@ Features not built:
   are not saved. Searching past sessions by meaning also waits for the KB.
 - **uploads** don't keep the original file (ANSWERS 107), so there is no download or preview; a
   file with flagged lines must be fixed and uploaded again.
-- **Side chat** (a question about one answer that is not added to the session) is on hold until
-  the user decides how it should work (ANSWERS 111).
-- **voice** (Groq Whisper).
+- **Side chat** (a question about one answer that is not added to the session) is dropped for
+  now (ANSWERS 132).
+- **voice** (Groq Whisper): built last, after every other feature (ANSWERS 132).
 - **consultant**: Disha is not emailed about a new request (ANSWERS 114); it sees them in the admin
   Calls queue, which shows the waiting count on the Overview. Pro yearly's quarterly review and priority booking
   are catalogue text. The phone, email and Topmate link wait for Disha.
@@ -51,9 +52,9 @@ Parts of built features that wait for something:
 - **Pro plans**: unused sessions don't carry over yet, and after the 50 premium sessions the board
   stops until the next month instead of going on with standard models. Both must be built with the
   paid models, before Pro is sold for real.
-- **Paid models**: only the Groq free models are wired up. Starter, Growth and Pro models need your
-  yes for each paid API (CLAUDE.md rule 3). Until then a founder on Starter or Growth gets a 503
-  from the board, so production refuses to sell those plans. Model swap and the priority queue are not built.
+- **Paid models**: built on Amazon Bedrock with India-only routing (ANSWERS 136), but not yet tried
+  with a real AWS account and key. The prices in `usage/config.py` are the list price plus 10% until
+  the exact India prices are copied from AWS. Model swap and the priority queue are not built.
 - **Verdict judge**: verdicts are checked by code (shape and numbers); a second model check is later.
 - **Free plan extras**: what Free keeps from "Included in every paid plan" is undecided.
 - **Celery workers**: none yet; every board session runs inside the request.
@@ -130,6 +131,10 @@ From env vars or `backend/.env` (gitignored). With none set, the app runs as pro
 | `GROQ_BASE_URL` | `https://api.groq.com/openai/v1` | Must be `https://` |
 | `GROQ_TIMEOUT_S` | `60` | Seconds one model call may take |
 | `GROQ_MAX_RETRIES` | `2` | Retries on 5xx and network errors (waits at most 30 s). A 429 (rate limit) is not retried |
+| `BEDROCK_API_KEY` | empty | Amazon Bedrock API key (sent as a bearer token) for the paid plans' models. Required in production when `DAILY_SPEND_LIMIT_USD` is above 0; empty makes paid plans' boards answer 503 and production refuses to sell them |
+| `BEDROCK_REGION` | `ap-south-1` | `ap-south-1` (Mumbai) or `ap-south-2` (Hyderabad) only: client data stays in India |
+| `BEDROCK_TIMEOUT_S` | `90` | Seconds one model call may take |
+| `BEDROCK_MAX_RETRIES` | `2` | Retries on 5xx and network errors (waits at most 30 s). A 429 (throttling) is not retried |
 | `REDIS_URL` | empty | Redis (Valkey) for fair-use counters, for example `redis://127.0.0.1:6379/0` (on Windows use `127.0.0.1`, not `localhost`: `localhost` tries IPv6 first and the local container listens on IPv4 only). Required in production; empty in development keeps counts in memory |
 | `FAIR_USE_SESSIONS_PER_DAY` | `10` | Board sessions per founder per day (pricing PDF, Suggested) |
 | `FAIR_USE_QUICK_TASKS_PER_DAY` | `30` | Quick tasks per founder per day (Suggested) |
@@ -227,6 +232,34 @@ Each feature folder holds `models.py`, `service.py` (the only entry point for ot
 `repository.py`, and `routes.py` / `tasks.py` when needed.
 
 ## Built features
+
+### paid models (Amazon Bedrock, India-only routing)
+Paid plans' boards run on Amazon Bedrock (ANSWERS 136). Not a feature folder: an adapter, a router
+and settings, plus the models per plan tier.
+- `app/adapters/bedrock/llm.py`: `BedrockLLM`, the Converse API over httpx with an Amazon Bedrock API
+  key as a bearer token (no new package). HTTPS only, a timeout on every call, 5xx and network
+  errors retried (at most 30 s wait), 429 not retried (503 to the founder), reply treated as
+  untrusted. It only calls Mumbai or Hyderabad and refuses any model ID that is not an India
+  geographic inference profile (`in.`), before any network call. A JSON answer cut off at
+  `max_tokens` counts as broken JSON. Nothing of the prompt, the reply or AWS's error message is
+  logged (only status, model and the error type).
+- `app/adapters/router/llm.py`: `ModelRouter`, the one LLM feature code sees: `in.` IDs go to
+  Bedrock, every other ID to Groq. A provider without a key answers 503 (never sent elsewhere).
+- Models (`agents/config.py`, `boardroom/config.py`): Starter and Growth run every agent on
+  `in.anthropic.claude-sonnet-5`; Pro runs the Strategist on `in.anthropic.claude-opus-5` and the
+  executives on Sonnet 5. Free stays on Groq.
+- Prices (`usage/config.py`): Sonnet 5 $2.20 / $11.00 and Opus 5 $5.50 / $27.50 per million tokens
+  in / out: the list price plus 10% for the reported regional premium, so the daily spend limit errs
+  on the safe side. Replace with AWS's exact India prices before going live.
+- Production: refuses to start when `DAILY_SPEND_LIMIT_USD` is above 0 without `BEDROCK_API_KEY`,
+  and billing refuses to sell a paid plan without it.
+- Not tried with a real AWS account yet: the reply format, error headers and whether Claude thinks
+  before answering by default (it would use up `max_tokens`) must be checked with a real key.
+- AWS account setup (outside code): an IAM user limited to `bedrock:InvokeModel` on the India
+  profiles, a Bedrock API key with an expiry date (renewed before it ends), UPI AutoPay, and a
+  monthly AI budget action that blocks Bedrock.
+- Tests: `tests/adapters/test_bedrock.py` (53), `tests/adapters/test_router.py` (7), settings and
+  container tests in `tests/core/`, billing and model tests updated.
 
 ### admin (slice 1: overview, founders, activity log; slice 2: Check with Razorpay; slice 3: Calls; slice 4: Deletions)
 The admin dashboard's backend (ANSWERS 119-126). It is a **separate app**, `app/admin_main.py`

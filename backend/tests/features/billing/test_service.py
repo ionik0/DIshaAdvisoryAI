@@ -4,6 +4,7 @@ import logging
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from pydantic import SecretStr
 
 from app.adapters.fake.database import FakeDatabase
 from app.adapters.fake.payments import GOOD_SIGNATURE, FakePaymentGateway
@@ -176,8 +177,13 @@ def _production(**changes) -> Settings:
     return Settings(_env_file=None, app_env="production", **changes)
 
 
-async def test_real_money_is_refused_while_the_plans_models_are_not_ready(world):
-    # No paid model is approved yet, so production must not sell Starter.
+def _no_approved_model(plan):
+    raise RuntimeError("no approved model for this plan")
+
+
+async def test_real_money_is_refused_while_the_plans_models_are_not_ready(world, monkeypatch):
+    # A plan with no approved model must not be sold, even with paid models switched on.
+    monkeypatch.setattr(service.agents, "model_for", _no_approved_model)
     with pytest.raises(ApiError) as error:
         await world.buy(settings=_production(daily_spend_limit_usd=5))
     assert (error.value.status, error.value.code) == (503, "payments_unavailable")
@@ -189,6 +195,22 @@ async def test_real_money_is_refused_while_paid_models_are_switched_off(world, m
     with pytest.raises(ApiError):
         await world.buy(settings=_production(daily_spend_limit_usd=0))
     await world.buy(settings=_production(daily_spend_limit_usd=5))  # both ready: sold
+
+
+async def test_real_money_is_refused_while_bedrock_is_not_set_up(world, monkeypatch):
+    # Startup already refuses this mix; model_copy skips that check, to prove billing also
+    # refuses on its own (never take money for a board that can't run).
+    monkeypatch.setattr(service.agents, "model_for", lambda plan: "in.some-model")
+    no_bedrock = _production(daily_spend_limit_usd=5).model_copy(
+        update={"bedrock_api_key": SecretStr("")}
+    )
+    with pytest.raises(ApiError) as error:
+        await world.buy(settings=no_bedrock)
+    assert (error.value.status, error.value.code) == (503, "payments_unavailable")
+    assert world.gateway.created == []
+    # The Free board still sells its tokens: it runs on Groq, not Bedrock.
+    mine = await service.my_plan(world.databases, ME, service.FREE, True, no_bedrock, now=NOW)
+    assert (mine.on_sale, mine.tokens_on_sale) == ([], ["free_board"])
 
 
 async def test_my_plan_lists_what_can_be_bought(world):
@@ -204,7 +226,7 @@ async def test_my_plan_lists_what_can_be_bought(world):
     ]
     nothing = await mine(False, DEV)  # no Razorpay keys
     assert nothing.on_sale == nothing.tokens_on_sale == []
-    # Production, before the paid models are approved: only what runs on the free models.
+    # Production with paid models switched off (spend limit 0): only what runs on the free models.
     live = await mine(True, _production())
     assert (live.on_sale, live.tokens_on_sale) == ([], ["free_board"])
 

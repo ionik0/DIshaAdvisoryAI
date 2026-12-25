@@ -173,7 +173,9 @@ def test_malformed_session_id_is_422(client, fakes):
 
 
 def test_no_model_api_is_503_before_the_quota(fakes):
-    app = create_app(Settings(_env_file=None, app_env="development", groq_api_key=""))
+    app = create_app(
+        Settings(_env_file=None, app_env="development", groq_api_key="", bedrock_api_key="")
+    )
     app.dependency_overrides[get_databases] = lambda: Databases({"alpha": fakes.alpha})
     app.dependency_overrides[get_counters] = lambda: fakes.counters
     fakes.alpha.answers.append(CONSENTED)

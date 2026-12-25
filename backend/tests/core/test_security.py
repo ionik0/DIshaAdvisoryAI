@@ -247,6 +247,30 @@ def test_production_refuses_to_start_without_redis():
         Settings(_env_file=None, app_env="production", redis_url="")
 
 
+def test_bedrock_region_must_be_in_india():
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None, bedrock_region="us-east-1")
+    assert Settings(_env_file=None, bedrock_region="ap-south-2").bedrock_region == "ap-south-2"
+
+
+def test_production_with_paid_models_on_needs_a_bedrock_key():
+    with pytest.raises(ValidationError, match="BEDROCK_API_KEY"):
+        Settings(
+            _env_file=None, app_env="production", daily_spend_limit_usd=5, bedrock_api_key=""
+        )
+    with_key = Settings(
+        _env_file=None, app_env="production", daily_spend_limit_usd=5, bedrock_api_key="k-test"
+    )
+    assert with_key.daily_spend_limit_usd == 5
+
+
+def test_production_with_paid_models_off_runs_without_a_bedrock_key():
+    settings = Settings(
+        _env_file=None, app_env="production", daily_spend_limit_usd=0, bedrock_api_key=""
+    )
+    assert settings.is_production
+
+
 def test_shutdown_closes_redis():
     app = create_app(Settings(_env_file=None, app_env="production"))
     counters = FakeCounters()

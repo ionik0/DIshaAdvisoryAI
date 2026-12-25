@@ -250,15 +250,21 @@ def _unavailable() -> ApiError:
 
 
 def _can_deliver(plan: Plan, settings: Settings) -> bool:
-    """Never take real money for a board that can't run: its models must be approved, and paid
-    models switched on. Development uses test payments, so it may sell anything."""
+    """Never take real money for a board that can't run: its models must be approved, and for a
+    plan on paid models, paid models must be switched on (a daily spend limit above 0) and
+    Amazon Bedrock, which runs them, must be set up (BEDROCK_API_KEY). Development uses test
+    payments, so it may sell anything."""
     if not settings.is_production:
         return True
     try:
         agents.model_for(plan)
     except RuntimeError:
         return False
-    return plan.models is ModelTier.FREE or settings.daily_spend_limit_usd > 0
+    if plan.models is ModelTier.FREE:
+        return True
+    paid_models_on = settings.daily_spend_limit_usd > 0
+    bedrock_set_up = bool(settings.bedrock_api_key.get_secret_value())
+    return paid_models_on and bedrock_set_up
 
 
 async def my_plan(

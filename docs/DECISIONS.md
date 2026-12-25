@@ -42,6 +42,25 @@ Ask the user before acting on any of these.
     retention). Not decided; nothing is removed for now.
 19. ~~Number check versus simple sums~~ Answered 2026-12-23: code-checked sums (see below).
 
+## 2026-12-25: Paid plans run on Amazon Bedrock, India-only routing
+- **Decision:** paid plans' models run on Amazon Bedrock (ANSWERS 136), only through India
+  geographic inference profiles (`in.` model IDs, Mumbai and Hyderabad). The Bedrock adapter refuses
+  any other model ID or region, so founders' questions never leave India through it.
+- Starter and Growth use Claude Sonnet 5 for every agent; Pro uses Opus 5 for the Strategist and
+  Sonnet 5 for the executives. Only India IDs that AWS itself shows are used; Haiku 4.5 and GPT-5.6
+  can be added once their India IDs and prices are confirmed.
+- Billing is automatic: founders pay Disha through Razorpay into Disha's bank account; AWS bills that
+  account monthly by UPI AutoPay (at most ₹15,000 per debit). Limits: the app's daily spend limit,
+  each founder's quota, and an AWS budget action that blocks Bedrock when the month's budget is
+  reached. This replaces "prepaid credit, auto-recharge off" in BOARD.md.
+- No new package: the adapter uses httpx and an Amazon Bedrock API key as a bearer token. AWS calls
+  long-term Bedrock API keys "for exploration"; our servers are on Oracle, not AWS, so some
+  long-lived secret is needed either way. The key is limited to Bedrock on the India profiles, has
+  an expiry date and is renewed.
+- Prices are the list price plus 10% until AWS's exact India prices are copied in.
+- **Why:** UPI AutoPay for monthly bills (no international card), models inside India (rule 10), a
+  built-in hard spending cap, and AWS Activate credits can pay for Claude on Bedrock.
+
 ## 2026-12-25: Admin Deletions page lists deleted accounts and businesses (second rule 9 exception)
 - **Decision:** the admin Deletions page lists every account and every business founders deleted
   that is waiting out its 30 days, across all founders, soonest removed first, with Restore
@@ -131,6 +150,13 @@ Ask the user before acting on any of these.
   Pro yearly's quarterly 60-minute review and priority booking stay catalogue text. The phone,
   email and Topmate link are settings (`CONSULTANT_PHONE`, `CONSULTANT_EMAIL`,
   `CONSULTANT_TOPMATE_URL`), empty until Disha gives them (QUESTIONS_FOR_LATER row 14).
+
+## 2026-12-25: Side chat dropped for now; voice built last
+- **Decision:** the side chat (a small chat about one answer, not added to the session) is dropped
+  for now: not built and not planned (ANSWERS 132). Copy and Make a branch stay. Voice (Groq
+  Whisper) is built last, after every other feature.
+- **Why:** the user's choice, to spend the build time on paid models and the features founders pay
+  for first.
 
 ## 2026-12-24: Chat language rule, Copy and Make a branch; side chat on hold
 - **Decision:** a board question or quick question that looks like another language than English

@@ -41,3 +41,15 @@ moves each one to [ANSWERS.md](ANSWERS.md) once it is answered. Technical questi
 | 13 | Should the consent screen mention the 30-day deletion, and that sign-in data and AI processing are outside India? | Not mentioned. A change makes every founder accept again |
 | 14 | What is the Topmate link for consultant calls, and which phone number and email are shown? | No link yet |
 | 15 | May encrypted backups of client data be stored outside India, if only we have the key? (ask a lawyer) | No. They stay on our Oracle accounts in India |
+
+## Paid models
+
+| # | Question | What we do now |
+|---|---|---|
+| 16 | Whose card pays the model providers? It must work for online payments in US dollars | No paid models. Starter and Growth boards answer "not available" |
+| 17 | Is GST due on AI services bought from abroad (reverse charge), and how are the card's currency fees recorded? (ask an accountant) | No paid models |
+| 18 | Is Disha a registered company, and is it DPIIT-recognised? Startup credit programmes (AWS Activate, Google for Startups) ask for this and can pay for paid models for a while | Not applied to any programme |
+| 19 | Students of the partner colleges pay ₹5,000 each: what do they get (which plan, for how long, which models), and is GST included? | No ₹5,000 plan in the app, by the user's choice (ANSWERS 134) |
+| 20 | Do these students pay inside the app (Razorpay) or to Disha or the college directly? If directly, how do we know which students paid? | They pay Disha outside the app (ANSWERS 134). Only an in-app Razorpay payment starts a plan, so how these students get access is still open |
+| 21 | Will the colleges share student lists with Disha? If yes, under what agreement (DPDP Act)? | No lists are taken |
+| 22 | The plan cards named GPT-6 Sol, Sonnet 5.5 and GPT-6.1 Terra; with India-only Bedrock the paid plans run on Claude Sonnet 5 (Pro's Strategist on Opus 5). Is that fine for the plan text and marketing? | Paid plans use Claude Sonnet 5 and Opus 5 (docs/BOARD.md) |

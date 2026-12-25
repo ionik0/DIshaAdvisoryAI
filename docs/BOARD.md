@@ -13,10 +13,10 @@ this table together. Every value can still change until Disha confirms it (`DRAF
 | Plan | Label | Price | Agents | Models | Board sessions | Deep research | Quick tasks | Calls | Ad images | Seats | Billing |
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | Free | | ₹0 | Strategist, CMO, Funding Finder | Free AI (Groq) | 3 a week | none | 3 a day | ₹99 each (₹9 with a promo code) | none | 1 | none |
-| Starter | Ideation stage | ₹299 once, valid 3 months | + CCO | Better models (GPT-6 Sol for the Strategist, Sonnet 5.5 for CMO and FF, GPT-6.1 Terra for the CCO) | 7 | 1 | 5 | 1 | 10 | 1 | one-time |
-| Growth | MVP stage | ₹599 once, valid 3 months + 15 days | + CFO (5 agents) | Same better models as Starter (the CFO's model is still to be chosen) | 10 | 2 | 10 | 1 | 15 | 1 | one-time |
-| Pro monthly | Early traction stage | ₹2,999 a month | All 7 | Premium with model swap, then unlimited standard | 50 premium a month | 10 a month | unlimited, fair use | 2 a month | 30 a month | 3 | autopay |
-| Pro yearly | All-in-one scaling | ₹29,999 a year, 1 month free (13 months of use) | All 7 | Premium with model swap, then unlimited standard; priority queue | 50 premium a month | 12 a month | unlimited, fair use | 2 a month + quarterly 60-min review, priority booking | 30 a month | 5 | one payment (UPI autopay stops at ₹15,000) |
+| Starter | Ideation stage | ₹299 once, valid 3 months | + CCO | Better models (Claude Sonnet 5 on Amazon Bedrock, India-only, for the Strategist and every executive; ANSWERS 136) | 7 | 1 | 5 | 1 | 10 | 1 | one-time |
+| Growth | MVP stage | ₹599 once, valid 3 months + 15 days | + CFO (5 agents) | Same better models as Starter | 10 | 2 | 10 | 1 | 15 | 1 | one-time |
+| Pro monthly | Early traction stage | ₹2,999 a month | All 7 | Premium (Claude Opus 5 for the Strategist, Sonnet 5 for executives, on Bedrock, India-only); model swap and "then unlimited standard" not built yet | 50 premium a month | 10 a month | unlimited, fair use | 2 a month | 30 a month | 3 | autopay |
+| Pro yearly | All-in-one scaling | ₹29,999 a year, 1 month free (13 months of use) | All 7 | Same as Pro monthly; priority queue not built yet | 50 premium a month | 12 a month | unlimited, fair use | 2 a month + quarterly 60-min review, priority booking | 30 a month | 5 | one payment (UPI autopay stops at ₹15,000) |
 
 "All 7" = Strategist, CMO, CFO, Funding Finder, CEO, COO, CCO. Each plan has everything in the plan
 before it. The services each plan adds (market research, product planning, financial model and so on)
@@ -90,9 +90,17 @@ never hardcoded. Founders on Pro may swap the model per agent between options of
   Strategist `openai/gpt-oss-120b`; specialists and guardrails `openai/gpt-oss-20b`. Both accept
   `reasoning_effort` (low / medium / high). Every board call uses "low": hidden reasoning counts
   toward the 1,500 output tokens, and with the default the JSON got cut off (DECISIONS 2026-12-23).
-- **Premium** (S): GPT-6 Sol, Claude Sonnet 5.5, Gemini 4 Hydrogen.
-- **Standard** (S): GPT-6.1 Terra, DeepSeek V4-Pro on a non-China host, Nemotron 3 Ultra, or Groq free when
-  it has spare capacity.
+- **Paid plans** (approved 2026-12-25, ANSWERS 136): **Amazon Bedrock with India-only routing.** Model IDs
+  are India geographic inference profiles (`in.`), served from Mumbai and Hyderabad, so founders' questions
+  stay in India. The Bedrock adapter refuses any other ID and any region outside India.
+  - Starter and Growth: `in.anthropic.claude-sonnet-5` for the Strategist and the executives.
+  - Pro: `in.anthropic.claude-opus-5` for the Strategist, `in.anthropic.claude-sonnet-5` for the executives.
+  - Only India IDs that AWS itself shows are used. Claude Haiku 4.5 (cheaper) and OpenAI GPT-5.6 are also
+    served in India; they can be added once their India IDs and prices are confirmed.
+  - The earlier suggestions (GPT-6 Sol, Sonnet 5.5, Gemini, GPT-6.1 Terra, DeepSeek, Nemotron) are not
+    served in India on Bedrock, so they are not used. Disha must confirm the plan text (QUESTIONS_FOR_LATER 22).
+  - Billing: AWS bills Disha's bank account monthly by UPI AutoPay (up to ₹15,000 per debit); an AWS
+    budget action can block Bedrock when the month's budget is reached.
 - Paid model APIs cost money: each needs the user's explicit yes before it is added (CLAUDE.md rule 3).
 - `llama-3.3-70b-versatile` and `llama-3.1-8b-instant` were shut down on 16 Aug 2026. Never use them.
 
@@ -128,7 +136,7 @@ Full stored record (verdict + agent outputs): up to 60 KB, stored only, never se
 | Per founder | Quotas: sessions per plan and fair use per day |
 | Recorded | Tokens and cost per session and model (`model_usage`) |
 | Per day | Paid models only while today's paid spending is below `DAILY_SPEND_LIMIT_USD` (0 = off) |
-| Hard ceiling | Prepaid credit at each paid provider, auto-recharge off (when paid APIs are approved) |
+| Hard ceiling | AWS budget action that blocks Bedrock when the month's budget is reached (set up in the AWS account, not in code); billed monthly by UPI AutoPay |
 
 ## Rolling window of four responses
 

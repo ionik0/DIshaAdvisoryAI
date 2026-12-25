@@ -365,7 +365,17 @@ def test_models_for_lists_the_strategist_and_specialist_models():
     ]
 
 
-def test_models_for_a_plan_without_approved_models_fails():
+def test_models_for_paid_plans_are_bedrock_india_profiles():
+    assert service.models_for(plans.get_plan("starter")) == [
+        "in.anthropic.claude-sonnet-5", "in.anthropic.claude-sonnet-5"
+    ]
+    assert service.models_for(plans.get_plan("pro_yearly")) == [
+        "in.anthropic.claude-opus-5", "in.anthropic.claude-sonnet-5"
+    ]
+
+
+def test_models_for_a_plan_without_approved_models_fails(monkeypatch):
+    monkeypatch.delitem(service.STRATEGIST_MODELS, plans.get_plan("pro_yearly").models)
     with pytest.raises(service.BoardFailedError):
         service.models_for(plans.get_plan("pro_yearly"))
 

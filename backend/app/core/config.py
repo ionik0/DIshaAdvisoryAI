@@ -84,6 +84,15 @@ class Settings(BaseSettings):
     groq_timeout_s: float = Field(default=60.0, gt=0, le=300)  # one model call
     groq_max_retries: int = Field(default=2, ge=0, le=5)  # on 429 or 5xx
 
+    # Amazon Bedrock for the paid plans' models. BEDROCK_API_KEY is a Bedrock API key, sent as a
+    # bearer token. Empty: paid models are off (their boards answer 503 and production sells no
+    # paid plan). Required in production when DAILY_SPEND_LIMIT_USD is above 0.
+    bedrock_api_key: SecretStr = SecretStr("")
+    # India only (user decision): Mumbai or Hyderabad, so client data stays in India (rule 10).
+    bedrock_region: Literal["ap-south-1", "ap-south-2"] = "ap-south-1"
+    bedrock_timeout_s: float = Field(default=90.0, gt=0, le=300)  # one model call
+    bedrock_max_retries: int = Field(default=2, ge=0, le=5)  # on 429 or 5xx
+
     # Most money (US dollars, India-time day) that sessions on paid models may spend per day,
     # across all founders (usage feature). 0 keeps paid models switched off. Free models are
     # never limited by it.
@@ -173,6 +182,9 @@ class Settings(BaseSettings):
             raise ValueError("REDIS_URL is required in production.")
         if not self.groq_api_key.get_secret_value():
             raise ValueError("GROQ_API_KEY is required in production.")
+        # Paid models switched on (a spend limit above 0) but no way to reach them: refuse.
+        if self.daily_spend_limit_usd > 0 and not self.bedrock_api_key.get_secret_value():
+            raise ValueError("BEDROCK_API_KEY is required when DAILY_SPEND_LIMIT_USD is above 0.")
         return self
 
     def _check_knowledge_base(self) -> None:

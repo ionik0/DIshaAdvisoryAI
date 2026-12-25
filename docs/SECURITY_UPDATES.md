@@ -29,6 +29,19 @@ as any security work (CLAUDE.md rules 21-33). File paths are relative to `backen
 | Dependency vulnerability scanning | Not yet (a new tool needs the user's OK). |
 | Infra hardening (CIS) | Not yet (no infra built). |
 
+## 2026-12-25: Paid models on Amazon Bedrock (India-only routing)
+
+No new packages.
+
+| Control | What it does | Files | Standards |
+|---|---|---|---|
+| Data stays in India | The Bedrock adapter only calls `ap-south-1` or `ap-south-2` (settings allow only these) and refuses any model ID that is not an India geographic inference profile (`in.`), before any network call. | `adapters/bedrock/llm.py`, `core/config.py` | rule 10; DPDP Act |
+| Outbound calls | HTTPS only, timeout on every call, capped retries on 5xx and network errors, no retry on 429, reply treated as untrusted and parsed strictly; the model ID is URL-quoted into one path segment. | `adapters/bedrock/llm.py` | rule 29, 30; API10; LLM05 |
+| Logs | Only status, model and AWS's error type (cleaned to letters); never the prompt, the reply or AWS's error message, which may quote the prompt. | `adapters/bedrock/llm.py`, `adapters/router/llm.py` | rule 26 |
+| Secrets | `BEDROCK_API_KEY` is a `SecretStr` from env only; tests use a made-up value so a real key in a shell never reaches them. Outside code: limit the key's IAM user to `bedrock:InvokeModel` on the India profiles, set an expiry date, renew it. | `core/config.py`, `tests/conftest.py` | rule 27; CIS AWS |
+| Fail closed | Production refuses to start with paid models on (`DAILY_SPEND_LIMIT_USD` above 0) and no Bedrock key; billing refuses to sell a paid plan without it; a provider without a key answers 503, never falls back to another provider. | `core/config.py`, `features/billing/service.py`, `adapters/router/llm.py` | rule 28; CISA Secure by Design |
+| Spending | Every model has a price (unknown models are refused); prices err high (list plus 10%); daily spend limit; AWS budget action blocks Bedrock at the monthly budget (account setup). | `features/usage/config.py` | rule 20; LLM10 |
+
 ## 2026-12-25: Admin dashboard, slice 4 (Deletions page with Restore)
 
 No new packages. No migration (the `deleted_at` indexes already exist).

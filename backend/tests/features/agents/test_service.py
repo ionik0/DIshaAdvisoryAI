@@ -172,9 +172,16 @@ async def test_agents_outside_the_plan_are_refused(role):
     assert llm.calls == []
 
 
-async def test_paid_plan_models_are_not_approved_yet():
+def test_paid_plans_run_on_bedrock_india_profiles():
+    # India-only routing (ANSWERS 136): every paid tier's model is an `in.` profile.
+    for plan_id in ["starter", "growth", "pro_monthly", "pro_yearly"]:
+        assert service.model_for(get_plan(plan_id)).startswith("in.")
+
+
+def test_a_tier_without_a_model_is_refused(monkeypatch):
+    monkeypatch.delitem(service.SPECIALIST_MODELS, get_plan("pro_monthly").models)
     with pytest.raises(RuntimeError, match="No approved model"):
-        await service.run_agent(FakeLLM(), A.CFO, get_plan("pro_monthly"), CONTEXT)
+        service.model_for(get_plan("pro_monthly"))
 
 
 async def test_provider_busy_is_passed_on():

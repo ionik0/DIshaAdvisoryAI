@@ -281,7 +281,11 @@ async def test_paid_tokens_are_valid_for_six_months(world):
     assert world.alpha.calls[-1].params["plan_ends_at"] == datetime(2027, 6, 21, 9, 30, 15)
 
 
-async def test_production_sells_no_tokens_for_boards_that_cant_run(world):
+async def test_production_sells_no_tokens_for_boards_that_cant_run(world, monkeypatch):
+    def no_approved_model(plan):
+        raise RuntimeError("no approved model for this plan")
+
+    monkeypatch.setattr(service.agents, "model_for", no_approved_model)
     live = Settings(_env_file=None, app_env="production", daily_spend_limit_usd=5)
     data = BuyTokensInput(token="pro_board")  # noqa: S106 (a token type, not a password)
     with pytest.raises(ApiError) as error:

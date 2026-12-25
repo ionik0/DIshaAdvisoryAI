@@ -68,8 +68,9 @@ Disha has no consultant time for the build, so knowledge-base building, evaluati
   **Not Postgres.** Vectors use Oracle AI Vector Search (`VECTOR` columns) in the same databases;
   there is no separate vector DB.
 - **LLM**: models are chosen per plan (BOARD.md). Free plan: Groq free tier, `openai/gpt-oss-120b` for the
-  Strategist, `openai/gpt-oss-20b` for specialists. Paid plans: premium and standard models listed in BOARD.md
-  (Suggested; each paid API needs the user's yes first). The `llama-3.3-70b-versatile` and
+  Strategist, `openai/gpt-oss-20b` for specialists. Paid plans: Amazon Bedrock with India-only routing
+  (`in.` India inference profiles: Claude Sonnet 5, and Opus 5 for Pro's Strategist; approved 2026-12-25,
+  docs/ANSWERS.md row 136). Any other paid API still needs the user's yes first. The `llama-3.3-70b-versatile` and
   `llama-3.1-8b-instant` models were shut down on 16 Aug 2026; never use them.
 - **infra/**: Docker Compose per role, Caddy, Terraform, backup scripts. Oracle Cloud (OCI) Always Free
   Ampere A1 VMs in Mumbai or Hyderabad, currently **3 accounts** (see ARCHITECTURE.md).

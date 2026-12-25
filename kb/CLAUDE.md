@@ -152,8 +152,8 @@ Requests older or newer than `SIGNATURE_MAX_AGE_S` (60) are refused, and a nonce
   only; each message is a Groq call, so it counts against the free-tier limits and needs a cap like
   `/ask`). Plan each with the user before building. Built in the backend 2026-12-24 (backend ANSWERS
   110): Copy, and Make a branch (`POST /api/sessions/{chat_id}/verdicts/{verdict_id}/branch`,
-  copies the messages up to and including that answer into a new session). The side chat is on
-  hold until the user decides how it should work (backend ANSWERS 111).
+  copies the messages up to and including that answer into a new session). The side chat is
+  dropped for now (backend ANSWERS 132).
 - **Reading files is done here, not in the backend:** text, scanned pages and photos (OCR) are read by
   this service. The backend's `uploads` feature only calls `POST /documents` (it keeps no original
   for now); it needs no OCR of its own.

@@ -7,11 +7,15 @@ from pathlib import Path
 from app.core.ports import Reasoning
 from app.features.plans.service import AgentRole, ModelTier
 
-# Specialist models per plan tier. Only the Free tier (Groq free) is approved so far; paid models
-# for Starter, Growth and Pro need the user's yes first (rule 3, docs/DECISIONS.md open
-# question 13).
+# Specialist models per plan tier. Free runs on Groq's free tier. Paid plans run on Amazon Bedrock,
+# India-only routing (docs/ANSWERS.md, row 136): an `in.` ID is an India geographic inference
+# profile (Mumbai and Hyderabad), and the Bedrock adapter refuses any other ID. Only IDs that AWS
+# itself shows for India are used; Haiku 4.5 (cheaper) can replace Sonnet 5 once its India ID is
+# confirmed.
 SPECIALIST_MODELS: dict[ModelTier, str] = {
     ModelTier.FREE: "openai/gpt-oss-20b",
+    ModelTier.BETTER: "in.anthropic.claude-sonnet-5",  # Starter and Growth
+    ModelTier.PREMIUM: "in.anthropic.claude-sonnet-5",  # Pro
 }
 
 # Token budget for one call (docs/BOARD.md): 6,000 in, 1,500 out, 500 spare.
