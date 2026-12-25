@@ -56,9 +56,10 @@ export function BoardProgress({ step, agents, running }: Props) {
   );
 }
 
-type RowLook = { text: string; mark: "working" | "done" | "failed" | "stopped" };
+export type RowLook = { text: string; mark: "working" | "done" | "failed" | "stopped" };
 
-function strategistRow(step: string, running: boolean): RowLook {
+// Also used by the board's mascots (BoardParty), so both always agree.
+export function strategistRow(step: string, running: boolean): RowLook {
   if (step === "done") return { text: "Wrote the answer", mark: "done" };
   if (step === "clarify") return { text: "Asked you a question", mark: "done" };
   if (!running) return { text: "Stopped", mark: "stopped" };
@@ -67,7 +68,7 @@ function strategistRow(step: string, running: boolean): RowLook {
   return { text: "Planned the session", mark: "done" };
 }
 
-function agentRow(state: AgentState, discussing: boolean, running: boolean): RowLook {
+export function agentRow(state: AgentState, discussing: boolean, running: boolean): RowLook {
   if (state === "failed") return { text: "Could not answer", mark: "failed" };
   if (state === "done") return { text: discussing ? "Finished the discussion" : "Finished", mark: "done" };
   if (!running) return { text: "Stopped", mark: "stopped" };

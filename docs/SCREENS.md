@@ -92,6 +92,14 @@ business.
   same verdict layout ("Verdict, 23 Dec 2026, 1:06 am"), from `GET /api/sessions/{chat_id}/verdicts`;
   an answer whose stored verdict can't be read shows as text with its buttons. After a new answer,
   the live verdict steps aside once the reloaded list shows it, so it is not shown twice.
+- **Stable view (2026-12-25):** on Ask, the question appears straight away after the earlier
+  messages and scrolls once to the top of the screen; the board rows and then the verdict appear
+  under it without moving the page (the rows step aside when the verdict arrives). The ask box is
+  below the conversation.
+- **Your board (2026-12-25):** next to the session title (under it on phones), a box with one
+  pixel-art mascot per member the plan seats, with its name and status (Ready, Waiting, Working,
+  Done, Failed, Stopped, Sitting out). Working mascots hop and show the red dot, finished ones get a
+  ✓, failed and unpicked ones go grey. See DECISIONS.md, "Board mascots".
 
 ## 6. Personalised Call
 "Talk to a Disha consultant". Call card with consultant number and **Call** button (disabled until a real

@@ -42,6 +42,25 @@ Ask the user before acting on any of these.
     retention). Not decided; nothing is removed for now.
 19. ~~Number check versus simple sums~~ Answered 2026-12-23: code-checked sums (see below).
 
+## 2026-12-25: Board mascots: our own pixel-art animals, in full colour
+- **Decision:** each board member has a small pixel-art mascot (ANSWERS 141): Strategist owl, CMO
+  peacock, CFO squirrel with a coin, Funding Finder fox, CEO tiger with a crown, COO elephant in a
+  hard hat, CCO otter with a shell. They stand as a party next to the session title, only the
+  members the plan seats, and act out the progress (working ones hop, finished ones get a tick,
+  failed or unpicked ones go grey).
+- **Not GitHub's mascots:** the user asked for those first. GitHub's brand page says mascots must
+  not be used as app or product branding and public use needs GitHub's approval, so we drew our own.
+- **Full colour** is the one exception to "one signal red" (the user chose it over monochrome).
+- **No image files:** each sprite is a 16 x 16 letter grid in `frontend/src/features/boardroom/sprites.ts`,
+  turned into inline SVG rectangles once at load. It ships in the page's JavaScript (a few KB), so
+  there is nothing to download, prefetch or cache and no extra request.
+
+## 2026-12-25: Session view stays still while the board answers
+- On Ask, the question is shown at once after the earlier messages and scrolled to the top of the
+  screen once (smooth, or instant with reduce motion); the progress and then the verdict grow under
+  it with no further scrolling, as in other chat apps. The conversation keeps a minimum height so the
+  page does not shrink or jump when the saved messages reload and take the live copy's place.
+
 ## 2026-12-25: Founder website design: Swiss minimalist, one signal red
 - **Decision:** the real founder website keeps the current Swiss style (ANSWERS 137): black, white,
   cream bands, Helvetica, square corners, no shadows, a 2px black rule opening each section. Added:

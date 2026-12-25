@@ -2,4 +2,4 @@
 export { getMyPlan } from "./api";
 export { BuyPlans } from "./components/BuyPlans";
 export { PaymentResult } from "./components/PaymentResult";
-export type { MyPlan } from "./types";
+export type { MyPlan, TokensLeft } from "./types";
