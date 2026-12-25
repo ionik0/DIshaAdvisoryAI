@@ -3,6 +3,7 @@ and the founder's Helpful or Wrong on it."""
 
 from __future__ import annotations
 
+from decimal import Decimal
 from enum import StrEnum
 from typing import Annotated
 
@@ -85,10 +86,47 @@ class FeedbackOut(BaseModel):
     feedback: FeedbackChoice
 
 
-class AnswerFeedbackOut(BaseModel):
-    """One answer of a session and the founder's choice on it (null: none yet). The frontend
-    matches it to the board message by message_id."""
+# --- A session's earlier answers, to show again ------------------------------------------------
+
+
+class VerdictOut(BaseModel):
+    """The parts of a stored verdict the founder sees. The summary and new facts are for
+    memory only and are not sent (rule 24)."""
+
+    verdict: VerdictKind
+    answer: str
+    conditions: list[str]
+    next_steps: list[str]
+    risks: list[str]
+    assumptions: list[str]
+    pivots: list[str]
+    follow_up: str | None
+    confidence: Confidence
+
+
+class AnswerCalcOut(BaseModel):
+    """One number worked out by code for an answer. The founder's own inputs are not sent."""
+
+    name: str
+    status: str  # "ok" or "cannot_compute"
+    value: Decimal | None  # sent as text, never rounded
+    unit: str
+    formula: str
+    message: str
+
+
+class AnswerOut(BaseModel):
+    """One answer of a session, to show it again: the verdict, who was on the board, the numbers
+    worked out by code, and the founder's Helpful or Wrong (null: none yet). The frontend
+    matches it to the board message by message_id.
+
+    `verdict` is null only if the stored verdict can no longer be read (then the message text
+    is shown alone). An answer copied into a branch has no agents or numbers: those stay with
+    the original answer."""
 
     verdict_id: str
     message_id: str
     feedback: FeedbackChoice | None
+    verdict: VerdictOut | None
+    agents: list[str]
+    calculations: list[AnswerCalcOut]

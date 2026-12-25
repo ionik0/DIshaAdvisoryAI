@@ -29,6 +29,19 @@ as any security work (CLAUDE.md rules 21-33). File paths are relative to `backen
 | Dependency vulnerability scanning | Not yet (a new tool needs the user's OK). |
 | Infra hardening (CIS) | Not yet (no infra built). |
 
+## 2026-12-25: A session's earlier answers in full
+
+No new packages. No migration (uses the existing indexes `ix_verdicts_chat` and
+`ix_agent_outputs_verdict`).
+
+| Control | What it does | Files | Standards |
+|---|---|---|---|
+| Access | Sign-in and consent; the session must be the founder's own (`sessions.get_chat`), else 404 before the sessions DB is read. Both queries filter by `business_id` (the join filters both tables) and `chat_id`. | `features/verdicts/routes.py`, `features/verdicts/repository.py` | rule 9, 23; API1 |
+| SQL | Fixed text with bind variables only (`:chat_id`, `:business_id`, `:since`, `:limit`); every list ends with `FETCH FIRST :limit ROWS ONLY`; `limit` is 1-100 (422 otherwise), the agent query at most 6 rows per answer. | `features/verdicts/repository.py`, `features/verdicts/service.py` | rule 21, 36 |
+| Responses leak nothing extra | Pydantic models list exactly what is sent: no memory summary or new facts, no founder inputs to calculators, no model names or token counts. Money and numbers stay `Decimal`, sent as text. | `features/verdicts/models.py` | rule 24, 25 |
+| Stored model output is untrusted | Stored verdicts and calculator results are parsed again with strict models; anything that no longer reads is dropped (verdict null, calculation left out), never an error page. Logs only the verdict ID. | `features/verdicts/service.py` | rule 26, 30; LLM05 |
+| Tests | `tests/features/verdicts/test_answers.py`: two queries with the right filters, memory fields and inputs not sent, unreadable data dropped, 404 for someone else's session with nothing read, limit 0/101/abc is 422, bad ID 422, 401 without sign-in, 403 without consent. | `tests/features/verdicts/test_answers.py` | rule 32 |
+
 ## 2026-12-25: Founder website, final design (frontend)
 
 No new packages. No backend change.

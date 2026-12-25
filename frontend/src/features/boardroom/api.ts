@@ -2,7 +2,7 @@ import { apiGet, apiPost, apiStream } from "@/shared/lib/api";
 
 import type { Session } from "@/features/sessions";
 
-import type { AnswerFeedback, FeedbackChoice, FeedbackSaved } from "./types";
+import type { FeedbackChoice, FeedbackSaved, StoredAnswer } from "./types";
 
 /** Ask the board one question. `onEvent` gets each streamed event in order. */
 export function askBoard(
@@ -19,9 +19,9 @@ function verdictsPath(chatId: string): string {
   return `/api/sessions/${encodeURIComponent(chatId)}/verdicts`;
 }
 
-/** The answers of a session, each with the founder's Helpful or Wrong (newest first). */
-export function listAnswerFeedback(chatId: string): Promise<AnswerFeedback[]> {
-  return apiGet<AnswerFeedback[]>(verdictsPath(chatId));
+/** The answers of a session in full (verdict, board, numbers, Helpful or Wrong), newest first. */
+export function listAnswers(chatId: string): Promise<StoredAnswer[]> {
+  return apiGet<StoredAnswer[]>(verdictsPath(chatId));
 }
 
 /** Mark one answer Helpful or Wrong, with an optional note (up to 500 characters). */

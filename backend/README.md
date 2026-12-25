@@ -668,9 +668,21 @@ Ask the board one question and get one checked verdict, streamed.
   default the verdict ran out of tokens and Groq refused the cut-off JSON (`json_validate_failed`).
   Such a refusal counts as a bad answer: that agent is left out; the plan fails the session; the
   verdict gets its one retry.
+- A session's earlier answers (sign-in and consent; your own session, else 404; 2026-12-25,
+  ANSWERS 139):
+  - `GET /api/sessions/{chat_id}/verdicts?limit=` (1-100, default 50), newest first: each answer's
+    `verdict_id`, `message_id`, saved `feedback` (`helpful`, `wrong` or null), `verdict` (what the
+    founder sees: kind, answer, conditions, next steps, risks, assumptions, pivots, follow-up,
+    confidence; never the memory summary or new facts; null if the stored verdict no longer
+    reads), `agents` (who was on the board) and `calculations` (name, status, value as text, unit,
+    formula, message; never the founder's inputs). The frontend shows them in the verdict layout.
+  - Two queries however many answers: the verdicts, then the agents' work behind them
+    (`agent_outputs` joined to `verdicts`, both filtered by `business_id`, from the oldest answer
+    on the page, at most 6 agents each). Only each stored calculation result is read, so a later
+    change to the agent output's other fields can't break old answers; a result that no longer
+    reads is left out. An answer copied into a branch has no agents or numbers (they stay with the
+    original). Logs only "stored verdict unreadable" with the verdict ID, never its text.
 - Helpful/Wrong feedback (sign-in and consent; your own session, else 404):
-  - `GET /api/sessions/{chat_id}/verdicts?limit=` (1-100, default 50): each answer's
-    `verdict_id`, `message_id` and saved `feedback` (`helpful`, `wrong` or null).
   - `POST /api/sessions/{chat_id}/verdicts/{verdict_id}/feedback`, body `{"verdict":
     "helpful"|"wrong", "note"?}` (note up to 500 characters, trimmed). Another session's answer or
     an unknown one gives 404 "Answer not found.". Pressing again changes the choice.

@@ -85,12 +85,6 @@ _SET_FEEDBACK: LiteralString = (
     "WHERE verdict_id = :verdict_id AND business_id = :business_id"
 )
 
-_FEEDBACK_OF_CHAT: LiteralString = (
-    "SELECT verdict_id, message_id, feedback FROM verdicts "
-    "WHERE chat_id = :chat_id AND business_id = :business_id "
-    "ORDER BY created_at DESC FETCH FIRST :limit ROWS ONLY"
-)
-
 
 async def get_for_feedback(
     sessions_db: Database, verdict_id: str, chat_id: str, business_id: str
@@ -107,8 +101,36 @@ async def set_feedback(
     return await sessions_db.execute(_SET_FEEDBACK, params)
 
 
-async def feedback_of_chat(
+# --- A session's earlier answers -------------------------------------------------------------
+
+_ANSWERS_OF_CHAT: LiteralString = (
+    "SELECT verdict_id, message_id, feedback, body_json, created_at FROM verdicts "
+    "WHERE chat_id = :chat_id AND business_id = :business_id "
+    "ORDER BY created_at DESC FETCH FIRST :limit ROWS ONLY"
+)
+
+# The agents' work behind those answers, in one query (no query per answer, rule 36). Both
+# tables are filtered by business_id (rule 9); the join keeps it to this session's answers,
+# and :since (the oldest answer returned) keeps it to the answers on this page. Uses the indexes
+# ix_verdicts_chat (chat_id, created_at) and ix_agent_outputs_verdict.
+_AGENT_WORK_OF_CHAT: LiteralString = (
+    "SELECT a.verdict_id, a.agent, a.output_json FROM agent_outputs a "
+    "JOIN verdicts v ON v.verdict_id = a.verdict_id "
+    "WHERE v.chat_id = :chat_id AND v.business_id = :business_id "
+    "AND a.business_id = :business_id AND v.created_at >= :since "
+    "ORDER BY a.created_at, a.agent FETCH FIRST :limit ROWS ONLY"
+)
+
+
+async def answers_of_chat(
     sessions_db: Database, chat_id: str, business_id: str, limit: int
 ) -> list[Row]:
     params = {"chat_id": chat_id, "business_id": business_id}
-    return await sessions_db.fetch_all(_FEEDBACK_OF_CHAT, params, limit=limit)
+    return await sessions_db.fetch_all(_ANSWERS_OF_CHAT, params, limit=limit)
+
+
+async def agent_work_of_chat(
+    sessions_db: Database, chat_id: str, business_id: str, since: datetime, limit: int
+) -> list[Row]:
+    params = {"chat_id": chat_id, "business_id": business_id, "since": since}
+    return await sessions_db.fetch_all(_AGENT_WORK_OF_CHAT, params, limit=limit)

@@ -1,5 +1,5 @@
-"""HTTP endpoints for verdicts: the founder's Helpful or Wrong on a board answer, and making a
-branch (a new session) from one.
+"""HTTP endpoints for verdicts: a session's earlier answers, the founder's Helpful or Wrong on a
+board answer, and making a branch (a new session) from one.
 
 All need sign-in and consent. The session must be the founder's own (404 otherwise, so IDs
 can't be probed), and the answer must belong to that session.
@@ -21,7 +21,7 @@ from app.features.sessions import service as sessions
 from app.features.sessions.service import SessionOut
 from app.features.users.service import CurrentUser
 from app.features.verdicts import service
-from app.features.verdicts.models import AnswerFeedbackOut, FeedbackInput, FeedbackOut
+from app.features.verdicts.models import AnswerOut, FeedbackInput, FeedbackOut
 
 router = APIRouter(tags=["verdicts"])
 
@@ -37,10 +37,12 @@ async def list_answer_feedback(
     user: Founder,
     databases: Dbs,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
-) -> list[AnswerFeedbackOut]:
-    """The newest answers of your session, each with your Helpful or Wrong (null: none yet)."""
+) -> list[AnswerOut]:
+    """The newest answers of your session, newest first, to show them again: each verdict, who
+    was on the board, the numbers worked out by code, and your Helpful or Wrong (null: none
+    yet)."""
     chat = await sessions.get_chat(databases, user, chat_id)
-    return await service.feedback_of_chat(databases, chat, limit)
+    return await service.answers_of_chat(databases, chat, limit)
 
 
 @router.post("/sessions/{chat_id}/verdicts/{verdict_id}/feedback")

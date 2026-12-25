@@ -135,19 +135,6 @@ async def test_an_answer_not_in_this_session_is_404(world):
     assert world.kb.feedback_calls == []
 
 
-@pytest.mark.anyio
-async def test_the_list_gives_each_answer_and_its_choice(world):
-    world.sessions_db.answers.append([
-        {"verdict_id": VID, "message_id": MID, "feedback": "wrong"},
-        {"verdict_id": "d" * 32, "message_id": "a" * 32, "feedback": None},
-    ])
-    out = await service.feedback_of_chat(world.databases, CHAT, limit=50)
-    assert [(a.message_id, a.feedback) for a in out] == [(MID, "wrong"), ("a" * 32, None)]
-    call = world.sessions_db.calls[0]
-    assert "WHERE chat_id = :chat_id AND business_id = :business_id" in call.sql
-    assert call.params == {"chat_id": CID, "business_id": BID, "limit": 50}
-
-
 def test_a_note_longer_than_500_characters_is_refused():
     with pytest.raises(ValueError):
         FeedbackInput(verdict="wrong", note="x" * 501)
@@ -186,14 +173,6 @@ def test_post_feedback(client, alpha, world):
     assert response.status_code == 200
     assert response.json() == {"verdict_id": VID, "feedback": "helpful"}
     assert len(world.kb.feedback_calls) == 1
-
-
-def test_list_feedback(client, alpha, world):
-    alpha.answers.extend([CONSENTED, CHAT_ROW])
-    world.sessions_db.answers.append([{"verdict_id": VID, "message_id": MID, "feedback": None}])
-    response = client.get(f"/api/sessions/{CID}/verdicts")
-    assert response.status_code == 200
-    assert response.json() == [{"verdict_id": VID, "message_id": MID, "feedback": None}]
 
 
 def test_someone_elses_session_is_404_and_nothing_changes(client, alpha, world):

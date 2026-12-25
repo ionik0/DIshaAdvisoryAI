@@ -88,9 +88,10 @@ business.
   Wrong, Copy, Make a branch and the disclaimer.
 - **Ask box:** "Your question", the token choice if the founder has tokens, "N of 2000 characters",
   **Ask the board →**.
-- The left session list is in the sidebar ("This business"). Earlier answers in a session still show
-  as text only, because the backend sends the full verdict only while it is being made (showing old
-  verdicts needs a backend endpoint).
+- The left session list is in the sidebar ("This business"). Earlier answers in a session show in the
+  same verdict layout ("Verdict, 23 Dec 2026, 1:06 am"), from `GET /api/sessions/{chat_id}/verdicts`;
+  an answer whose stored verdict can't be read shows as text with its buttons. After a new answer,
+  the live verdict steps aside once the reloaded list shows it, so it is not shown twice.
 
 ## 6. Personalised Call
 "Talk to a Disha consultant". Call card with consultant number and **Call** button (disabled until a real

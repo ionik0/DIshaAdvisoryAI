@@ -29,9 +29,12 @@ type Props = {
   onFinished: () => void;
   // The buttons under an answer (Helpful, Wrong, Copy, Make a branch); `text` is the answer.
   feedbackFor: (verdictId: string, text: string) => ReactNode;
+  // True once the session's message list shows this answer (after it reloads), so the live
+  // verdict is not shown twice.
+  isListed: (messageId: string) => boolean;
 };
 
-export function AskBoard({ chatId, businessId, onFinished, feedbackFor }: Props) {
+export function AskBoard({ chatId, businessId, onFinished, feedbackFor, isListed }: Props) {
   const mine = useLoad("my-plan", getMyPlan);
   const tokens = mine.data?.tokens ?? [];
   const [useToken, setUseToken] = useState(""); // empty: a session from the plan
@@ -132,7 +135,9 @@ export function AskBoard({ chatId, businessId, onFinished, feedbackFor }: Props)
           </span>
         </p>
       )}
-      {verdict && <VerdictView event={verdict} feedback={feedbackFor(verdict.verdict_id, verdict.verdict.answer)} />}
+      {verdict && !isListed(verdict.message_id) && (
+        <VerdictView event={verdict} feedback={feedbackFor(verdict.verdict_id, verdict.verdict.answer)} />
+      )}
       {newFacts > 0 && (
         <p>
           The board spotted {newFacts} new fact(s) about your business.{" "}

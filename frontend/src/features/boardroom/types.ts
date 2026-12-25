@@ -3,7 +3,8 @@
 
 export type VerdictKind = "viable" | "viable_with_conditions" | "not_viable";
 
-export type Verdict = {
+// The parts of a verdict the founder sees (an earlier answer comes back with only these).
+export type VerdictShown = {
   verdict: VerdictKind;
   answer: string;
   conditions: string[];
@@ -13,8 +14,10 @@ export type Verdict = {
   pivots: string[];
   follow_up: string | null;
   confidence: "low" | "medium" | "high";
-  summary: string;
 };
+
+// The live verdict from the stream also carries a short summary (for memory).
+export type Verdict = VerdictShown & { summary: string };
 
 export type Calculation = {
   name: string;
@@ -33,15 +36,26 @@ export type VerdictEvent = {
   calculations: Calculation[];
 };
 
+// What the verdict view needs: a live verdict event, or an earlier answer.
+export type AnswerView = {
+  verdict: VerdictShown;
+  agents: string[];
+  calculations: Calculation[];
+};
+
 export type Step = { text: string; done: boolean };
 
 // Helpful or Wrong under an answer (backend: app/features/verdicts/models.py).
 export type FeedbackChoice = "helpful" | "wrong";
 
-export type AnswerFeedback = {
+// One earlier answer of a session (GET /api/sessions/{chat_id}/verdicts), shown again in full.
+export type StoredAnswer = {
   verdict_id: string;
   message_id: string; // the board message this answer belongs to
   feedback: FeedbackChoice | null; // null: not chosen yet
+  verdict: VerdictShown | null; // null: the stored verdict can't be read; show the text only
+  agents: string[]; // empty for an answer copied into a branch
+  calculations: Calculation[];
 };
 
 export type FeedbackSaved = { verdict_id: string; feedback: FeedbackChoice };

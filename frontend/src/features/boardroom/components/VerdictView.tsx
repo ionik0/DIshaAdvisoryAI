@@ -10,7 +10,7 @@ import { type ReactNode, useId, useState } from "react";
 import { agentName } from "@/shared/lib/format";
 
 import { calcLabel, calcValue } from "../numbers";
-import type { Calculation, Verdict, VerdictEvent, VerdictKind } from "../types";
+import type { AnswerView, Calculation, VerdictKind, VerdictShown } from "../types";
 
 const VERDICT_TEXT: Record<VerdictKind, string> = {
   viable: "Viable",
@@ -26,11 +26,12 @@ const VERDICT_SQUARES: Record<VerdictKind, number> = {
 };
 
 type Props = {
-  event: VerdictEvent;
+  event: AnswerView; // a live verdict, or an earlier answer of the session
   feedback?: ReactNode; // the Helpful, Wrong, Copy and Make a branch buttons for this answer
+  when?: string; // for an earlier answer: when it was given
 };
 
-export function VerdictView({ event, feedback }: Props) {
+export function VerdictView({ event, feedback, when }: Props) {
   const v = event.verdict;
   const notViable = v.verdict === "not_viable";
   const board = ["Strategist", ...event.agents.map(agentName)].join(", ");
@@ -39,7 +40,7 @@ export function VerdictView({ event, feedback }: Props) {
     <section className="fade-in my-12 border-t-2 border-rule pt-6" aria-label="Verdict">
       <div className="flex flex-wrap items-start justify-between gap-x-8 gap-y-4">
         <div className="min-w-0">
-          <p className="eyebrow">Verdict</p>
+          <p className="eyebrow">{when ? `Verdict, ${when}` : "Verdict"}</p>
           <h2 className={`mt-2 mb-0 text-4xl md:text-6xl ${notViable ? "text-signal" : ""}`}>
             {VERDICT_TEXT[v.verdict]}
           </h2>
@@ -143,7 +144,7 @@ const TABS: { key: TabKey; title: string }[] = [
 ];
 
 // Next steps, risks, assumptions and pivot ideas in tabs; empty ones are left out.
-function MoreTabs({ verdict }: { verdict: Verdict }) {
+function MoreTabs({ verdict }: { verdict: VerdictShown }) {
   const shown = TABS.filter((tab) => verdict[tab.key].length > 0);
   const [open, setOpen] = useState<TabKey | null>(null);
   const idPrefix = useId(); // tab IDs stay unique if two verdicts are on one page
