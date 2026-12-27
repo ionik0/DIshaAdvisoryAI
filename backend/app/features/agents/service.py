@@ -31,6 +31,7 @@ from app.features.agents.config import (
     PROMPTS_DIR,
     SPECIALIST_MODELS,
     SPECIALIST_REASONING,
+    STANDARD_MODEL,
 )
 from app.features.agents.models import (
     AgentFinding,
@@ -45,6 +46,7 @@ from app.features.plans.service import AgentRole, Plan
 from app.features.sessions.service import MAX_QUESTION_CHARS
 
 __all__ = [
+    "STANDARD_MODEL",
     "AgentOutputError",
     "AgentResult",
     "BoardContext",

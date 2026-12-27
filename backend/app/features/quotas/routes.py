@@ -34,5 +34,4 @@ async def my_usage(
         user,
         active,
         settings.fair_use_sessions_per_day,
-        settings.fair_use_quick_tasks_per_day,
     )

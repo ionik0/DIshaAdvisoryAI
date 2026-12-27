@@ -38,7 +38,6 @@ from app.features.consultant.routes import router as consultant_router
 from app.features.memory.routes import router as memory_router
 from app.features.plans.routes import router as plans_router
 from app.features.privacy.routes import router as privacy_router
-from app.features.quick_questions.routes import router as quick_questions_router
 from app.features.quotas.routes import router as quotas_router
 from app.features.sessions.routes import router as sessions_router
 from app.features.uploads.routes import router as uploads_router
@@ -109,7 +108,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     protected.include_router(quotas_router)
     protected.include_router(boardroom_router)
     protected.include_router(verdicts_router)
-    protected.include_router(quick_questions_router)
     protected.include_router(uploads_router)
     protected.include_router(memory_router)
     protected.include_router(privacy_router)

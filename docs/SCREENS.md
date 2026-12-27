@@ -62,8 +62,9 @@ founder's plan now decides who sits on the boardroom (see [BOARD.md](BOARD.md)).
 
 **Built 2026-12-25:** name large, then industry, size and details. A cream "{Plan} boardroom" card: the
 plan's board (Strategist first), "N of M sessions left, refills ...", an optional title and **Start new
-session →**. Then Sessions grouped by day, Quick question, Business facts, Your files and Delete this
-business.
+session →**. Then Sessions grouped by day, Business facts, Your files and Delete this business.
+On Pro the sessions line adds "(N carried over)", and once the month's sessions are used it says
+"Month's sessions used: now on standard models". (The Quick question box was removed on 2026-12-25.)
 
 ## 5. Boardroom session
 - Left sidebar: current business + plan, **+ New session**, previous sessions grouped by day, links to
@@ -74,6 +75,9 @@ business.
 - Footer disclaimer: "Decision support, not professional advice. Check important decisions with an expert."
 
 **Built 2026-12-25 (final design, step 1):**
+- **Standard models note (Pro):** when the month's premium sessions are used, a small grey line
+  above the progress rows says the session runs on standard models and that they refill next plan
+  month.
 - **The board at work:** a status line ("Planning who should answer", "The board is analysing your
   question", "The board is discussing what each found", "Writing one answer"), a thin progress line,
   then one row for the Strategist and one per executive it picked: name, what it is doing
@@ -116,7 +120,8 @@ link is set). Free sees "Your plan has no included calls" with a link to the pla
 "Sign in to see your plan and buy a plan or session tokens." Signed in: Your plan, Buy a plan, Buy
 session tokens (as below). Then "Compare plans": one column per plan with its label, name, price large and
 how it is paid; rows for board, models (Free models, Claude Sonnet 5, Claude Opus 5 (Strategist) and
-Sonnet 5), sessions, deep research, quick tasks, calls, ad images, seats, carry-over, discussion round
+Sonnet 5), sessions (Pro: "50 a month, then unlimited on standard models (fair use)"), deep
+research, calls, ad images, seats, carry-over ("up to N, to the next month only"), discussion round
 and uploads (✓ or –). Row labels stay in view when the table scrolls sideways on a phone.
 
 - Plans page: the current plan and its end date, tokens left, a choice of the plans on sale (Starter, Growth,

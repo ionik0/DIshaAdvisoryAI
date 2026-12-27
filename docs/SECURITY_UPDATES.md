@@ -29,6 +29,35 @@ as any security work (CLAUDE.md rules 21-33). File paths are relative to `backen
 | Dependency vulnerability scanning | Not yet (a new tool needs the user's OK). |
 | Infra hardening (CIS) | Not yet (no infra built). |
 
+## 2026-12-27: Busy message after a Groq daily limit
+
+No new packages, no new endpoints. Groq's `retry-after` on a 429 is now read, only to pick the
+founder's message.
+
+| Control | What it does | Files | Standards |
+|---|---|---|---|
+| Untrusted header checked | `retry-after` is used only when it is a number from 0 to 86,400 seconds; missing, text, negative, `nan`, `inf` or longer than a day gives None (the plain "a minute" message). | `adapters/groq/llm.py` | rule 29; API10 |
+| Still fail fast | A 429 is still never retried or slept on, whatever the header says, so a bad header can't hold a request open. | `adapters/groq/llm.py` | rule 20; API4 |
+| Fixed messages | The founder's text is built from fixed words and a whole number of minutes or hours; nothing from Groq's reply is shown. The quota is given back as before. | `features/boardroom/service.py` | rule 24; V16 |
+| Logs | The busy log line adds only `retry_after_s` (a number). | `adapters/groq/llm.py` | rule 26 |
+| Tests | `tests/adapters/test_groq.py` (wait passed on and never slept on; 7 bad or missing headers give None), `tests/features/boardroom/test_service.py` (7 waits and their messages, quota given back). | | rule 32 |
+
+## 2026-12-25: Pro carry-over and standard models; quick questions removed
+
+No new packages. One additive migration (`2c9f4a7e1b63`: `allowance_usage.carried_in`, NOT NULL
+DEFAULT 0, check 0-100). Removing `features/quick_questions/` also removes its endpoint, so there is
+less attack surface.
+
+| Control | What it does | Files | Standards |
+|---|---|---|---|
+| Server decides, never the browser | Whether a session is standard, and how many sessions carry over, come only from the plan config and the founder's own rows; no request field can ask for either (the ask body still rejects unknown fields). Tokens are never standard. | `features/quotas/service.py`, `features/boardroom/routes.py` | API3, API6; V2 |
+| Race-safe limit | The limit stays one MERGE: `used < :limit + carried_in`; the carried number is written only when the row is created, so two requests at once can't both take the last session or carry over twice. A check constraint keeps `carried_in` between 0 and 100. | `features/quotas/repository.py`, migration `2c9f4a7e1b63` | API4; V2 |
+| Ownership in every query | The carry-over reads filter by `user_id` (and plan, paid status and dates for Pro monthly); fixed SQL with bind variables, `FETCH FIRST :limit ROWS ONLY`. | `features/quotas/repository.py`, `features/billing/repository.py` | rule 9, rule 21; API1 |
+| Cost limits | Standard sessions still count toward fair use (10 a day). The daily spending limit is checked again for the standard models; over it, 503 and the fair-use unit is given back. Any other error there also gives it back. | `features/boardroom/routes.py` | rule 20; API4 |
+| Model allow-list | Standard models come from a fixed map (`ModelTier.STANDARD`); `on_standard_models` refuses any plan that does not go on with standard models. | `features/plans/service.py`, `features/agents/config.py`, `features/boardroom/config.py` | rule 30; LLM06 |
+| Logs | No new log lines with personal data; the status event carries only `"models": "standard"`. | `features/boardroom/service.py` | rule 26 |
+| Tests | `tests/features/quotas/test_service.py` (carry-over sums, caps, no stacking, the gap rule, standard reservations, tokens never standard, no extra reads), `tests/features/billing/test_service.py` (month-before query filters, plans without autopay never query), `tests/features/boardroom/test_routes.py` (standard run on Haiku, spending limit 503 gives fair use back, premium while sessions are left), `tests/features/plans/test_service.py`. | | rule 32 |
+
 ## 2026-12-25: A session's earlier answers in full
 
 No new packages. No migration (uses the existing indexes `ix_verdicts_chat` and

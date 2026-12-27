@@ -124,9 +124,9 @@ async def request_call(
         raise ApiError(403, "not_in_plan", _NO_CALLS)
     business = await businesses.get(databases, user, business_id)  # 404 if not theirs
     try:
-        # Calls have no daily fair-use limit, so the two fair-use numbers are not used.
+        # Calls have no daily fair-use limit, so the fair-use number is not used.
         reservation = await quotas.reserve(
-            databases, counters, user, active, Kind.CALL, fair_sessions=0, fair_tasks=0, now=now
+            databases, counters, user, active, Kind.CALL, fair_sessions=0, now=now
         )
     except ApiError as err:
         if err.code in ("plan_used_up", "allowance_used"):

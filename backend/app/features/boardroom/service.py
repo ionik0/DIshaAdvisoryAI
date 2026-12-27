@@ -27,6 +27,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import math
 import re
 import time
 from collections.abc import AsyncIterator
@@ -66,7 +67,7 @@ from app.features.businesses import service as businesses
 from app.features.knowledge import service as knowledge
 from app.features.memory import service as memory
 from app.features.plans import service as plans
-from app.features.plans.service import AgentRole, Plan
+from app.features.plans.service import AgentRole, ModelTier, Plan
 from app.features.quotas import service as quotas
 from app.features.quotas.service import Reservation
 from app.features.sessions import service as sessions
@@ -321,6 +322,24 @@ def _in_order(results: list[AgentResult], order: list[AgentRole]) -> list[AgentR
 
 # --- the session ------------------------------------------------------------------------------
 
+SHORT_WAIT_S = 60  # up to this wait, the founder is told "try again in a minute"
+
+
+def _busy_detail(retry_after_s: float | None) -> str:
+    """What the founder reads when the model provider is busy. A longer wait than a minute means
+    a daily limit was reached (Groq's free tier: 100 requests or 200,000 tokens a day per model,
+    docs/BOARD.md), so the message says roughly how long instead of "a minute"."""
+    if retry_after_s is None or retry_after_s <= SHORT_WAIT_S:
+        return "The board is busy. Please try again in a minute."
+    minutes = math.ceil(retry_after_s / 60)
+    if minutes < 60:
+        wait = f"about {minutes} minutes"
+    else:
+        hours = math.ceil(minutes / 60)
+        wait = "about 1 hour" if hours == 1 else f"about {hours} hours"
+    return f"The board has reached its limit for now. Please try again in {wait}."
+
+
 
 async def run(
     board: Board,
@@ -337,7 +356,11 @@ async def run(
     keep_quota = False
     llm = usage.Meter(board.llm)  # counts every model call of this session (rule 20)
     try:
-        yield sse("status", {"step": "reading"})
+        first: dict[str, object] = {"step": "reading"}
+        if plan.models is ModelTier.STANDARD:
+            # Pro after its premium sessions: the page tells the founder (docs/ANSWERS.md row 143).
+            first["models"] = "standard"
+        yield sse("status", first)
         business = await businesses.get(board.databases, user, chat.business_id)
         recent, summaries, facts = await asyncio.gather(
             sessions.recent_messages(board.databases, chat, HISTORY_MESSAGES),
@@ -435,9 +458,8 @@ async def run(
                 "ms": round((time.perf_counter() - started) * 1000),
             },
         )
-    except LLMBusyError:
-        yield sse("error", {"code": "board_busy",
-                            "detail": "The board is busy. Please try again in a minute."})
+    except LLMBusyError as busy:
+        yield sse("error", {"code": "board_busy", "detail": _busy_detail(busy.retry_after_s)})
     except (BoardFailedError, LLMError, VerdictOutputError):
         log.warning("board session failed")
         yield sse("error", {"code": "board_failed",

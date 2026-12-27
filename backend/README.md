@@ -16,21 +16,22 @@ One feature at a time; each is tested and approved before the next (CLAUDE.md, "
 Built: calculators -> DB foundation -> users -> consent -> businesses -> sessions -> plans (replaced
 the earlier `stages` feature) -> quotas -> agents -> boardroom + verdicts -> memory -> usage ->
 privacy -> billing -> knowledge (KB connection) -> privacy job calls the KB -> Helpful/Wrong
-feedback on answers -> quick questions (KB `/ask`) -> uploads (KB `/documents`) -> chat language
+feedback on answers -> quick questions (KB `/ask`, removed 2026-12-25) -> uploads (KB `/documents`) -> chat language
 rule, Copy and Make a branch -> consultant (included calls requested in the app) -> admin dashboard
 slice 1 (overview, founders list and page, activity log) -> admin slice 2 (Check with Razorpay) ->
 admin slice 3 (Calls queue) -> admin slice 4 (Deletions page with Restore) -> paid models (Amazon
-Bedrock, India-only routing).
+Bedrock, India-only routing) -> Pro carry-over and standard models after the premium sessions;
+quick tasks and Quick questions removed (ANSWERS 142-144).
 
 The KB work planned with the user on 2026-12-22 is done. The side chat is dropped for now (ANSWERS 132).
 The admin dashboard's four planned slices are built (ANSWERS 126). Next: to be agreed with the user.
 Paid models are wired to Amazon Bedrock (India only) but not yet tried with a real AWS key. Voice is built last, after every other feature (ANSWERS 132). Later: team seats.
 
-## Not done yet (as of 2026-12-24)
+## Not done yet (as of 2026-12-25)
 
 Features not built:
-- **KB**: the board, Helpful/Wrong feedback, quick questions and uploads use the KB. Quick answers
-  are not saved. Searching past sessions by meaning also waits for the KB.
+- **KB**: the board, Helpful/Wrong feedback and uploads use the KB. Searching past sessions by
+  meaning waits for the KB. The KB client's `ask()` is kept for deep research later.
 - **uploads** don't keep the original file (ANSWERS 107), so there is no download or preview; a
   file with flagged lines must be fixed and uploaded again.
 - **Side chat** (a question about one answer that is not added to the session) is dropped for
@@ -44,14 +45,12 @@ Features not built:
   delete. Old backups roll over on their own; `reapply` covers a restore from one.
 - **billing**: no refunds (made by hand in Razorpay; a refund does not end the plan), invoices,
   payment history page, reminder before a plan ends, or use of the college code beyond saving it. **Team seats** are not built.
-- **Deep research** and **quick tasks**: the allowances are counted, but there are no endpoints that
-  use them yet. **Ad images** and the plan **services** (financial model, Excel download, alerts,
+- **Deep research**: the allowance is counted, but there is no endpoint that uses it yet. **Ad images** and the plan **services** (financial model, Excel download, alerts,
   decision log, share links, weekly check-in and so on) are catalogue text only.
 
 Parts of built features that wait for something:
-- **Pro plans**: unused sessions don't carry over yet, and after the 50 premium sessions the board
-  stops until the next month instead of going on with standard models. Both must be built with the
-  paid models, before Pro is sold for real.
+- **Pro plans**: carry-over and standard models are built (ANSWERS 143-144) but, like every paid
+  model, not yet tried with a real AWS key. The Haiku 4.5 price is the list price plus 10%.
 - **Paid models**: built on Amazon Bedrock with India-only routing (ANSWERS 136), but not yet tried
   with a real AWS account and key. The prices in `usage/config.py` are the list price plus 10% until
   the exact India prices are copied from AWS. Model swap and the priority queue are not built.
@@ -137,7 +136,6 @@ From env vars or `backend/.env` (gitignored). With none set, the app runs as pro
 | `BEDROCK_MAX_RETRIES` | `2` | Retries on 5xx and network errors (waits at most 30 s). A 429 (throttling) is not retried |
 | `REDIS_URL` | empty | Redis (Valkey) for fair-use counters, for example `redis://127.0.0.1:6379/0` (on Windows use `127.0.0.1`, not `localhost`: `localhost` tries IPv6 first and the local container listens on IPv4 only). Required in production; empty in development keeps counts in memory |
 | `FAIR_USE_SESSIONS_PER_DAY` | `10` | Board sessions per founder per day (pricing PDF, Suggested) |
-| `FAIR_USE_QUICK_TASKS_PER_DAY` | `30` | Quick tasks per founder per day (Suggested) |
 | `DAILY_SPEND_LIMIT_USD` | `0` | Most US dollars sessions on paid models may spend per India-time day, all founders together (0 to 1000, 2 decimals). 0 keeps paid models off. Free models are never limited by it |
 | `CLERK_SECRET_KEY` | empty | Clerk secret key (`sk_...`, dashboard, API keys). Used by the deletion job to delete sign-in accounts, and by the admin API to list and search founders' names and emails. Empty: account deletions wait (logged) and the admin founders pages answer 503; everything else works |
 | `CLERK_API_URL` | `https://api.clerk.com/v1` | Clerk Backend API. Must be `https://` |
@@ -371,9 +369,9 @@ and paid on Topmate, which has no API, so the app does not count them.
 ### chat language rule, Copy and Make a branch
 Three small parts in existing features (ANSWERS 110); no new feature folder, table or migration.
 - **Language rule** (`agents.require_supported_language`): a board question
-  (`POST /api/sessions/{chat_id}/ask`) or a quick question that looks like another language than
+  (`POST /api/sessions/{chat_id}/ask`) that looks like another language than
   English or Hinglish gets 422 `other_language` ("Right now only questions in English and Hinglish
-  can be answered.") before any model call, so no session, quick task or Groq capacity is used.
+  can be answered.") before any model call, so no session or Groq capacity is used.
   Hindi in Devanagari script is refused too, the same as the KB. The check is a copy of the KB's
   (`app/adapters/presidio/language.py`, spaCy stop words, already a dependency), reached through
   the `Redactor` port; the KB needs 30 words to judge a text, chat needs only 6 words and 8
@@ -391,12 +389,12 @@ Three small parts in existing features (ANSWERS 110); no new feature folder, tab
   by `business_id`, so the DPDP deletion job covers branches. Logs only the counts of copied
   messages and answers.
 - Frontend: Copy and Make a branch under each answer on the session page (Make a branch opens the
-  new session); a board or quick question in another language shows the 422 message.
+  new session); a board question in another language shows the 422 message.
 
 ### uploads
 A founder's own files for one business (paid plans only, ANSWERS 107). The KB (`POST /documents`)
 reads each file, removes personal details and keeps its passages for that business only; the board
-and quick questions then search them. The file itself is not kept anywhere.
+then searches them. The file itself is not kept anywhere.
 - `GET /api/businesses/{business_id}/documents`: the files, newest first (at most 50), plus
   `can_upload` (from the plan) and `max_files` (20).
 - `POST /api/businesses/{business_id}/documents`, body `{"file_name", "kind", "content"}`:
@@ -435,28 +433,6 @@ and quick questions then search them. The file itself is not kept anywhere.
 To try it: apply the migration (`uv run alembic --name alpha upgrade head`), run the KB with
 `KB_URL` and `KB_API_KEY` set, sign in with a paid plan, open a business and upload a file.
 
-### quick_questions
-One short question answered by Disha's knowledge base (the KB's `POST /ask`), not by the board.
-- `POST /api/businesses/{business_id}/quick-questions` (sign-in and consent), body
-  `{"question"}` (1-2,000 characters, trimmed; unknown fields 422). The business must be yours
-  (else 404). Answer: `kind` (`sources`, `general` or `fixed`), `answer`, `citations` (`label`,
-  `name`, `url`; the URL is "" unless it is https).
-- Uses one quick task from your plan (`quotas`: Free 3 a day, Starter 5, Growth 10, Pro fair use),
-  403 or 429 when none is left. Given back when no checked answer came: the KB not set up (503),
-  down (503), busy (503 `quick_busy`), at its shared daily cap (429 `quick_limit`), or its fixed
-  reply. General guidance (nothing found anywhere) uses the quick task.
-- The question has personal details removed here (and again by the KB). The KB call is signed
-  like `/retrieve`, has its own 30 s time limit and is never retried (each try uses the KB's
-  daily cap and a model call). The business's own files are included.
-- Logs the kind, the number of citations and the time; never the question or the answer.
-- Answers are not saved, and no `model_usage` row is written: the model call is the KB's, on the
-  free Groq model, under the KB's own daily cap.
-- Frontend: a "Quick question" box on the business page; a "General guidance" label on general
-  answers; source links open only for https addresses.
-
-To try it: run the KB locally with `KB_URL` and `KB_API_KEY` set (see "knowledge"), open a business
-and ask in the Quick question box, or call the endpoint in Swagger.
-
 ### knowledge
 Disha's knowledge base (`kb/`, the teammate's service) in the board session. No endpoint of its
 own: it runs inside `POST /api/sessions/{chat_id}/ask`.
@@ -482,8 +458,8 @@ own: it runs inside `POST /api/sessions/{chat_id}/ask`.
   KB's reply must name the same business and action, or it counts as a failure.
 - The verdict row keeps the IDs of the KB passages the answer cites (their tags appear in its
   text, at most 10); Helpful/Wrong feedback sends them to the KB (see "boardroom + verdicts").
-- Quick questions use the same client for `/ask` (see "quick_questions"), uploads for
-  `/documents` and `/documents/delete` (see "uploads").
+- Uploads use the same client for `/documents` and `/documents/delete` (see "uploads"). Its
+  `ask()` (the KB's `/ask`) is kept, unused, for deep research later.
 
 To try it: run the KB locally (`kb/CLAUDE.md`, port 8100, needs its models and database), set
 `KB_URL=http://localhost:8100` and the same `KB_API_KEY` in both `.env` files, then ask the board in
@@ -614,7 +590,7 @@ Records what each session costs in model tokens, and keeps paid-model spending u
   at the provider with auto-recharge off.
 - Logs: counts and cost only (models, calls, tokens, cost), no IDs or text. A failed save is
   logged and never hides the founder's answer.
-- Not yet: deep research and quick tasks (they will use the same Meter), cost reports, a separate
+- Not yet: deep research (it will use the same Meter), cost reports, a separate
   limit per provider.
 
 ### memory
@@ -662,7 +638,9 @@ Ask the board one question and get one checked verdict, streamed.
 - Saved in the sessions DB: your question and the board's answer (`messages`), the verdict
   (`verdicts`) and each agent's work (`agent_outputs`). If no verdict is saved (busy model,
   failure, lost connection, or a clarifying question), the board session goes back to your quota.
-- Groq rate limits (429) fail fast: "The board is busy. Please try again in a minute."
+- Groq rate limits (429) fail fast: "The board is busy. Please try again in a minute." When
+  Groq's `retry-after` asks for more than a minute (a daily limit), the message says roughly how
+  long instead: "The board has reached its limit for now. Please try again in about 3 hours."
 - Reasoning: the gpt-oss models think before answering, and that counts toward the output limit.
   The plan, the agents and the verdict all ask Groq for `reasoning_effort: "low"`: with Groq's
   default the verdict ran out of tokens and Groq refused the cut-off JSON (`json_validate_failed`).
@@ -727,26 +705,40 @@ boardroom (next feature) runs the ones its Strategist picks and the Strategist w
 What a founder has used and has left. A session can also be taken from a token they bought
 (`token=` in `reserve`; the tokens themselves are in `billing`). No token left: 403 `no_token`.
 - `GET /api/quotas/me` (sign-in and consent): the plan and when it ends, each allowance (board sessions, deep
-  research, quick tasks) with limit, used, left and `refills_at`, and fair use today.
-- For the boardroom: `service.reserve(...)` before a board session, deep research or quick task,
+  research, calls) with limit (carried-over sessions included), used, left, `refills_at`,
+  `carried_over` and `standard_after`, and fair use today.
+- For the boardroom: `service.reserve(...)` before a board session, deep research or call,
   and `service.refund(...)` if it then fails on our side.
   - Plan allowance, counted in Alpha (`allowance_usage`): Free gets 3 board sessions a week,
     Monday to Sunday India time. One MERGE checks the limit and adds one, so two requests at once
     can't both take the last one. Used up: 429 `allowance_used` with `Retry-After` until Monday.
-    Not on the plan (Free has no deep research or quick tasks): 403 `not_in_plan`.
-  - Fair use per day, counted in Redis: 10 sessions and 30 quick tasks (settings). Over it:
+    Not on the plan (Free has no deep research): 403 `not_in_plan`.
+  - Fair use per day, counted in Redis: 10 board sessions (setting). Over it:
     429 `fair_use` with `Retry-After` until midnight India time, and the plan unit is given back.
   - Redis down: 503, and nothing stays taken.
   - Starter and Growth: one period from the moment of purchase, no refill. Used up: 403
     `plan_used_up`, because waiting does not help.
   - Pro monthly: one period per paid month. Pro yearly: a new period on the same day of each
     month.
+  - **Carry-over** (Pro, board sessions only, ANSWERS 144): unused sessions from the month
+    before, up to the plan's cap (10 monthly, 15 yearly), are added to this month and last one
+    month only (no stacking): carried = min(cap, max(0, 50 - max(0, used - carried in))). The
+    number is saved as `carried_in` on the month's `allowance_usage` row at its first session, so
+    the MERGE checks `used < limit + carried_in` and never looks back more than one month. Pro
+    yearly's "month before" is inside the same purchase (none in its first month). Pro monthly's
+    is the paid month before, only when autopay renewed it without a gap of more than 4 days
+    (`billing.previous_month_start`). A missing row for the month before means nothing was used.
+  - **Standard models** (Pro, ANSWERS 143): when the month's sessions are used up, `reserve`
+    returns a standard reservation instead of 429. Fair use still counts it; nothing is taken from
+    the plan. The boardroom then runs the same board on Claude Haiku 4.5 (Bedrock, India) and
+    checks the spending limit again for those models (503 and fair use given back if over).
+    The first status event says `"models": "standard"`. Tokens are never standard.
 
 ### plans
 The plan table from docs/BOARD.md (`Disha_plan2.pdf`), in `app/features/plans/config.py`, the only
 copy. Every value is an editable default there; `DRAFT = True` until Disha confirms them.
 - `GET /api/plans`: every plan (label, agents, model tier, price, billing, board sessions, refill,
-  what happens when sessions run out, deep research, quick tasks and their refill, calls, ad images,
+  what happens when sessions run out, deep research, calls, ad images,
   seats, carry-over, expiry, extras, services), the four token types (₹19 / ₹49 / ₹59 / ₹79, each
   with its 5-for-4.5 bundle price as a Decimal string such as `"85.50"`) and the extra-call price.
   `draft: true`.

@@ -233,3 +233,79 @@ def test_consent_and_sign_in_required(client, fakes):
     assert client.post(URL, json={"question": "Q?"}).status_code == 403
     anonymous = TestClient(client.app)
     assert anonymous.post(URL, json={"question": "Q?"}).status_code == 401
+
+
+# --- Pro after its premium sessions: standard models (docs/ANSWERS.md, row 143) --------------
+
+HAIKU = "in.anthropic.claude-haiku-4-5-20251001-v1:0"
+# Pro yearly in its second month: last month's row decides the carry-over.
+PRO_YEARLY = ActivePlan(plan=get_plan("pro_yearly"), started_at=datetime(2026, 11, 1, tzinfo=UTC))
+NOTHING_SPENT = {"cost_usd": Decimal(0)}
+
+
+def _pro_client(fakes, limit_usd=5) -> TestClient:
+    app = create_app(Settings(_env_file=None, app_env="production",
+                              daily_spend_limit_usd=limit_usd))
+    dbs = Databases({"alpha": fakes.alpha, "sessions": fakes.sessions_db})
+    app.dependency_overrides[get_databases] = lambda: dbs
+    app.dependency_overrides[get_counters] = lambda: fakes.counters
+    app.dependency_overrides[get_llm] = lambda: fakes.llm
+    app.dependency_overrides[get_redactor] = lambda: FakeRedactor()
+    app.dependency_overrides[active_plan] = lambda: PRO_YEARLY
+    return TestClient(app, headers=auth_header())
+
+
+def test_pro_with_its_sessions_used_runs_the_board_on_standard_models(fakes):
+    fakes.alpha.answers.extend([
+        CONSENTED, CHAT_ROW,
+        NOTHING_SPENT,  # the premium models' spending check
+        [{"which": "current", "used": 65, "carried_in": 15}],  # this month: 50 + 15 used
+        0,  # the MERGE took nothing: the month's sessions are used
+        NOTHING_SPENT,  # the standard models' spending check
+        BUSINESS_ROW,
+    ])
+    fakes.sessions_db.answers.extend([
+        [], [], 1, {"message_id": "1" * 32, "seq": 1, "role": "founder", "content": "x",
+                    "created_at": WHEN},
+        1, {"message_id": "2" * 32, "seq": 2, "role": "board", "content": "x",
+            "created_at": WHEN},
+    ])
+    fakes.llm.answers.append(
+        json.dumps({"executives": [], "clarifying_question": "Which city do you sell in?"})
+    )
+
+    response = _pro_client(fakes).post(URL, json={"question": "How do I price my chai?"})
+
+    assert response.status_code == 200
+    assert '"models": "standard"' in response.text  # the page tells the founder
+    assert [call.model for call in fakes.llm.calls] == [HAIKU]
+    # Fair use counted it; nothing was taken from (or given back to) the used-up allowance.
+    assert not any(c.sql.startswith("UPDATE allowance_usage") for c in fakes.alpha.calls)
+
+
+def test_pro_standard_session_over_the_spending_limit_is_503_and_gives_fair_use_back(fakes):
+    fakes.alpha.answers.extend([
+        CONSENTED, CHAT_ROW, NOTHING_SPENT, [], 0,
+        {"cost_usd": Decimal("5.00")},  # the limit was reached between the two checks
+    ])
+    response = _pro_client(fakes).post(URL, json={"question": "How do I price my chai?"})
+    assert (response.status_code, response.json()["code"]) == (503, "board_unavailable")
+    assert fakes.llm.calls == []
+    assert all(value == 0 for value in fakes.counters.values.values())  # fair use given back
+
+
+def test_pro_with_sessions_left_stays_on_premium_models(fakes):
+    fakes.alpha.answers.extend([
+        CONSENTED, CHAT_ROW, NOTHING_SPENT, [], 1, BUSINESS_ROW,
+    ])
+    fakes.sessions_db.answers.extend([
+        [], [], 1, {"message_id": "1" * 32, "seq": 1, "role": "founder", "content": "x",
+                    "created_at": WHEN},
+        1, {"message_id": "2" * 32, "seq": 2, "role": "board", "content": "x",
+            "created_at": WHEN},
+    ])
+    fakes.llm.answers.append(json.dumps({"executives": [], "clarifying_question": "Where?"}))
+    response = _pro_client(fakes).post(URL, json={"question": "How do I price my chai?"})
+    assert response.status_code == 200
+    assert '"models": "standard"' not in response.text
+    assert [call.model for call in fakes.llm.calls] == ["in.anthropic.claude-opus-5"]

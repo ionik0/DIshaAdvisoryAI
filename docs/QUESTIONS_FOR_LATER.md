@@ -23,7 +23,7 @@ moves each one to [ANSWERS.md](ANSWERS.md) once it is answered. Technical questi
 | 5 | Pro yearly: is "1 month free" 13 months of use for the yearly price? | Yes, 13 months |
 | 6 | What does Free keep from "Included in every paid plan"? | Business memory works on Free |
 | 7 | How do 3 or 5 people share one Pro account? | One person per account |
-| 8 | What exactly is a deep research run, and a quick task? | Counted, but not usable yet |
+| 8 | What exactly is a deep research run? (Quick tasks were removed on 2026-12-25.) | Counted, but not usable yet |
 
 ## Payments
 
@@ -46,13 +46,14 @@ moves each one to [ANSWERS.md](ANSWERS.md) once it is answered. Technical questi
 
 | # | Question | What we do now |
 |---|---|---|
-| 16 | Whose card pays the model providers? It must work for online payments in US dollars | No paid models. Starter and Growth boards answer "not available" |
+| 16 | Whose AWS account and bank account pay for Bedrock? AWS India bills in rupees each month, paid by UPI AutoPay from that bank account (ANSWERS 136) | No AWS account yet. Paid plans' boards answer "not available" |
 | 17 | Is GST due on AI services bought from abroad (reverse charge), and how are the card's currency fees recorded? (ask an accountant) | No paid models |
 | 18 | Is Disha a registered company, and is it DPIIT-recognised? Startup credit programmes (AWS Activate, Google for Startups) ask for this and can pay for paid models for a while | Not applied to any programme |
 | 19 | Students of the partner colleges pay ₹5,000 each: what do they get (which plan, for how long, which models), and is GST included? | No ₹5,000 plan in the app, by the user's choice (ANSWERS 134) |
 | 20 | Do these students pay inside the app (Razorpay) or to Disha or the college directly? If directly, how do we know which students paid? | They pay Disha outside the app (ANSWERS 134). Only an in-app Razorpay payment starts a plan, so how these students get access is still open |
 | 21 | Will the colleges share student lists with Disha? If yes, under what agreement (DPDP Act)? | No lists are taken |
 | 22 | The plan cards named GPT-6 Sol, Sonnet 5.5 and GPT-6.1 Terra; with India-only Bedrock the paid plans run on Claude Sonnet 5 (Pro's Strategist on Opus 5). Is that fine for the plan text and marketing? | Paid plans use Claude Sonnet 5 and Opus 5 (docs/BOARD.md) |
+| 26 | Pro's "unlimited standard" sessions (Claude Haiku 4.5, after the 50 premium ones) are capped only by fair use, 10 a day. A founder who used the full limit every day at the full token budget could cost about ₹4,400 a month against ₹2,999 paid. Should standard sessions have a lower daily limit, for example 3? | 10 a day, the same as all board sessions (ANSWERS 143) |
 
 ## Founder website
 

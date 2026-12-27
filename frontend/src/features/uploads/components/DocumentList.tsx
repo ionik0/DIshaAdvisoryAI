@@ -1,8 +1,8 @@
 "use client";
 
 // The founder's own files for one business (paid plans). The knowledge base reads each file,
-// removes personal details and keeps its passages for this business only; the board and quick
-// questions can then use them. The file itself is not kept. Reading takes up to about 2 minutes,
+// removes personal details and keeps its passages for this business only; the board can then
+// use them. The file itself is not kept. Reading takes up to about 2 minutes,
 // so while a file is "reading" the list asks the backend again every few seconds.
 
 import Link from "next/link";

@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from app.core.ports import Reasoning
+from app.features.agents.service import STANDARD_MODEL
 from app.features.plans.service import ModelTier
 
 # The Strategist's model per plan tier: Groq's free tier for Free, Amazon Bedrock with India-only
@@ -13,6 +14,7 @@ STRATEGIST_MODELS: dict[ModelTier, str] = {
     ModelTier.FREE: "openai/gpt-oss-120b",
     ModelTier.BETTER: "in.anthropic.claude-sonnet-5",  # Starter and Growth
     ModelTier.PREMIUM: "in.anthropic.claude-opus-5",  # Pro
+    ModelTier.STANDARD: STANDARD_MODEL,  # Pro after its premium sessions (ANSWERS 143)
 }
 
 PLAN_MAX_TOKENS = 400  # the planning answer: a short JSON object with the standalone question

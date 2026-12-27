@@ -38,7 +38,16 @@ const MODELS: Record<Plan["models"], string> = {
   free: "Free models",
   better: "Claude Sonnet 5",
   premium: "Claude Opus 5 (Strategist) and Sonnet 5",
+  standard: "Claude Haiku 4.5", // Pro's sessions after the month's premium ones (never listed)
 };
+
+// Board sessions, plus what happens when they run out on Pro.
+function sessions(plan: Plan): string {
+  const text = count(plan.board_sessions, plan.refill);
+  return plan.when_used_up === "unlimited_standard"
+    ? `${text}, then unlimited on standard models (fair use)`
+    : text;
+}
 
 // The small line under a plan's price: how it is paid and how long it lasts.
 function priceNote(plan: Plan): string {
@@ -98,11 +107,9 @@ export function PlanTable() {
               cell={(p) => p.agents.map(agentName).join(", ")} />
             <Row label="Models" plans={data.plans} cell={(p) => MODELS[p.models]} />
             <Row label="Board sessions" plans={data.plans}
-              cell={(p) => count(p.board_sessions, p.refill)} />
+              cell={sessions} />
             <Row label="Deep research" plans={data.plans}
               cell={(p) => count(p.deep_research, p.refill)} />
-            <Row label="Quick tasks" plans={data.plans}
-              cell={(p) => count(p.quick_tasks, p.quick_tasks_refill)} />
             <Row label="Consultant calls" plans={data.plans}
               cell={(p) => (p.calls === 0
                 ? `${rupees(data.extra_call_inr)} each (${rupees(data.extra_call_promo_inr)} with a promo code)`
@@ -110,7 +117,8 @@ export function PlanTable() {
             <Row label="Ad images" plans={data.plans} cell={(p) => count(p.ad_images, p.refill)} />
             <Row label="Team seats" plans={data.plans} cell={(p) => String(p.seats)} />
             <Row label="Unused sessions carry over" plans={data.plans}
-              cell={(p) => (p.carry_over_sessions ? `up to ${p.carry_over_sessions}` : "–")} />
+              cell={(p) => (p.carry_over_sessions
+                ? `up to ${p.carry_over_sessions}, to the next month only` : "–")} />
             <Row label="Discussion round" plans={data.plans}
               cell={(p) => yesNo(p.discussion_round)} />
             <Row label="Upload your own files" plans={data.plans}

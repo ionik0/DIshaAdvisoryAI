@@ -20,6 +20,7 @@ export type BoardRun = {
   verdict: VerdictEvent | null;
   clarify: string | null; // the Strategist's question back to the founder
   newFacts: number;
+  standard: boolean; // Pro after the month's sessions: this one runs on standard models
   error: string | null;
   running: boolean;
 };
@@ -33,6 +34,7 @@ const NOTHING_ASKED: BoardRun = {
   verdict: null,
   clarify: null,
   newFacts: 0,
+  standard: false,
   error: null,
   running: false,
 };
@@ -43,7 +45,9 @@ export function useBoardRun(chatId: string) {
   function onEvent(name: string, data: unknown) {
     const event = data as Record<string, unknown>;
     if (name === "status") {
-      setRun((old) => ({ ...old, step: String(event.step) }));
+      // Only the exact value counts; anything else in the event is ignored.
+      const standard = event.models === "standard";
+      setRun((old) => ({ ...old, step: String(event.step), standard: old.standard || standard }));
     } else if (name === "agent_started") {
       const role = String(event.agent);
       // The first round has no status event of its own: the first agent starting begins it.

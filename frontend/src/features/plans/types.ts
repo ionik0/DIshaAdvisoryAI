@@ -7,13 +7,11 @@ export type Plan = {
   price_inr: number;
   billing: "none" | "one_time" | "monthly_autopay" | "yearly";
   agents: string[];
-  models: "free" | "better" | "premium";
+  models: "free" | "better" | "premium" | "standard";
   refill: "daily" | "weekly" | "never" | "monthly";
   board_sessions: number;
   when_used_up: "wait_for_refill" | "buy_token" | "unlimited_standard";
   deep_research: number;
-  quick_tasks: number | null;
-  quick_tasks_refill: "daily" | "weekly" | "never" | "monthly";
   calls: number;
   ad_images: number;
   seats: number;

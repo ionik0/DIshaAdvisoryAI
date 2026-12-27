@@ -95,6 +95,7 @@ __all__ = [
     "get_gateway",
     "give_token_back",
     "my_plan",
+    "previous_month_start",
     "stop_autopay",
     "take_token",
     "webhook",
@@ -117,6 +118,21 @@ async def get_active(databases: Databases, user_id: str, now: datetime | None = 
     return ActivePlan(
         plan=plans.get_plan(row["plan"]), started_at=row["paid_at"], ends_at=row["plan_ends_at"]
     )
+
+
+async def previous_month_start(
+    databases: Databases, user_id: str, active: ActivePlan
+) -> datetime | None:
+    """When the founder's previous paid month of an autopay plan started, if that month ran up
+    to this one without a gap (autopay renewed it). None otherwise: the first month, a month
+    after a gap, or a plan that is not on autopay. Used for Pro monthly's carry-over (quotas)."""
+    if active.plan.billing is not Billing.MONTHLY_AUTOPAY or active.started_at is None:
+        return None
+    row = await repository.month_before(
+        databases.get("alpha"), user_id, active.plan.id.value, active.started_at,
+        active.started_at - AUTOPAY_GRACE,
+    )
+    return None if row is None else row["paid_at"]
 
 
 # --- the admin dashboard (read-only; the admin API checks the admin list first) -------------

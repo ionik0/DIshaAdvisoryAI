@@ -32,6 +32,12 @@ export function LiveTurn({ run, businessId, showQuestion, showAnswer, feedback }
           <p className="text-keep mt-2 max-w-3xl leading-relaxed">{run.question}</p>
         </div>
       )}
+      {showAnswer && run.standard && (
+        <p className="text-sm text-muted-foreground">
+          You have used this month&apos;s board sessions, so this one runs on standard models.
+          They refill on your next plan month.
+        </p>
+      )}
       {showAnswer && !run.verdict && !run.clarify && (
         <BoardProgress step={run.step} agents={run.agents} running={run.running} />
       )}

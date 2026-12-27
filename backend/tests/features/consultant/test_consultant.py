@@ -79,7 +79,7 @@ def _settings(**change) -> Settings:
 
 
 async def test_page_shows_the_calls_left_and_the_contact(world):
-    world.alpha.answers.append({"used": Decimal(1)})
+    world.alpha.answers.append({"used": Decimal(1), "carried_in": Decimal(0)})
     settings = _settings(consultant_phone="+919876543210", consultant_email="calls@example.com",
                          consultant_topmate_url="https://topmate.io/sample_disha")
     page = await service.consultant_page(settings, world.databases, ME, STARTER, now=WHEN)
@@ -132,7 +132,7 @@ async def test_a_request_takes_one_call_and_is_saved(world):
     assert len(out.request_id) == 32
     [take] = world.statements("MERGE INTO allowance_usage")
     assert take.params == {"user_id": "user_abc", "kind": "call", "period_start": PERIOD,
-                           "limit": 1}
+                           "limit": 1, "carried_in": 0}  # calls never carry over
     [insert] = world.statements("INSERT INTO call_requests")
     assert insert.params["period_start"] == PERIOD  # so a cancel gives back to this period
     assert insert.params["note"] == NOTE and insert.params["business_id"] == BID

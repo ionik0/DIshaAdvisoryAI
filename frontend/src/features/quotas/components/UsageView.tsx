@@ -16,14 +16,21 @@ import {
 } from "@/shared/ui/table";
 
 import { getMyUsage } from "../api";
-import type { Kind } from "../types";
+import type { Allowance, Kind } from "../types";
 
 const KIND_TEXT: Record<Kind, string> = {
   board_session: "Board sessions",
   deep_research: "Deep research",
-  quick_task: "Quick tasks",
   call: "Consultant calls",
 };
+
+// What the "Left" cell says. On Pro, used-up sessions go on with standard models.
+function leftText(a: Allowance): string {
+  if (a.limit === 0) return "not in your plan";
+  if (a.left === null) return "unlimited (fair use)";
+  if (a.left === 0 && a.standard_after) return "0, now on standard models";
+  return String(a.left);
+}
 
 export function UsageView() {
   const { data, error, loading } = useLoad("usage", getMyUsage);
@@ -69,7 +76,12 @@ export function UsageView() {
               </TableHead>
               <TableCell className="tabular-nums">{a.used}</TableCell>
               <TableCell>
-                {a.limit === 0 ? "not in your plan" : (a.left ?? "unlimited (fair use)")}
+                {leftText(a)}
+                {a.carried_over > 0 && (
+                  <span className="block text-xs text-muted-foreground">
+                    includes {a.carried_over} carried over from last month
+                  </span>
+                )}
               </TableCell>
               <TableCell className="text-muted-foreground">
                 {a.refills_at ? dateTime(a.refills_at) : "-"}

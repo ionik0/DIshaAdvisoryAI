@@ -27,6 +27,7 @@ from app.features.plans.models import (
     Refill,
     Token,
     TokenType,
+    WhenUsedUp,
 )
 
 __all__ = [
@@ -42,11 +43,13 @@ __all__ = [
     "Token",
     "TokenType",
     "UnknownPlanError",
+    "WhenUsedUp",
     "allowed_agents",
     "catalogue",
     "check_board",
     "get_plan",
     "get_token",
+    "on_standard_models",
     "token_for_board",
 ]
 
@@ -93,6 +96,14 @@ def get_token(token_type: TokenType) -> Token:
 def token_for_board(plan_id: str) -> Token:
     """The token type that runs this plan's board."""
     return _TOKEN_BY_BOARD[PlanId(plan_id)]
+
+
+def on_standard_models(plan: Plan) -> Plan:
+    """The same plan (same agents, same rules) on standard models: Pro once its premium
+    sessions for the month are used. ValueError for a plan whose sessions just stop."""
+    if plan.when_used_up is not WhenUsedUp.UNLIMITED_STANDARD:
+        raise ValueError(f"The {plan.name} plan does not go on with standard models.")
+    return plan.model_copy(update={"models": ModelTier.STANDARD})
 
 
 def allowed_agents(plan_id: str) -> tuple[AgentRole, ...]:

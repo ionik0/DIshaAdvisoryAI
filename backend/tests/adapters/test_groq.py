@@ -64,9 +64,26 @@ async def test_rate_limit_fails_fast_without_waiting(monkeypatch):
     llm, sleeps = _llm(
         lambda r: calls.append(r) or httpx.Response(429, headers={"retry-after": "3"}), monkeypatch
     )
-    with pytest.raises(LLMBusyError):
+    with pytest.raises(LLMBusyError) as raised:
         await llm.complete("m", "s", "u", 10, json_mode=True)
     assert (len(calls), sleeps) == (1, [])
+    assert raised.value.retry_after_s == 3.0  # passed on for the message, never slept on
+
+
+async def test_rate_limit_passes_on_a_daily_wait_without_sleeping(monkeypatch):
+    llm, sleeps = _llm(lambda r: httpx.Response(429, headers={"retry-after": "7200"}), monkeypatch)
+    with pytest.raises(LLMBusyError) as raised:
+        await llm.complete("m", "s", "u", 10, json_mode=True)
+    assert (raised.value.retry_after_s, sleeps) == (7200.0, [])
+
+
+@pytest.mark.parametrize("header", [None, "soon", "-5", "nan", "inf", "86401", ""])
+async def test_rate_limit_with_a_missing_or_bad_wait_gives_none(monkeypatch, header):
+    headers = {} if header is None else {"retry-after": header}
+    llm, _ = _llm(lambda r: httpx.Response(429, headers=headers), monkeypatch)
+    with pytest.raises(LLMBusyError) as raised:
+        await llm.complete("m", "s", "u", 10, json_mode=True)
+    assert raised.value.retry_after_s is None
 
 
 async def test_server_error_retries_then_succeeds(monkeypatch):

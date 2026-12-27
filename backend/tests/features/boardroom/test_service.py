@@ -236,6 +236,25 @@ async def test_busy_model_fails_fast_and_gives_the_quota_back(world):
     assert world.counters.values.get("fair:k") == 0
 
 
+@pytest.mark.parametrize(
+    ("retry_after_s", "detail"),
+    [
+        (None, "The board is busy. Please try again in a minute."),
+        (45.0, "The board is busy. Please try again in a minute."),
+        (60.0, "The board is busy. Please try again in a minute."),
+        (61.0, "The board has reached its limit for now. Please try again in about 2 minutes."),
+        (600.0, "The board has reached its limit for now. Please try again in about 10 minutes."),
+        (3600.0, "The board has reached its limit for now. Please try again in about 1 hour."),
+        (7300.0, "The board has reached its limit for now. Please try again in about 3 hours."),
+    ],
+)
+async def test_busy_message_says_how_long_after_a_daily_limit(world, retry_after_s, detail):
+    world.llm.answers.append(LLMBusyError("groq 429", retry_after_s=retry_after_s))
+    events = await world.run()
+    assert events[-1] == ("error", {"code": "board_busy", "detail": detail})
+    assert world.refunded()
+
+
 async def test_plan_in_the_wrong_shape_fails(world):
     world.llm.answers.append("not json")
     events = await world.run()

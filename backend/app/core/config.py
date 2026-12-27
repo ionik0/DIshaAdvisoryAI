@@ -75,7 +75,6 @@ class Settings(BaseSettings):
     redis_url: SecretStr = SecretStr("")
     # Fair use per founder per day (pricing PDF v4, "Suggested"): stops scripts and resold accounts.
     fair_use_sessions_per_day: int = Field(default=10, ge=1, le=1000)
-    fair_use_quick_tasks_per_day: int = Field(default=30, ge=1, le=10_000)
 
     # Groq (free tier) for the Free plan's models. GROQ_API_KEY is required in production; in
     # development without it, endpoints that need a model answer 503.

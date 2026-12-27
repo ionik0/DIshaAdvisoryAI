@@ -9,7 +9,7 @@
 How it works (plan model, from `Disha_plan2.pdf`; stages were removed on 2026-12-03):
 - A founder signs in and creates one or more **businesses**. The founder's **plan** (Free, Starter,
   Growth, Pro monthly, Pro yearly) decides which agents sit on their boardroom, which models they run on,
-  and how many board sessions, deep-research runs, quick tasks, calls and ad images they get. Tokens buy
+  and how many board sessions, deep-research runs, calls and ad images they get. Tokens buy
   extra sessions. The plan table is in [docs/BOARD.md](docs/BOARD.md); its numbers are still a draft.
 - In a **session** (one question answered by the board) the founder asks by text or voice (English or
   Hinglish, up to 2,000 characters), optionally with documents.

@@ -53,10 +53,13 @@ admin_activity (activity_id PK, admin_user_id, action, subject_user_id, created_
 ```
 
 ```
-allowance_usage (user_id FK, kind, period_start, used)   built; PK (user_id, kind, period_start);
-                kind board_session|deep_research|quick_task|call ('call' added 2026-12-24 by
-                dropping and re-adding the check constraint, ANSWERS 116); Free periods start
-                Monday, India time
+allowance_usage (user_id FK, kind, period_start, used, carried_in)   built; PK (user_id, kind,
+                period_start); kind board_session|deep_research|quick_task|call ('call' added
+                2026-12-24 by dropping and re-adding the check constraint, ANSWERS 116;
+                quick_task is no longer written since 2026-12-25 but stays allowed so old rows
+                keep passing); Free periods start Monday, India time; carried_in (2026-12-25,
+                migration 2c9f4a7e1b63, NOT NULL DEFAULT 0, check 0-100) = Pro sessions carried
+                over from the month before, saved at the period's first session (ANSWERS 144)
 model_usage    (usage_id PK, user_id FK, business_id FK, chat_id FK, kind, model, calls,
                 input_tokens, output_tokens, cost_usd, created_at)   built; one row per session and
                 model; cost_usd NUMBER(12,6), NULL only if a model had no price; index

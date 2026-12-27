@@ -149,6 +149,28 @@ async def active(
     return _read(await alpha.fetch_one(_ACTIVE, params))
 
 
+# The paid month of the same plan just before the one that started at :started_at, if it was
+# still running (or within the autopay grace) when that one started: a month paid without a gap.
+# Uses ix_plan_orders_user (user_id, status, plan_ends_at).
+_MONTH_BEFORE: LiteralString = (
+    "SELECT paid_at, plan_ends_at FROM plan_orders WHERE user_id = :user_id AND status = 'paid' "
+    "AND tokens = 0 AND plan = :plan AND paid_at < :started_at AND plan_ends_at >= :ended_after "
+    "ORDER BY paid_at DESC FETCH FIRST 1 ROWS ONLY"
+)
+
+
+async def month_before(
+    alpha: Database, user_id: str, plan: str, started_at: datetime, ended_after: datetime
+) -> Row | None:
+    params = {
+        "user_id": user_id,
+        "plan": plan,
+        "started_at": to_db(started_at),
+        "ended_after": to_db(ended_after),
+    }
+    return _read(await alpha.fetch_one(_MONTH_BEFORE, params))
+
+
 # --- the admin dashboard ----------------------------------------------------------------------
 # Read-only. The admin API checks the admin list before any of these run.
 

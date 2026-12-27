@@ -130,7 +130,7 @@ async def test_cancel_after_the_account_was_removed_gives_nothing_back(alpha):
 
 
 async def test_give_back_refuses_a_unit_with_a_fair_use_counter(alpha):
-    taken = Reservation(user_id="user_abc", kind=Kind.QUICK_TASK, period_start=PERIOD,
+    taken = Reservation(user_id="user_abc", kind=Kind.BOARD_SESSION, period_start=PERIOD,
                         fair_use_key="fair:user_abc:2026-12-24")
     with pytest.raises(ValueError):
         await quotas.give_back(_dbs(alpha), taken)

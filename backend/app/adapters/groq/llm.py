@@ -2,7 +2,8 @@
 
 No SDK: one small client we control (CLAUDE.md rule 29): HTTPS only, a time limit on every call,
 a capped number of retries on 5xx and network errors (waiting for `retry-after`, at most 30 s),
-no retry on 429 (the free-tier limit: fail fast), and the reply treated as untrusted input.
+no retry on 429 (the free-tier limit: fail fast, passing on Groq's wait so the founder is told
+roughly when to come back), and the reply treated as untrusted input.
 Nothing of the prompt or the reply is logged.
 """
 
@@ -20,6 +21,7 @@ from app.core.ports import LLM, LLMBusyError, LLMError, LLMOutputError, LLMReply
 log = logging.getLogger(__name__)
 
 MAX_WAIT_S = 30.0  # never sleep longer than this between retries
+MAX_LIMIT_WAIT_S = 86_400.0  # a 429 wait longer than a day is not believed (untrusted header)
 
 
 class GroqLLM(LLM):
@@ -74,10 +76,14 @@ class GroqLLM(LLM):
                 attempt += 1
                 continue
             if response.status_code == 429:
-                # Free-tier limit (tokens per minute or per day). Fail fast instead of waiting
-                # (docs/ANSWERS.md, row 54): the founder gets "busy, try again", quota back.
-                log.warning("model busy", extra={"status": 429, "model": model})
-                raise LLMBusyError("groq 429")
+                # Free-tier limit (requests or tokens, per minute or per day: docs/BOARD.md).
+                # Fail fast instead of waiting (docs/ANSWERS.md, row 54): the founder gets
+                # "busy, try again", quota back. Groq's wait is passed on only to pick the
+                # message (a long wait means a daily limit was reached); we never sleep on it.
+                retry_after_s = _limit_wait_s(response)
+                log.warning("model busy",
+                            extra={"status": 429, "model": model, "retry_after_s": retry_after_s})
+                raise LLMBusyError("groq 429", retry_after_s=retry_after_s)
             if response.status_code >= 500:
                 log.warning("model busy", extra={"status": response.status_code, "model": model})
                 if attempt == self._max_retries:
@@ -116,6 +122,18 @@ def _wait_s(response: httpx.Response, attempt: int) -> float:
     except ValueError:
         wait = 2.0**attempt
     return min(max(wait, 0.0), MAX_WAIT_S)
+
+
+def _limit_wait_s(response: httpx.Response) -> float | None:
+    """How long Groq asked us to wait after a 429, in seconds, or None when it did not say or
+    the header is not a number from 0 to a day (rule 29: the reply is untrusted input)."""
+    try:
+        wait = float(response.headers["retry-after"])
+    except (KeyError, ValueError):
+        return None
+    if not 0.0 <= wait <= MAX_LIMIT_WAIT_S:  # also refuses "nan" and "inf"
+        return None
+    return wait
 
 
 def _read(response: httpx.Response, model: str) -> LLMReply:

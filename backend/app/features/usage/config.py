@@ -29,6 +29,10 @@ PRICES: dict[str, ModelPrice] = {
     "in.anthropic.claude-opus-5": ModelPrice(  # list $5 / $25
         input_per_million_usd=Decimal("5.50"), output_per_million_usd=Decimal("27.50")
     ),
+    # Pro's standard models after its premium sessions (ANSWERS 143).
+    "in.anthropic.claude-haiku-4-5-20251001-v1:0": ModelPrice(  # list $1 / $5
+        input_per_million_usd=Decimal("1.10"), output_per_million_usd=Decimal("5.50")
+    ),
 }
 
 # Costs are kept to a millionth of a dollar: one token of a cheap model costs less than a cent.

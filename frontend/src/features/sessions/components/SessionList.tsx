@@ -8,7 +8,7 @@ import { useRouter } from "next/navigation";
 import { type FormEvent, useState } from "react";
 
 import { getCatalogue } from "@/features/plans";
-import { getMyUsage } from "@/features/quotas";
+import { type Allowance, getMyUsage } from "@/features/quotas";
 import { errorText } from "@/shared/lib/api";
 import { agentName, dateTime, groupByDay, timeOnly } from "@/shared/lib/format";
 import { useLoad } from "@/shared/lib/useLoad";
@@ -36,6 +36,17 @@ export function SessionList({ businessId }: { businessId: string }) {
       {data && data.length > 0 && <SessionRows sessions={data} />}
     </>
   );
+}
+
+// The sessions line: what is left, any carried over from last month, and Pro's standard models.
+function sessionsText(sessions: Allowance): string {
+  if (sessions.left === null) return "Sessions: fair use";
+  if (sessions.left === 0 && sessions.standard_after) {
+    return "Month's sessions used: now on standard models";
+  }
+  let text = `${sessions.left} of ${sessions.limit} sessions left`;
+  if (sessions.carried_over > 0) text += ` (${sessions.carried_over} carried over)`;
+  return text;
 }
 
 // Who sits on the founder's board (from their plan), sessions left, and Start new session.
@@ -69,9 +80,7 @@ function BoardroomCard({ businessId }: { businessId: string }) {
         <h2 className="m-0">{plan ? `${plan.name} boardroom` : "Your boardroom"}</h2>
         {sessions && (
           <p className="num text-sm">
-            {sessions.left === null
-              ? "Sessions: fair use"
-              : `${sessions.left} of ${sessions.limit} sessions left`}
+            {sessionsText(sessions)}
             {sessions.refills_at && (
               <span className="text-muted-foreground">, refills {dateTime(sessions.refills_at)}</span>
             )}

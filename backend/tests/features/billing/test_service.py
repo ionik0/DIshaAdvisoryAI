@@ -338,3 +338,37 @@ async def test_logs_hold_no_person_or_payment_id(world, caplog):
     everything = caplog.text + str([record.__dict__ for record in caplog.records])
     assert "user_abc" not in everything and "pay_1" not in everything
     assert "rzp.io" not in everything
+
+
+# --- the month before, for Pro monthly's carry-over (docs/ANSWERS.md, row 144) ----------------
+
+PRO_MONTHLY_NOW = ActivePlan(plan=get_plan("pro_monthly"), started_at=NOW)
+
+
+async def test_the_month_before_counts_only_when_autopay_ran_on_without_a_gap():
+    alpha = FakeDatabase()
+    alpha.answers.append({"paid_at": datetime(2026, 11, 21, 9, 30), "plan_ends_at": NOW_DB})
+    start = await service.previous_month_start(Databases({"alpha": alpha}), "user_abc",
+                                               PRO_MONTHLY_NOW)
+    assert start == datetime(2026, 11, 21, 9, 30, tzinfo=UTC)
+    [call] = alpha.calls
+    # Same founder, same plan, paid before this month, ended no more than the grace before it.
+    assert call.params == {"user_id": "user_abc", "plan": "pro_monthly",
+                           "started_at": NOW_DB, "ended_after": NOW_DB - timedelta(days=4)}
+    assert "user_id = :user_id" in call.sql and "status = 'paid'" in call.sql
+
+
+async def test_no_month_before_means_no_carry_over():
+    alpha = FakeDatabase()
+    alpha.answers.append(None)  # the first month, or a month after a gap
+    assert await service.previous_month_start(Databases({"alpha": alpha}), "user_abc",
+                                              PRO_MONTHLY_NOW) is None
+
+
+@pytest.mark.parametrize("plan", ["free", "starter", "growth", "pro_yearly"])
+async def test_plans_without_autopay_never_look_for_a_month_before(plan):
+    alpha = FakeDatabase()
+    active = ActivePlan(plan=get_plan(plan), started_at=None if plan == "free" else NOW)
+    assert await service.previous_month_start(Databases({"alpha": alpha}), "user_abc",
+                                              active) is None
+    assert alpha.calls == []

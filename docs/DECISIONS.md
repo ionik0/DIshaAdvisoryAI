@@ -42,6 +42,19 @@ Ask the user before acting on any of these.
     retention). Not decided; nothing is removed for now.
 19. ~~Number check versus simple sums~~ Answered 2026-12-23: code-checked sums (see below).
 
+## 2026-12-25: Pro carry-over and standard models; quick tasks removed
+- **Decision:** quick tasks and Quick questions are removed (ANSWERS 142). Pro's unused board
+  sessions carry over one month only (ANSWERS 144), and after the month's sessions Pro goes on with
+  the same board on Claude Haiku 4.5 (ANSWERS 143).
+- **How:** the carried number is saved on the month's `allowance_usage` row (`carried_in`) at its
+  first session, so a month never needs more than the month before it and the limit check stays
+  one MERGE. Pro monthly's month before must have been renewed with no gap over the 4-day autopay
+  grace. A used-up Pro session gets a "standard" reservation (counted by fair use, not taken from
+  the plan); the boardroom swaps the models and checks the daily spending limit again for them.
+- **Consequence:** the old `quick_task` value stays allowed in the table's check so old rows keep
+  passing (no destructive migration). The DECISIONS entry of 2026-12-23 on quick questions no longer
+  applies.
+
 ## 2026-12-25: Board mascots: our own pixel-art animals, in full colour
 - **Decision:** each board member has a small pixel-art mascot (ANSWERS 141): Strategist owl, CMO
   peacock, CFO squirrel with a coin, Funding Finder fox, CEO tiger with a crown, COO elephant in a

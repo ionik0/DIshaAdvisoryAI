@@ -10,13 +10,13 @@ This table is the source of truth; implement it as **one config** that the orche
 (plan cards, boardroom view) both read, in the backend `plans` feature, served by API. Change the code and
 this table together. Every value can still change until Disha confirms it (`DRAFT = True`).
 
-| Plan | Label | Price | Agents | Models | Board sessions | Deep research | Quick tasks | Calls | Ad images | Seats | Billing |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| Free | | ₹0 | Strategist, CMO, Funding Finder | Free AI (Groq) | 3 a week | none | 3 a day | ₹99 each (₹9 with a promo code) | none | 1 | none |
-| Starter | Ideation stage | ₹299 once, valid 3 months | + CCO | Better models (Claude Sonnet 5 on Amazon Bedrock, India-only, for the Strategist and every executive; ANSWERS 136) | 7 | 1 | 5 | 1 | 10 | 1 | one-time |
-| Growth | MVP stage | ₹599 once, valid 3 months + 15 days | + CFO (5 agents) | Same better models as Starter | 10 | 2 | 10 | 1 | 15 | 1 | one-time |
-| Pro monthly | Early traction stage | ₹2,999 a month | All 7 | Premium (Claude Opus 5 for the Strategist, Sonnet 5 for executives, on Bedrock, India-only); model swap and "then unlimited standard" not built yet | 50 premium a month | 10 a month | unlimited, fair use | 2 a month | 30 a month | 3 | autopay |
-| Pro yearly | All-in-one scaling | ₹29,999 a year, 1 month free (13 months of use) | All 7 | Same as Pro monthly; priority queue not built yet | 50 premium a month | 12 a month | unlimited, fair use | 2 a month + quarterly 60-min review, priority booking | 30 a month | 5 | one payment (UPI autopay stops at ₹15,000) |
+| Plan | Label | Price | Agents | Models | Board sessions | Deep research | Calls | Ad images | Seats | Billing |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Free | | ₹0 | Strategist, CMO, Funding Finder | Free AI (Groq) | 3 a week | none | ₹99 each (₹9 with a promo code) | none | 1 | none |
+| Starter | Ideation stage | ₹299 once, valid 3 months | + CCO | Better models (Claude Sonnet 5 on Amazon Bedrock, India-only, for the Strategist and every executive; ANSWERS 136) | 7 | 1 | 1 | 10 | 1 | one-time |
+| Growth | MVP stage | ₹599 once, valid 3 months + 15 days | + CFO (5 agents) | Same better models as Starter | 10 | 2 | 1 | 15 | 1 | one-time |
+| Pro monthly | Early traction stage | ₹2,999 a month | All 7 | Premium (Claude Opus 5 for the Strategist, Sonnet 5 for executives, on Bedrock, India-only); after the month's premium sessions, standard (Claude Haiku 4.5 for the whole board, ANSWERS 143) | 50 premium a month, then unlimited standard (fair use) | 10 a month | 2 a month | 30 a month | 3 | autopay |
+| Pro yearly | All-in-one scaling | ₹29,999 a year, 1 month free (13 months of use) | All 7 | Same as Pro monthly; priority queue not built yet | 50 premium a month, then unlimited standard (fair use) | 12 a month | 2 a month + quarterly 60-min review, priority booking | 30 a month | 5 | one payment (UPI autopay stops at ₹15,000) |
 
 "All 7" = Strategist, CMO, CFO, Funding Finder, CEO, COO, CCO. Each plan has everything in the plan
 before it. The services each plan adds (market research, product planning, financial model and so on)
@@ -25,13 +25,15 @@ are listed in `plans/config.py` as display text; most are not built yet.
 - **One-time packs** (Starter, Growth) give everything at once and never refill. Starter is valid for
   3 months, Growth for 3 months + 15 days (changed from the PDF's 6 months, docs/ANSWERS.md row 71).
   Pro yearly gives 1 month free: 13 months of use for the yearly price. Monthly and yearly refill on the billing date; up to 10 (monthly) or 15 (yearly) unused
-  premium sessions carry over.
+  premium sessions carry over to the next month only, with no stacking (ANSWERS 144). Carried
+  sessions are added to that month's 50. Pro monthly carries over only when autopay paid the next
+  month without a gap (4 days of grace); Pro yearly carries over between the months of one purchase.
 - **Tokens:** 1 token = 1 board session of its type, bought once, no autopay ever. ₹19 = the Free board;
   ₹49 = the Starter board; ₹59 = the Growth board; ₹79 = the Pro board. Buy 5 of one type for the
   price of 4.5 (₹85.50, ₹220.50, ₹265.50, ₹355.50; paise kept, Decimal). Plan sessions are used first,
   then a token, always after asking (the founder picks it for that question). A token always runs its own board, whatever the founder's plan is.
   A failed session gives its token back. Valid 6 months.
-- **Fair use**: at most 10 sessions and 30 quick tasks per seat per day.
+- **Fair use**: at most 10 sessions per seat per day, standard sessions included.
 - **Extra call** ₹99 (₹9 with a promo code). The full consulting fee is not shown in the app.
 - **Included in every paid plan** (PDF page 3): business memory, document upload, voice in English and
   Hinglish, deadline alerts, runway alerts, PDF and Excel downloads, decision log, read-only share link,
@@ -44,10 +46,17 @@ discuss (paid plans only; on Free the Strategist settles disagreements in its ve
 docs/ANSWERS.md row 51) → the Strategist gives one answer with a verdict, plus one short follow-up.
 Specialists never answer the founder directly. Built in `backend/app/features/boardroom/`.
 
-Groq free tier (official limits): 30 requests a minute, 1,000 a day, **8,000 tokens a minute and
-200,000 tokens a day per model**, shared by all founders. A Free session uses about 4 calls (plan,
-1-2 agents, verdict), so Free capacity is roughly 12-20 sessions a day in total. A 429 fails fast
-with "the board is busy" and the quota is given back (row 54).
+Groq free tier (official limits, cut in December 2026, ANSWERS 145): **10 requests a minute and
+100 a day per model** (was 30 and 1,000), **8,000 tokens a minute and 200,000 tokens a day per
+model** (unchanged), shared by all founders and by our own testing. A Free session makes 3-5 calls:
+2-3 on `gpt-oss-120b` (plan, verdict, and one verdict fix-up when needed) and 1-2 on `gpt-oss-20b`
+(the agents; Free has no discussion round). Tokens are still the tighter limit: about 10,000-13,000
+tokens per session on each model gives roughly 12-20 Free sessions a day in total, while 100
+requests would allow 33-50 on the Strategist's model. One verdict call (up to 7,500 tokens) nearly
+fills a model's 8,000 tokens a minute, so about one Free session can finish per minute. A 429 fails
+fast with "the board is busy" and the quota is given back (row 54). When Groq's `retry-after` asks
+for more than a minute (a daily limit), the message says roughly how long to wait instead, for
+example "Please try again in about 3 hours" (ANSWERS 146).
 
 Not in the plan model (from the old stage design, now open): Arguers and Deep mode, the "market research
 mode" of the CMO for early businesses, and stage-fit warnings.
@@ -72,10 +81,11 @@ mode" of the CMO for early businesses, and stage-fit warnings.
 
 ## Session types
 
-- **Board session**: one question answered by the board (above). Premium or standard depends on the plan
-  and on how many premium sessions are left.
-- **Deep research** and **quick tasks**: separate allowances per plan (table above). What each does is
-  still to be designed.
+- **Board session**: one question answered by the board (above). On Pro, a session is premium while
+  the month's premium sessions last, then standard (same board, Claude Haiku 4.5); the page says so.
+  Tokens always run their own board on its own models.
+- **Deep research**: a separate allowance per plan (table above). What it does is still to be
+  designed. Quick tasks and Quick questions were removed on 2026-12-25 (ANSWERS 142).
 
 Any prices in the app come from the `plans` config, which follows the PDF. Every value stays
 changeable until Disha confirms it.
@@ -86,7 +96,7 @@ Every box above is one model call made by the orchestrator on VM-A. Models come 
 never hardcoded. Founders on Pro may swap the model per agent between options of similar price
 (docs/ANSWERS.md, row 35).
 
-- **Free plan** (Groq free tier, about 30 requests/min, 1,000 requests/day and 200K tokens/day per model):
+- **Free plan** (Groq free tier: 10 requests/min, 100 requests/day, 8K tokens/min and 200K tokens/day per model):
   Strategist `openai/gpt-oss-120b`; specialists and guardrails `openai/gpt-oss-20b`. Both accept
   `reasoning_effort` (low / medium / high). Every board call uses "low": hidden reasoning counts
   toward the 1,500 output tokens, and with the default the JSON got cut off (DECISIONS 2026-12-23).
@@ -164,6 +174,8 @@ empty, rebuild the window from the last four `verdicts` rows.
 3. **Proxy.** Caddy sends `/api/*` to FastAPI. No frontend code runs on the VM.
 4. **Auth and quota.** FastAPI verifies the Clerk session token, then daily/monthly quota in Alpha.
 5. **Voice.** Audio goes to Groq Whisper; the transcript returns to the client for confirmation.
+   Whisper's free tier allows 100 requests a day (ANSWERS 145), shared by all founders, so the
+   voice feature (not built yet) needs its own daily cap and a clear message when it is reached.
 6. **Guardrails.** Presidio redacts IDs; a small Groq model classifies the request.
 7. **Context.** Resolve the chat's sessions DB via Alpha; load business profile (Alpha), rolling window and chat
    summaries (sessions DB). After planning, the KB's `/retrieve` is called once per picked executive,

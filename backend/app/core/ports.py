@@ -105,7 +105,14 @@ class LLMReply:
 
 class LLMBusyError(Exception):
     """The model provider kept refusing (rate limit or outage) after the allowed retries.
-    The API answers 503; the boardroom can queue the session instead."""
+    The API answers 503; the boardroom can queue the session instead.
+
+    `retry_after_s` is how long the provider asked us to wait, in seconds, when it said so
+    (Groq's `retry-after` on a 429), else None. A long wait means a daily limit was reached."""
+
+    def __init__(self, message: str, retry_after_s: float | None = None) -> None:
+        super().__init__(message)
+        self.retry_after_s = retry_after_s
 
 
 class LLMError(Exception):

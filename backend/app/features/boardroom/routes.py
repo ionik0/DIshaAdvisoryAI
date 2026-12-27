@@ -4,8 +4,9 @@ Everything that can be refused is checked before the stream starts, so it gets a
 code: the session must be the founder's (404), the question in English or Hinglish (422), a
 model API must be set up and today's spending
 on paid models must be below the daily limit (503), and the quota must allow one more board
-session (429/403). After that the answer streams as server-sent events
-(docs/ANSWERS.md, row 53); problems then arrive as an `error` event.
+session (429/403). On Pro, once the month's premium sessions are used, the session runs on
+standard models instead of being refused (docs/ANSWERS.md, row 143). After that the answer
+streams as server-sent events (docs/ANSWERS.md, row 53); problems then arrive as an `error` event.
 """
 
 from __future__ import annotations
@@ -76,9 +77,21 @@ async def ask(
         active,
         Kind.BOARD_SESSION,
         settings.fair_use_sessions_per_day,
-        settings.fair_use_quick_tasks_per_day,
         token=data.use_token,
     )
+    if reservation.standard:
+        # Pro with its premium sessions for the month used: the same board on standard models.
+        plan = plans.on_standard_models(plan)
+        try:
+            await usage.check_budget(databases, service.models_for(plan),
+                                     settings.daily_spend_limit_usd)
+        except service.BoardFailedError as exc:
+            await quotas.refund(databases, counters, reservation)  # nothing may stay taken
+            raise ApiError(503, "board_unavailable",
+                           "The board is not available right now. Please try again later.") from exc
+        except Exception:
+            await quotas.refund(databases, counters, reservation)  # nothing may stay taken
+            raise
     board = service.Board(databases=databases, counters=counters, llm=llm, redactor=redactor,
                           knowledge=kb)
     return StreamingResponse(
