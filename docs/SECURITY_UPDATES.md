@@ -29,6 +29,22 @@ as any security work (CLAUDE.md rules 21-33). File paths are relative to `backen
 | Dependency vulnerability scanning | Not yet (a new tool needs the user's OK). |
 | Infra hardening (CIS) | Not yet (no infra built). |
 
+## 2026-12-28: Board sessions when the founder leaves (dropped connection)
+
+No new packages, no new endpoints, no change to what an endpoint accepts. Found by testing: when a
+founder closed the tab mid-session, Starlette (ASGI 2.3, which uvicorn reports) cancels the
+stream, and the cleanup in `finally` was cancelled at its first database call. The session's
+model cost was never saved, so the daily spend limit could not see it.
+
+| Control | What it does | Files | Standards |
+|---|---|---|---|
+| Cleanup always finishes | The end-of-session bookkeeping (quota and model cost) runs as its own task and the stream waits for it with `asyncio.shield`, so a cancelled stream can't stop it. A database or Redis problem in it is logged, not raised. | `features/boardroom/service.py` (`_settle`, `_SETTLING`) | rule 20; V2 business logic; API6 |
+| No free sessions by leaving | The board session goes back only when our side fails before the answer is saved. A founder who leaves after the first model call has started keeps it used (fair-use count too). Leaving before any model call gives it back, since nothing was spent. | `features/boardroom/service.py` (`_End`) | V2; API6 (unrestricted access to business flows) |
+| Answer saved means used | The session counts as used as soon as the answer message is saved, even if saving the verdict details then fails, because the founder sees the answer on reload. | `features/boardroom/service.py` | V2 |
+| Clarifying questions count for fair use | A clarifying question still gives the board session back, but today's fair-use count stays, so vague questions can't be used for unlimited free Strategist calls. | `features/quotas/service.py` (`refund(fair_use_too=False)`), `features/boardroom/service.py` | rule 20; API4 |
+| Logs | `board session dropped` (warning, with the step only) and `board session not given back` (error, with the error type only). No question text or IDs. | `features/boardroom/service.py` | rule 26; V16 |
+| Tests | `tests/features/boardroom/test_service.py`: leaving while an agent works (cancelled exactly as Starlette does, with a database fake that waits like a real one), leaving during the first model call, leaving before any call, the stream closed at an event (ASGI 2.4), an answer saved before a database error, a bug on our side, a failed give-back, the clarifying question. `tests/features/quotas/test_service.py`: refund keeping the fair-use count. The leaving test fails on the old code (cost not saved). | | rule 32 |
+
 ## 2026-12-27: Code cleanup (duplicates and dead code)
 
 No new packages, no new endpoints, no change to what any endpoint accepts or returns. Duplicate

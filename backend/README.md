@@ -636,8 +636,11 @@ Ask the board one question and get one checked verdict, streamed.
   first 100 numbers are combined; the history comes last. Otherwise the Strategist gets one
   fix-up retry, then the session fails.
 - Saved in the sessions DB: your question and the board's answer (`messages`), the verdict
-  (`verdicts`) and each agent's work (`agent_outputs`). If no verdict is saved (busy model,
-  failure, lost connection, or a clarifying question), the board session goes back to your quota.
+  (`verdicts`) and each agent's work (`agent_outputs`). The board session is used once the
+  answer is saved. It goes back to your quota if our side fails first (busy model, failure,
+  database down). A clarifying question gives it back too, but counts toward today's fair-use
+  limit. If you close the tab after the first model call has started, it stays used (before
+  that, it goes back). The session's model cost is saved in every case.
 - Groq rate limits (429) fail fast: "The board is busy. Please try again in a minute." When
   Groq's `retry-after` asks for more than a minute (a daily limit), the message says roughly how
   long instead: "The board has reached its limit for now. Please try again in about 3 hours."

@@ -246,11 +246,18 @@ async def reserve(
     return taken.model_copy(update={"fair_use_key": fair_key})
 
 
-async def refund(databases: Databases, counters: Counters, reservation: Reservation) -> None:
-    """Give a unit back when the request failed on our side (a model error, a broken answer)."""
+async def refund(
+    databases: Databases,
+    counters: Counters,
+    reservation: Reservation,
+    fair_use_too: bool = True,
+) -> None:
+    """Give a unit back when the request failed on our side (a model error, a broken answer).
+    With `fair_use_too=False` the unit goes back but today's fair-use count stays: the request
+    still made a model call (a board session that ended in a clarifying question)."""
     alpha = databases.get("alpha")
     await _give_back(alpha, reservation)
-    if reservation.fair_use_key is not None:
+    if fair_use_too and reservation.fair_use_key is not None:
         await counters.take_one_back(reservation.fair_use_key)
 
 

@@ -278,6 +278,17 @@ async def test_refund():
     assert counters.values[reservation.fair_use_key] == 0
 
 
+async def test_refund_can_keep_the_fair_use_count():
+    alpha, counters = FakeDatabase(), FakeCounters()
+    alpha.answers.append(1)
+    reservation = await _reserve(alpha, counters)
+
+    await service.refund(Databases({"alpha": alpha}), counters, reservation, fair_use_too=False)
+
+    assert alpha.calls[-1].sql.startswith("UPDATE allowance_usage SET used = used - 1")
+    assert counters.values[reservation.fair_use_key] == 1  # still counted for today
+
+
 # --- carry-over (Pro, docs/ANSWERS.md row 144) -------------------------------------------------
 
 
