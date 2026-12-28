@@ -8,6 +8,7 @@ import pytest
 from app.adapters.groq import llm as groq_module
 from app.adapters.groq.llm import GroqLLM
 from app.core.ports import LLMBusyError, LLMError, LLMOutputError
+from app.core.retry import MAX_WAIT_S
 
 pytestmark = pytest.mark.anyio
 
@@ -105,7 +106,7 @@ async def test_long_retry_after_is_capped(monkeypatch):
     answers = [httpx.Response(502, headers={"retry-after": "3600"}), httpx.Response(200, json=OK)]
     llm, sleeps = _llm(lambda r: answers.pop(0), monkeypatch)
     await llm.complete("m", "s", "u", 10, json_mode=True)
-    assert sleeps == [groq_module.MAX_WAIT_S]
+    assert sleeps == [MAX_WAIT_S]
 
 
 async def test_unreadable_retry_after_uses_backoff(monkeypatch):

@@ -27,7 +27,6 @@ const KIND_TEXT: Record<Kind, string> = {
 // What the "Left" cell says. On Pro, used-up sessions go on with standard models.
 function leftText(a: Allowance): string {
   if (a.limit === 0) return "not in your plan";
-  if (a.left === null) return "unlimited (fair use)";
   if (a.left === 0 && a.standard_after) return "0, now on standard models";
   return String(a.left);
 }

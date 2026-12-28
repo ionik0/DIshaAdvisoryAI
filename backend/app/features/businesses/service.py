@@ -1,4 +1,4 @@
-﻿"""The businesses feature's public entry point (other features call only this file).
+"""The businesses feature's public entry point (other features call only this file).
 
 A founder can only ever see their own businesses: every query filters by their user ID, and a
 business that isn't theirs (or doesn't exist) is "not found" (404), never "forbidden" (403),

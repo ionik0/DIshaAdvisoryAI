@@ -36,8 +36,6 @@ from app.features.calculators.models import (
 __all__ = [
     "CALCULATOR_INPUTS",
     "CALCULATOR_NAMES",
-    "UnknownCalculatorError",
-    "run_by_name",
     "BreakEvenInput",
     "BurnInput",
     "CacInput",
@@ -51,6 +49,7 @@ __all__ = [
     "Status",
     "Unit",
     "UnitPriceInput",
+    "UnknownCalculatorError",
     "break_even_revenue",
     "break_even_units",
     "burn_rate",
@@ -60,6 +59,7 @@ __all__ = [
     "gross_margin",
     "ltv",
     "ltv_to_cac",
+    "run_by_name",
     "runway",
 ]
 
@@ -410,7 +410,8 @@ class UnknownCalculatorError(ValueError):
 def run_by_name(name: str, inputs: dict[str, object]) -> CalcResult:
     """Run one calculator by name. Raises UnknownCalculatorError, or pydantic's ValidationError
     when the inputs break the calculator's limits."""
-    if name not in _BY_NAME:
+    entry = _BY_NAME.get(name)  # one lookup
+    if entry is None:
         raise UnknownCalculatorError(f"Unknown calculator: {name!r}")
-    input_model, calculate = _BY_NAME[name]
+    input_model, calculate = entry
     return calculate(input_model.model_validate(inputs))

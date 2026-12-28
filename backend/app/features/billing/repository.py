@@ -15,13 +15,9 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import LiteralString
 
+from app.core.dates import utc_whole_seconds
 from app.core.db import DuplicateRowError
 from app.core.ports import Database, Row
-
-
-def to_db(moment: datetime) -> datetime:
-    """UTC without the zone, in whole seconds."""
-    return moment.astimezone(UTC).replace(tzinfo=None, microsecond=0)
 
 
 def _from_db(moment: datetime | None) -> datetime | None:
@@ -95,7 +91,8 @@ async def add(
 ) -> None:
     params = {
         "order_id": order_id, "user_id": user_id, "plan": plan, "tokens": tokens,
-        "amount_paise": amount_paise, "college_code": college_code, "created_at": to_db(now),
+        "amount_paise": amount_paise, "college_code": college_code,
+        "created_at": utc_whole_seconds(now),
     }
     await alpha.execute(_ADD, params)
 
@@ -105,7 +102,7 @@ async def set_link(
 ) -> None:
     params = {
         "order_id": order_id, "user_id": user_id, "link_id": link_id, "link_url": link_url,
-        "link_expires_at": to_db(expires_at),
+        "link_expires_at": utc_whole_seconds(expires_at),
     }
     await alpha.execute(_SET_LINK, params)
 
@@ -116,7 +113,7 @@ async def find_open(
     """An unpaid order for the same thing at the same price whose payment page still works."""
     params = {
         "user_id": user_id, "plan": plan, "tokens": tokens, "amount_paise": amount_paise,
-        "open_after": to_db(open_after),
+        "open_after": utc_whole_seconds(open_after),
     }
     return _read(await alpha.fetch_one(_FIND_OPEN, params))
 
@@ -136,8 +133,8 @@ async def mark_paid(
 ) -> bool:
     """True if this call counted the payment; False if it was already counted."""
     params = {
-        "order_id": order_id, "payment_id": payment_id, "paid_at": to_db(paid_at),
-        "plan_ends_at": to_db(plan_ends_at),
+        "order_id": order_id, "payment_id": payment_id, "paid_at": utc_whole_seconds(paid_at),
+        "plan_ends_at": utc_whole_seconds(plan_ends_at),
     }
     return await alpha.execute(_MARK_PAID, params) == 1
 
@@ -145,7 +142,8 @@ async def mark_paid(
 async def active(
     alpha: Database, user_id: str, now: datetime, grace_after: datetime
 ) -> Row | None:
-    params = {"user_id": user_id, "now": to_db(now), "grace_after": to_db(grace_after)}
+    params = {"user_id": user_id, "now": utc_whole_seconds(now),
+              "grace_after": utc_whole_seconds(grace_after)}
     return _read(await alpha.fetch_one(_ACTIVE, params))
 
 
@@ -165,8 +163,8 @@ async def month_before(
     params = {
         "user_id": user_id,
         "plan": plan,
-        "started_at": to_db(started_at),
-        "ended_after": to_db(ended_after),
+        "started_at": utc_whole_seconds(started_at),
+        "ended_after": utc_whole_seconds(ended_after),
     }
     return _read(await alpha.fetch_one(_MONTH_BEFORE, params))
 
@@ -234,13 +232,14 @@ async def active_for_ids(
 ) -> list[Row]:
     if not user_ids:
         return []
-    params = {**id_params(user_ids), "now": to_db(now), "grace_after": to_db(grace_after)}
+    params = {**id_params(user_ids), "now": utc_whole_seconds(now),
+              "grace_after": utc_whole_seconds(grace_after)}
     rows = await alpha.fetch_all(_ACTIVE_FOR_IDS, params, limit=MAX_IDS)
     return [row for row in (_read(row) for row in rows) if row is not None]
 
 
 async def plans_now(alpha: Database, now: datetime, grace_after: datetime) -> list[Row]:
-    params = {"now": to_db(now), "grace_after": to_db(grace_after)}
+    params = {"now": utc_whole_seconds(now), "grace_after": utc_whole_seconds(grace_after)}
     return await alpha.fetch_all(_PLANS_NOW, params, limit=20)
 
 
@@ -296,14 +295,14 @@ _GIVE_BACK: LiteralString = (
 
 async def tokens_left(alpha: Database, user_id: str, now: datetime) -> list[Row]:
     """One row per board type the founder has unused tokens for."""
-    params = {"user_id": user_id, "now": to_db(now)}
+    params = {"user_id": user_id, "now": utc_whole_seconds(now)}
     rows = await alpha.fetch_all(_TOKENS_LEFT, params, limit=10)
     return [{**row, "first_ends_at": _from_db(row["first_ends_at"])} for row in rows]
 
 
 async def next_token(alpha: Database, user_id: str, plan: str, now: datetime) -> str | None:
     """The purchase to take a token from: the one that expires first."""
-    params = {"user_id": user_id, "plan": plan, "now": to_db(now)}
+    params = {"user_id": user_id, "plan": plan, "now": utc_whole_seconds(now)}
     row = await alpha.fetch_one(_NEXT_ONE, params)
     return None if row is None else str(row["order_id"])
 
@@ -386,7 +385,8 @@ async def add_subscription(
 ) -> None:
     params = {
         "subscription_id": subscription_id, "user_id": user_id, "plan": plan,
-        "amount_paise": amount_paise, "college_code": college_code, "created_at": to_db(now),
+        "amount_paise": amount_paise, "college_code": college_code,
+        "created_at": utc_whole_seconds(now),
     }
     await alpha.execute(_ADD_SUBSCRIPTION, params)
 
@@ -401,7 +401,7 @@ async def set_subscription_link(
 ) -> None:
     params = {
         "subscription_id": subscription_id, "user_id": user_id, "provider_id": provider_id,
-        "link_url": link_url, "link_expires_at": to_db(expires_at),
+        "link_url": link_url, "link_expires_at": utc_whole_seconds(expires_at),
     }
     await alpha.execute(_SET_SUBSCRIPTION_LINK, params)
 
@@ -411,7 +411,7 @@ async def find_open_subscription(
 ) -> Row | None:
     params = {
         "user_id": user_id, "plan": plan, "amount_paise": amount_paise,
-        "open_after": to_db(open_after),
+        "open_after": utc_whole_seconds(open_after),
     }
     return await alpha.fetch_one(_FIND_OPEN_SUBSCRIPTION, params)
 
@@ -429,7 +429,8 @@ async def get_by_provider_id(alpha: Database, provider_id: str) -> Row | None:
 
 
 async def can_charge(alpha: Database, user_id: str, now: datetime) -> list[Row]:
-    return await alpha.fetch_all(_CAN_CHARGE, {"user_id": user_id, "now": to_db(now)}, limit=20)
+    params = {"user_id": user_id, "now": utc_whole_seconds(now)}
+    return await alpha.fetch_all(_CAN_CHARGE, params, limit=20)
 
 
 async def set_status(alpha: Database, subscription_id: str, status: str) -> None:
@@ -449,7 +450,7 @@ async def add_month(
         "order_id": order_id, "user_id": subscription["user_id"], "plan": subscription["plan"],
         "amount_paise": subscription["amount_paise"],
         "college_code": subscription["college_code"], "payment_id": payment_id,
-        "paid_at": to_db(paid_at), "plan_ends_at": to_db(plan_ends_at),
+        "paid_at": utc_whole_seconds(paid_at), "plan_ends_at": utc_whole_seconds(plan_ends_at),
         "subscription_id": subscription["subscription_id"],
     }
     try:
@@ -470,7 +471,7 @@ async def add_provider_plan(
 ) -> None:
     params = {
         "plan": plan, "amount_paise": amount_paise, "provider_plan_id": provider_plan_id,
-        "created_at": to_db(now),
+        "created_at": utc_whole_seconds(now),
     }
     try:
         await alpha.execute(_ADD_PROVIDER_PLAN, params)

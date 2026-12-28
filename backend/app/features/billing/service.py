@@ -83,18 +83,18 @@ __all__ = [
     "PlanCount",
     "active_plan",
     "active_plans_for",
-    "admin_check_payment",
-    "founder_billing",
-    "plan_counts",
     "add_months",
+    "admin_check_payment",
     "buy_plan",
     "buy_tokens",
     "cancel_autopay",
     "check_order",
+    "founder_billing",
     "get_active",
     "get_gateway",
     "give_token_back",
     "my_plan",
+    "plan_counts",
     "previous_month_start",
     "stop_autopay",
     "take_token",
@@ -104,20 +104,39 @@ __all__ = [
 log = logging.getLogger(__name__)
 
 FREE = ActivePlan(plan=plans.get_plan(PlanId.FREE))
+_PAISE_PLACES = Decimal("0.01")  # rupees are shown with 2 places
 
 
 # --- the plan a founder is on -----------------------------------------------------------------
+
+
+def _active_from(row: Row) -> ActivePlan:
+    """The plan a paid order row stands for (its plan, when it was paid and when it ends)."""
+    return ActivePlan(
+        plan=plans.get_plan(row["plan"]), started_at=row["paid_at"], ends_at=row["plan_ends_at"]
+    )
+
+
+def _autopay_on(charging: list[Row]) -> bool:
+    """True when one of the founder's autopay subscriptions is running."""
+    return any(row["status"] == "active" for row in charging)
+
+
+def _tokens_left(token_rows: list[Row]) -> list[TokensLeft]:
+    """The founder's unused tokens, one entry per board type."""
+    tokens = []
+    for row in token_rows:
+        token = plans.token_for_board(row["plan"])
+        tokens.append(TokensLeft(token=token.id, name=token.name, left=int(row["tokens_left"]),
+                                 first_ends_at=row["first_ends_at"]))
+    return tokens
 
 
 async def get_active(databases: Databases, user_id: str, now: datetime | None = None) -> ActivePlan:
     """The latest plan the founder paid for that hasn't ended, else Free."""
     now = now or datetime.now(UTC)
     row = await repository.active(databases.get("alpha"), user_id, now, now - AUTOPAY_GRACE)
-    if row is None:
-        return FREE
-    return ActivePlan(
-        plan=plans.get_plan(row["plan"]), started_at=row["paid_at"], ends_at=row["plan_ends_at"]
-    )
+    return FREE if row is None else _active_from(row)
 
 
 async def previous_month_start(
@@ -150,13 +169,7 @@ async def active_plans_for(
     rows = await repository.active_for_ids(
         databases.get("alpha"), user_ids, now, now - AUTOPAY_GRACE
     )
-    return {
-        row["user_id"]: ActivePlan(
-            plan=plans.get_plan(row["plan"]), started_at=row["paid_at"],
-            ends_at=row["plan_ends_at"],
-        )
-        for row in rows
-    }
+    return {row["user_id"]: _active_from(row) for row in rows}
 
 
 async def plan_counts(databases: Databases, now: datetime | None = None) -> list[PlanCount]:
@@ -197,11 +210,6 @@ async def founder_billing(
         repository.orders_of(alpha, user_id, MAX_PAYMENTS_SHOWN),
         repository.subscriptions_of(alpha, user_id, MAX_AUTOPAY_SHOWN),
     )
-    tokens = []
-    for row in token_rows:
-        token = plans.token_for_board(row["plan"])
-        tokens.append(TokensLeft(token=token.id, name=token.name, left=int(row["tokens_left"]),
-                                 first_ends_at=row["first_ends_at"]))
     payments = [
         PaymentRecord(
             order_id=row["order_id"],
@@ -231,8 +239,8 @@ async def founder_billing(
         plan_name=active.plan.name,
         started_at=active.started_at,
         ends_at=active.ends_at,
-        autopay=any(row["status"] == "active" for row in charging),
-        tokens=tokens,
+        autopay=_autopay_on(charging),
+        tokens=_tokens_left(token_rows),
         payments=payments,
         autopay_setups=setups,
     )
@@ -240,7 +248,7 @@ async def founder_billing(
 
 def _rupees(amount_paise: object) -> Decimal:
     """Paise from the database as rupees with 2 places, exactly (no float)."""
-    return (Decimal(int(amount_paise)) / 100).quantize(Decimal("0.01"))
+    return (Decimal(int(amount_paise)) / 100).quantize(_PAISE_PLACES)
 
 
 async def active_plan(
@@ -298,13 +306,6 @@ async def my_plan(
         repository.can_charge(alpha, user.user_id, now),
         repository.tokens_left(alpha, user.user_id, now),
     )
-    tokens = []
-    for row in token_rows:
-        token = plans.token_for_board(row["plan"])
-        tokens.append(
-            TokensLeft(token=token.id, name=token.name, left=int(row["tokens_left"]),
-                       first_ends_at=row["first_ends_at"])
-        )
     on_sale: list[PlanId] = []
     tokens_on_sale: list[TokenType] = []
     if payments_on:
@@ -320,8 +321,8 @@ async def my_plan(
         plan=active.plan.id,
         plan_name=active.plan.name,
         ends_at=active.ends_at,
-        autopay=any(row["status"] == "active" for row in charging),
-        tokens=tokens,
+        autopay=_autopay_on(charging),
+        tokens=_tokens_left(token_rows),
         on_sale=on_sale,
         tokens_on_sale=tokens_on_sale,
     )
@@ -367,7 +368,7 @@ async def buy_plan(
     _check_can_deliver(plan, settings)
     alpha = databases.get("alpha")
     # A new plan next to running autopay would mean paying for both.
-    if any(r["status"] == "active" for r in await repository.can_charge(alpha, user.user_id, now)):
+    if _autopay_on(await repository.can_charge(alpha, user.user_id, now)):
         raise ApiError(409, "autopay_on", "Turn off autopay for your current plan first.")
     if active.ends_at is not None and not data.replace_current:
         raise ApiError(
@@ -573,11 +574,7 @@ async def _admin_check_autopay(
     elif row["provider_id"] is None:  # the autopay page was never made
         outcome = CheckOutcome.NOT_PAID
     else:
-        try:
-            state = await gateway.get_subscription(row["provider_id"])
-        except PaymentError as exc:
-            log.warning("autopay check failed", extra={"reason": str(exc)})
-            raise _unavailable() from exc
+        state = await _subscription_state(gateway, row["provider_id"])
         outcome = await _confirm_month(alpha, state, now)
     ends_at = None
     if outcome in (CheckOutcome.NOW_PAID, CheckOutcome.ALREADY_PAID):
@@ -595,6 +592,15 @@ async def _link_state(gateway: PaymentGateway, link_id: str) -> PaymentState:
         raise _unavailable() from exc
 
 
+async def _subscription_state(gateway: PaymentGateway, provider_id: str) -> PaymentState:
+    """What the provider says about one autopay subscription; 503 when it can't be asked."""
+    try:
+        return await gateway.get_subscription(provider_id)
+    except PaymentError as exc:
+        log.warning("autopay check failed", extra={"reason": str(exc)})
+        raise _unavailable() from exc
+
+
 async def _check_autopay(
     databases: Databases, gateway: PaymentGateway, user: CurrentUser, order_id: str, now: datetime
 ) -> OrderOut:
@@ -604,11 +610,7 @@ async def _check_autopay(
     if row is None:
         raise ApiError(404, "not_found", "Order not found.")
     if row["status"] != "ended" and row["provider_id"] is not None:
-        try:
-            state = await gateway.get_subscription(row["provider_id"])
-        except PaymentError as exc:
-            log.warning("autopay check failed", extra={"reason": str(exc)})
-            raise _unavailable() from exc
+        state = await _subscription_state(gateway, row["provider_id"])
         await _confirm_month(alpha, state, now)
         row = await repository.get_my_subscription(alpha, user.user_id, order_id) or row
     paid = row["status"] == "active"

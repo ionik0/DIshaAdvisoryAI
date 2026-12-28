@@ -2,7 +2,7 @@
 
 Run locally from backend/ (APP_ENV=development turns on the /docs page):
     $env:APP_ENV = "development"
-    .\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --port 8000
+    uv run uvicorn app.main:app --reload --port 8000
 """
 
 from __future__ import annotations

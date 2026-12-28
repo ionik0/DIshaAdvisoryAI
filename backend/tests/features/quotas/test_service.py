@@ -438,13 +438,7 @@ async def test_usage():
         ("board_session", 10, 2),
     ]
     assert len(alpha.calls) == 1  # one round trip
-    assert alpha.calls[0].params == {
-        "user_id": "user_abc",
-        "board_session_start": MONDAY,
-        "deep_research_start": MONDAY,
-        "call_start": MONDAY,
-        "limit": 10,
-    }
+    assert alpha.calls[0].params == {"user_id": "user_abc", "period_start": MONDAY, "limit": 10}
 
 
 async def test_usage_on_starter():

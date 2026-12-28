@@ -128,7 +128,7 @@ async def _record(
 
 
 async def overview(databases: Databases, now: datetime | None = None) -> OverviewOut:
-    """The numbers at the top of the dashboard, in three queries run at the same time."""
+    """The numbers at the top of the dashboard, in four reads run at the same time."""
     now = now or datetime.now(UTC)
     counts, business_count, plan_counts, calls_waiting = await asyncio.gather(
         users.counts(databases, now),

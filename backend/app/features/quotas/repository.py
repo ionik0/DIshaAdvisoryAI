@@ -31,14 +31,10 @@ _GIVE_BACK: LiteralString = (
     "WHERE user_id = :user_id AND kind = :kind AND period_start = :period_start AND used > 0"
 )
 
-# Each kind has its own current period, so each kind is matched with its own start, all in one
-# round trip. A NULL start matches nothing.
-_FOR_PERIODS: LiteralString = (
-    "SELECT kind, used, carried_in FROM allowance_usage WHERE user_id = :user_id AND ("
-    "(kind = 'board_session' AND period_start = :board_session_start) "
-    "OR (kind = 'deep_research' AND period_start = :deep_research_start) "
-    "OR (kind = 'call' AND period_start = :call_start)"
-    ") FETCH FIRST :limit ROWS ONLY"
+# Every kind of a plan shares one period, so one start finds this period's row of each kind.
+_FOR_PERIOD: LiteralString = (
+    "SELECT kind, used, carried_in FROM allowance_usage "
+    "WHERE user_id = :user_id AND period_start = :period_start FETCH FIRST :limit ROWS ONLY"
 )
 
 _FOR_ONE_PERIOD: LiteralString = (
@@ -103,21 +99,11 @@ async def give_back(alpha: Database, user_id: str, kind: str, period_start: Peri
     await alpha.execute(_GIVE_BACK, params)
 
 
-async def used_in_periods(
-    alpha: Database,
-    user_id: str,
-    board_session_start: PeriodStart | None,
-    deep_research_start: PeriodStart | None,
-    call_start: PeriodStart | None,
-) -> list[Row]:
-    """How many of each kind the founder used in that kind's current period."""
-    params = {
-        "user_id": user_id,
-        "board_session_start": board_session_start,
-        "deep_research_start": deep_research_start,
-        "call_start": call_start,
-    }
-    return await alpha.fetch_all(_FOR_PERIODS, params, limit=10)
+async def used_by_kind(alpha: Database, user_id: str, period_start: PeriodStart) -> dict[str, Used]:
+    """This period's use of each kind, by kind name. A kind with nothing used has no entry."""
+    params = {"user_id": user_id, "period_start": period_start}
+    rows = await alpha.fetch_all(_FOR_PERIOD, params, limit=10)
+    return {row["kind"]: _used(row) for row in rows}
 
 
 async def used_in_period(

@@ -8,12 +8,13 @@ so endpoints are protected by default (CLAUDE.md rule 23).
 from __future__ import annotations
 
 import logging
-from datetime import UTC, date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 from typing import Annotated
 
 from fastapi import Depends, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
+from app.core.dates import india_today
 from app.core.db import Databases
 from app.core.ports import Counters, CountersUnavailableError, InvalidTokenError, TokenVerifier
 from app.core.security import NotSignedInError
@@ -36,7 +37,6 @@ __all__ = [
 log = logging.getLogger(__name__)
 
 MAX_IDS = repository.MAX_IDS  # founders founders_by_id() takes at once
-_IST = timezone(timedelta(hours=5, minutes=30))
 _SEEN_KEEP_S = 2 * 24 * 3600  # the "already written today" marker is kept 2 days
 
 # Reads "Authorization: Bearer <token>". It also adds the Authorize button to the /docs page.
@@ -60,10 +60,6 @@ async def current_user(
     return CurrentUser(user_id=verified.user_id)
 
 
-def _today_ist(now: datetime) -> date:
-    return now.astimezone(_IST).date()
-
-
 async def mark_seen(
     databases: Databases, counters: Counters, user: CurrentUser, now: datetime | None = None
 ) -> None:
@@ -72,7 +68,7 @@ async def mark_seen(
     who gave consent, so their row exists. Never fails the request: if Redis is down, the day is
     simply not recorded."""
     now = now or datetime.now(UTC)
-    today = _today_ist(now)
+    today = india_today(now)
     key = f"seen:{user.user_id}:{today.isoformat()}"
     try:
         first_today = await counters.add_one(key, _SEEN_KEEP_S) == 1
@@ -86,7 +82,7 @@ async def mark_seen(
 async def counts(databases: Databases, now: datetime | None = None) -> FounderCounts:
     """Founders in total, new in the last 7 days, and active today (admin overview)."""
     now = now or datetime.now(UTC)
-    row = await repository.counts(databases.get("alpha"), _today_ist(now), now - timedelta(days=7))
+    row = await repository.counts(databases.get("alpha"), india_today(now), now - timedelta(days=7))
     return FounderCounts(
         founders=int(row["founders"] or 0),
         new_this_week=int(row["new_this_week"] or 0),

@@ -40,7 +40,6 @@ export function SessionList({ businessId }: { businessId: string }) {
 
 // The sessions line: what is left, any carried over from last month, and Pro's standard models.
 function sessionsText(sessions: Allowance): string {
-  if (sessions.left === null) return "Sessions: fair use";
   if (sessions.left === 0 && sessions.standard_after) {
     return "Month's sessions used: now on standard models";
   }

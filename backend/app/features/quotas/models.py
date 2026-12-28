@@ -36,9 +36,9 @@ class Reservation(BaseModel):
 
 class AllowanceOut(BaseModel):
     kind: Kind
-    limit: int | None  # None: no fixed limit (fair use applies); includes carried_over
+    limit: int  # 0: not in the plan; includes carried_over
     used: int
-    left: int | None
+    left: int
     refills_at: datetime | None
     carried_over: int = 0  # unused sessions from last month included in `limit` (Pro)
     # True: when `left` reaches 0, sessions go on with standard models (Pro).

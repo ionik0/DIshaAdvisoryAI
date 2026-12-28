@@ -8,6 +8,7 @@ import pytest
 from app.adapters.bedrock import llm as bedrock_module
 from app.adapters.bedrock.llm import BedrockLLM
 from app.core.ports import LLMBusyError, LLMError, LLMOutputError
+from app.core.retry import MAX_WAIT_S
 
 pytestmark = pytest.mark.anyio
 
@@ -267,7 +268,7 @@ async def test_long_retry_after_is_capped(monkeypatch):
     answers = [httpx.Response(502, headers={"retry-after": "3600"}), httpx.Response(200, json=OK)]
     llm, sleeps = _llm(lambda r: answers.pop(0), monkeypatch)
     await llm.complete(MODEL, "s", "u", 10, json_mode=True)
-    assert sleeps == [bedrock_module.MAX_WAIT_S]
+    assert sleeps == [MAX_WAIT_S]
 
 
 async def test_network_error_retries_then_busy(monkeypatch):

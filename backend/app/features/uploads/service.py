@@ -2,8 +2,8 @@
 
 A founder on a paid plan can upload their own files (PDF, DOCX, TXT, CSV, JPG, PNG; at most
 10 MB) for one business. The file is not kept here: the KB (kb/ service, POST /documents) reads
-it, removes personal details and stores its passages, private to that business. The board and
-quick questions then search them (`include_private`). Choices: docs/ANSWERS.md row 107.
+it, removes personal details and stores its passages, private to that business. The board (and
+later deep research) then searches them (`include_private`). Choices: docs/ANSWERS.md row 107.
 
 Reading takes up to about 2 minutes, so it runs as a background task after the reply: the page
 shows the status ("reading", then "loaded", "needs_changes" or "failed") and asks again.
@@ -17,9 +17,9 @@ import logging
 import time
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from datetime import time as day_time
 from uuid import uuid4
 
+from app.core.dates import india_today, next_india_midnight, seconds_until
 from app.core.db import Databases
 from app.core.ports import (
     Counters,
@@ -32,7 +32,6 @@ from app.core.ports import (
 from app.core.security import ApiError
 from app.features.billing.service import ActivePlan
 from app.features.businesses import service as businesses
-from app.features.quotas.service import IST
 from app.features.uploads import repository
 from app.features.uploads.config import (
     MAX_FILES_PER_BUSINESS,
@@ -78,11 +77,6 @@ class ReadJob:
 def _unavailable() -> ApiError:
     return ApiError(503, "uploads_unavailable",
                     "File upload is not available right now. Please try again later.")
-
-
-def _midnight_ist(now: datetime) -> datetime:
-    return datetime.combine(now.astimezone(IST).date() + timedelta(days=1), day_time(0, 0),
-                            tzinfo=IST)
 
 
 def _flagged_lines(flagged_json: str | None) -> list[str]:
@@ -153,11 +147,10 @@ async def upload(
                        f"This business already has {MAX_FILES_PER_BUSINESS} files. "
                        "Remove one to add another.")
 
-    today = now.astimezone(IST).date().isoformat()
-    day_key = f"uploads:{user.user_id}:{today}"
+    day_key = f"uploads:{user.user_id}:{india_today(now).isoformat()}"
     if await counters.add_one(day_key, _DAY_KEEP_S) > MAX_UPLOADS_PER_DAY:
         await counters.take_one_back(day_key)
-        seconds = max(1, int((_midnight_ist(now) - now).total_seconds()))
+        seconds = seconds_until(next_india_midnight(now), now)
         raise ApiError(429, "uploads_today",
                        f"You can upload {MAX_UPLOADS_PER_DAY} files a day. Please try tomorrow.",
                        {"Retry-After": str(seconds)})

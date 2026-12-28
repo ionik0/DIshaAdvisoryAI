@@ -74,6 +74,10 @@ def _not_found() -> ApiError:
     return ApiError(404, "not_found", "Call request not found.")
 
 
+def _closed() -> ApiError:
+    return ApiError(409, "call_closed", "This call request is already closed.")
+
+
 async def consultant_page(
     settings: Settings,
     databases: Databases,
@@ -91,8 +95,8 @@ async def consultant_page(
     )
     return ConsultantOut(
         contact=contact,
-        calls_in_plan=calls.limit or 0,
-        calls_left=calls.left or 0,
+        calls_in_plan=calls.limit,
+        calls_left=calls.left,
         refills_at=calls.refills_at,
         extra_call_inr=catalogue.extra_call_inr,
         extra_call_promo_inr=catalogue.extra_call_promo_inr,
@@ -148,14 +152,7 @@ async def request_call(
         await quotas.refund(databases, counters, reservation)  # nothing may stay taken
         raise
     log.info("call requested", extra={"plan": active.plan.id.value, "with_note": note is not None})
-    return CallRequestOut(
-        request_id=row["request_id"],
-        business_id=business.business_id,
-        note=note,
-        status="requested",
-        created_at=now,
-        closed_at=None,
-    )
+    return _to_out({**row, "status": "requested", "closed_at": None})
 
 
 async def cancel(
@@ -177,18 +174,11 @@ async def cancel(
     # The status changes first, and only from "requested": a second cancel finds nothing to
     # change, so the call is given back once.
     if not await repository.cancel(alpha, business_id, request_id, now):
-        raise ApiError(409, "call_closed", "This call request is already closed.")
+        raise _closed()
     taken = Reservation(user_id=row["user_id"], kind=Kind.CALL, period_start=row["period_start"])
     await quotas.refund(databases, counters, taken)
     log.info("call request cancelled")
-    return CallRequestOut(
-        request_id=row["request_id"],
-        business_id=row["business_id"],
-        note=row["note"],
-        status="cancelled",
-        created_at=row["created_at"],
-        closed_at=now,
-    )
+    return _to_out({**row, "status": "cancelled", "closed_at": now})
 
 
 # --- admin Calls queue (admin API only, ANSWERS 129-130) ----------------------------------------
@@ -231,7 +221,7 @@ async def admin_mark_done(
     if row is None:
         raise _not_found()
     if not await repository.mark_done(alpha, row["business_id"], request_id, now):
-        raise ApiError(409, "call_closed", "This call request is already closed.")
+        raise _closed()
     log.info("call request done")
     return _queued({**row, "status": "done", "closed_at": now})
 
@@ -248,7 +238,7 @@ async def admin_cancel(
         raise _not_found()
     # The status changes first, and only from "requested", so the call is given back once.
     if not await repository.cancel(alpha, row["business_id"], request_id, now):
-        raise ApiError(409, "call_closed", "This call request is already closed.")
+        raise _closed()
     if row["user_id"] is not None:  # an account removed meanwhile has no plan to give it back to
         taken = Reservation(user_id=row["user_id"], kind=Kind.CALL,
                             period_start=row["period_start"])

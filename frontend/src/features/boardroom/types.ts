@@ -43,8 +43,6 @@ export type AnswerView = {
   calculations: Calculation[];
 };
 
-export type Step = { text: string; done: boolean };
-
 // Helpful or Wrong under an answer (backend: app/features/verdicts/models.py).
 export type FeedbackChoice = "helpful" | "wrong";
 

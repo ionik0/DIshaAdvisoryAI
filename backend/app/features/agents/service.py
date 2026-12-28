@@ -15,6 +15,7 @@ import math
 import re
 import time
 from functools import lru_cache
+from pathlib import Path
 
 from fastapi import Request
 from pydantic import ValidationError
@@ -56,6 +57,7 @@ __all__ = [
     "get_redactor",
     "model_for",
     "prepare_context",
+    "read_prompt",
     "require_supported_language",
     "run_agent",
     "with_background",
@@ -106,22 +108,25 @@ def estimate_tokens(text: str) -> int:
     return math.ceil(len(text) / 4)
 
 
+def read_prompt(path: Path) -> str:
+    """A prompt file without its HTML comments (the DRAFT note at the top is for people, not
+    for the model). Callers keep the result (lru_cache), so each file is read once."""
+    return _HTML_COMMENT.sub("", path.read_text(encoding="utf-8")).strip()
+
+
 @lru_cache
 def system_prompt(role: AgentRole) -> str:
     """The shared rules plus the agent's own role, read once (rule 35)."""
     if role not in PROMPT_FILES:
         raise ValueError(f"{role.value} is not an executive agent.")
 
-    def read(name: str) -> str:
-        text = (PROMPTS_DIR / name).read_text(encoding="utf-8")
-        return _HTML_COMMENT.sub("", text).strip()  # drop the DRAFT note
-
     calculator_lines = [
         f"   - {name}: {', '.join(inputs)}"
         for name, inputs in calculators.CALCULATOR_INPUTS.items()
     ]
-    common = read("common.md").replace("{calculators}", "\n".join(calculator_lines))
-    return f"{common}\n\n{read(PROMPT_FILES[role])}"
+    common = read_prompt(PROMPTS_DIR / "common.md")
+    common = common.replace("{calculators}", "\n".join(calculator_lines))
+    return f"{common}\n\n{read_prompt(PROMPTS_DIR / PROMPT_FILES[role])}"
 
 
 async def prepare_context(

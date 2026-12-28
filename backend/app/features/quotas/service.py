@@ -16,8 +16,15 @@ it then fails on our side. Two checks, both per founder:
 
 from __future__ import annotations
 
-from datetime import UTC, date, datetime, time, timedelta, timezone
+from datetime import UTC, date, datetime, time, timedelta
 
+from app.core.dates import (
+    IST,
+    india_today,
+    next_india_midnight,
+    seconds_until,
+    utc_whole_seconds,
+)
 from app.core.db import Databases
 from app.core.ports import Counters, CountersUnavailableError, Database
 from app.core.security import ApiError
@@ -32,7 +39,6 @@ from app.features.users.service import CurrentUser
 __all__ = ["AllowanceOut", "Kind", "Reservation", "UsageOut", "allowance", "carry_from",
            "give_back", "refund", "reserve", "usage"]
 
-IST = timezone(timedelta(hours=5, minutes=30))  # India has no daylight saving
 _FAIR_USE_KEEP_S = 2 * 24 * 3600  # a day's counter is kept 2 days, then Redis drops it
 
 
@@ -58,7 +64,7 @@ def _goes_on_standard(plan: Plan, kind: Kind) -> bool:
 
 def week_start(now: datetime) -> date:
     """Monday of this week, India time."""
-    today = now.astimezone(IST).date()
+    today = india_today(now)
     return today - timedelta(days=today.weekday())
 
 
@@ -84,20 +90,22 @@ def _period(active: ActivePlan, now: datetime) -> Period:
     plan = active.plan
     refill = plan.refill
     if refill is Refill.DAILY:
-        return now.astimezone(IST).date(), _midnight_ist(now)
+        return india_today(now), next_india_midnight(now)
     if refill is Refill.WEEKLY:
         return week_start(now), next_refill(now)
     if active.started_at is None:
         raise RuntimeError(f"Allowance periods for the {plan.name} plan need billing data.")
+    # Paid periods start at the exact moment (UTC, whole seconds), not the day: a second plan
+    # bought on the same day must start with its own full allowance.
     if refill is Refill.NEVER:
-        return _exact(active.started_at), None
+        return utc_whole_seconds(active.started_at), None
     if plan.billing is Billing.MONTHLY_AUTOPAY:
         # Every paid month is its own purchase, so a month that is not paid gets no refill.
-        return _exact(active.started_at), active.ends_at
+        return utc_whole_seconds(active.started_at), active.ends_at
     # Pro yearly, paid once: a new month starts on the same day of each month.
     months = _months_since(active.started_at, now)
     start = billing.add_months(active.started_at, months)
-    return _exact(start), billing.add_months(active.started_at, months + 1)
+    return utc_whole_seconds(start), billing.add_months(active.started_at, months + 1)
 
 
 async def _previous_start(
@@ -111,12 +119,12 @@ async def _previous_start(
     if plan.billing is Billing.MONTHLY_AUTOPAY:
         # The month before must have been paid without a gap (autopay renewed it).
         before = await billing.previous_month_start(databases, user.user_id, active)
-        return None if before is None else _exact(before)
+        return None if before is None else utc_whole_seconds(before)
     if plan.billing is Billing.YEARLY:
         months = _months_since(active.started_at, now)
         if months == 0:
             return None  # the first month of this purchase
-        return _exact(billing.add_months(active.started_at, months - 1))
+        return utc_whole_seconds(billing.add_months(active.started_at, months - 1))
     return None
 
 
@@ -164,18 +172,9 @@ async def _load(
                                                plan.carry_over_sessions))
 
 
-def _exact(moment: datetime) -> datetime:
-    """The exact moment (UTC, whole seconds), not the day: a second plan bought on the same day
-    must start with its own full allowance."""
-    return moment.astimezone(UTC).replace(tzinfo=None, microsecond=0)
-
-
-def _seconds_until(moment: datetime, now: datetime) -> str:
-    return str(max(1, int((moment - now).total_seconds())))
-
-
-def _midnight_ist(now: datetime) -> datetime:
-    return datetime.combine(now.astimezone(IST).date() + timedelta(days=1), time(0, 0), tzinfo=IST)
+def _fair_key(kind: Kind, user_id: str, now: datetime) -> str:
+    """The Redis counter of one founder's use of one kind today (India time)."""
+    return f"fair:{kind.value}:{user_id}:{india_today(now).isoformat()}"
 
 
 async def reserve(
@@ -222,7 +221,7 @@ async def reserve(
             elif refills_at is None:  # a one-time plan: waiting won't help
                 raise ApiError(403, "plan_used_up", "You have used all of this on your plan.")
             else:
-                retry = {"Retry-After": _seconds_until(refills_at, now)}
+                retry = {"Retry-After": str(seconds_until(refills_at, now))}
                 raise ApiError(429, "allowance_used", "You have used all of this for now.", retry)
     taken = Reservation(
         user_id=user.user_id, kind=kind, period_start=period, token_order_id=token_order_id,
@@ -232,8 +231,7 @@ async def reserve(
     fair_limit = _fair_use_limit(kind, fair_sessions)
     fair_key = None
     if fair_limit is not None:
-        today = now.astimezone(IST).date().isoformat()
-        fair_key = f"fair:{kind.value}:{user.user_id}:{today}"
+        fair_key = _fair_key(kind, user.user_id, now)
         try:
             count = await counters.add_one(fair_key, _FAIR_USE_KEEP_S)
         except CountersUnavailableError:
@@ -242,7 +240,7 @@ async def reserve(
         if count > fair_limit:
             await counters.take_one_back(fair_key)
             await _give_back(alpha, taken)
-            retry = {"Retry-After": _seconds_until(_midnight_ist(now), now)}
+            retry = {"Retry-After": str(seconds_until(next_india_midnight(now), now))}
             raise ApiError(429, "fair_use", "Daily fair-use limit reached. Try tomorrow.", retry)
 
     return taken.model_copy(update={"fair_use_key": fair_key})
@@ -314,16 +312,8 @@ async def usage(
     now = now or datetime.now(UTC)
     plan = active.plan
     start, refills_at = _period(active, now)
-    rows = await repository.used_in_periods(
-        databases.get("alpha"),
-        user.user_id,
-        board_session_start=start,
-        deep_research_start=start,
-        call_start=start,
-    )
-    used_by_kind = {
-        row["kind"]: Used(used=int(row["used"]), carried_in=int(row["carried_in"])) for row in rows
-    }
+    # Every kind of a plan shares one period, so one read gets them all.
+    used_by_kind = await repository.used_by_kind(databases.get("alpha"), user.user_id, start)
     # Board sessions that may have carried over need the period before too (Pro only).
     if plan.carry_over_sessions > 0:
         used_by_kind[Kind.BOARD_SESSION.value] = await _load(
@@ -338,12 +328,11 @@ async def usage(
         used = used_by_kind.get(kind.value, Used())
         allowances.append(_allowance_out(plan, kind, used, refills_at))
 
-    today = now.astimezone(IST).date().isoformat()
     fair_use = []
     for kind in Kind:
         fair_limit = _fair_use_limit(kind, fair_sessions)
         if fair_limit is not None:
-            used_today = await counters.get(f"fair:{kind.value}:{user.user_id}:{today}")
+            used_today = await counters.get(_fair_key(kind, user.user_id, now))
             fair_use.append(FairUseOut(kind=kind, limit_per_day=fair_limit, used_today=used_today))
     return UsageOut(
         plan=plan.id, plan_ends_at=active.ends_at, allowances=allowances, fair_use=fair_use

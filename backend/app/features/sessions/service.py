@@ -59,6 +59,8 @@ _MAX_CHARS = {Role.FOUNDER: MAX_QUESTION_CHARS, Role.BOARD: MAX_ANSWER_CHARS}
 # reads only the last few, and a session rarely has this many.
 MAX_BRANCH_MESSAGES = 100
 MAX_TITLE_CHARS = 80
+# Higher than any message's place in a session, so "before it" means every message.
+_AFTER_EVERY_MESSAGE = 10**9
 
 
 async def start(
@@ -141,7 +143,7 @@ async def read(
 async def recent_messages(databases: Databases, chat: ChatRef, limit: int) -> list[MessageOut]:
     """The last `limit` messages of a chat the founder owns (from get_chat), oldest first."""
     rows = await repository.page_of_messages(
-        databases.get(chat.messages_db), chat.chat_id, chat.business_id, 10**9, limit
+        databases.get(chat.messages_db), chat.chat_id, chat.business_id, _AFTER_EVERY_MESSAGE, limit
     )
     return [_message(row) for row in reversed(rows)]
 

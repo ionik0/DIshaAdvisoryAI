@@ -25,7 +25,7 @@ class DocumentKind(StrEnum):
 
 class DocumentStatus(StrEnum):
     READING = "reading"  # the KB is reading it
-    LOADED = "loaded"  # stored for this business; the board and quick questions can use it
+    LOADED = "loaded"  # stored for this business; the board can use it
     NEEDS_CHANGES = "needs_changes"  # nothing stored: some lines look like instructions to the AI
     FAILED = "failed"  # could not be read; remove it and try again
 

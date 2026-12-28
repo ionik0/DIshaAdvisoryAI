@@ -19,9 +19,10 @@ from __future__ import annotations
 import logging
 import uuid
 from collections.abc import Iterable
-from datetime import UTC, date, datetime, time, timedelta, timezone
+from datetime import UTC, datetime
 from decimal import Decimal
 
+from app.core.dates import india_today, next_india_midnight, seconds_until
 from app.core.db import Databases, DatabaseUnavailableError
 from app.core.ports import LLM, LLMReply, Reasoning
 from app.core.security import ApiError
@@ -33,7 +34,6 @@ __all__ = ["Meter", "check_budget", "cost_usd", "price_known", "record"]
 
 log = logging.getLogger(__name__)
 
-IST = timezone(timedelta(hours=5, minutes=30))  # days are counted in India time, like quotas
 _MILLION = Decimal(1_000_000)
 
 
@@ -90,15 +90,6 @@ class Meter(LLM):
         """Nothing to close: the app owns the real client and closes it at shutdown."""
 
 
-def _today_ist(now: datetime) -> date:
-    return now.astimezone(IST).date()
-
-
-def _seconds_to_midnight_ist(now: datetime) -> str:
-    midnight = datetime.combine(_today_ist(now) + timedelta(days=1), time(0, 0), tzinfo=IST)
-    return str(max(1, int((midnight - now).total_seconds())))
-
-
 def _unavailable(headers: dict[str, str] | None = None) -> ApiError:
     # One message for every reason, so nothing about our limits or setup leaks (rule 24).
     return ApiError(503, "board_unavailable",
@@ -126,10 +117,10 @@ async def check_budget(
     if daily_limit_usd <= 0:
         log.warning("paid models are switched off (DAILY_SPEND_LIMIT_USD is 0)")
         raise _unavailable()
-    spent = await repository.spent_on(databases.get("alpha"), _today_ist(now))
+    spent = await repository.spent_on(databases.get("alpha"), india_today(now))
     if spent >= daily_limit_usd:
         log.warning("daily spend limit reached", extra={"spent_usd": str(spent)})
-        raise _unavailable({"Retry-After": _seconds_to_midnight_ist(now)})
+        raise _unavailable({"Retry-After": str(seconds_until(next_india_midnight(now), now))})
 
 
 async def record(
@@ -178,7 +169,7 @@ async def record(
         alpha = databases.get("alpha")
         await repository.add_usage(alpha, rows)
         if total > 0:
-            await repository.add_spend(alpha, _today_ist(now), total)
+            await repository.add_spend(alpha, india_today(now), total)
     except DatabaseUnavailableError:
         log.warning("usage not saved", extra={"cost_usd": str(total)})
         return total

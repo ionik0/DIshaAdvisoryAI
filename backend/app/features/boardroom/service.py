@@ -28,7 +28,6 @@ import asyncio
 import json
 import logging
 import math
-import re
 import time
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
@@ -81,9 +80,6 @@ __all__ = ["Board", "BoardFailedError", "models_for", "run", "sse"]
 
 log = logging.getLogger(__name__)
 
-_HTML_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
-
-
 class BoardFailedError(Exception):
     """The board couldn't produce a usable answer (bad model output twice, no agent answered)."""
 
@@ -106,8 +102,7 @@ def sse(event: str, data: dict[str, object]) -> str:
 
 @lru_cache
 def _prompt(name: str) -> str:
-    text = (PROMPTS_DIR / name).read_text(encoding="utf-8")
-    return _HTML_COMMENT.sub("", text).strip()  # drop the DRAFT note
+    return agents.read_prompt(PROMPTS_DIR / name)
 
 
 def _strategist_model(plan: Plan) -> str:

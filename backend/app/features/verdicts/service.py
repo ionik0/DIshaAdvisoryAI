@@ -7,9 +7,9 @@ A session's earlier answers come back whole through answers_of_chat(), so the fo
 in the same layout as a new one. The founder can press Helpful or Wrong under each answer
 (give_feedback(), docs/ANSWERS.md row 102), or make a branch from it (branch(), ANSWERS 110): a
 new session with the messages up to that answer, so they can try another direction without
-changing the first. The Helpful or Wrong choice
-is kept on the verdict row; when the answer cited KB passages, it is also sent to the KB
-(kb/CLAUDE.md, "Feedback"), with an optional note whose personal details are removed first.
+changing the first. The Helpful or Wrong choice is kept on the verdict row; when the answer cited
+KB passages, it is also sent to the KB (kb/CLAUDE.md, "Feedback"), with an optional note whose
+personal details are removed first.
 """
 
 from __future__ import annotations

@@ -23,10 +23,10 @@ from urllib.parse import quote
 import httpx
 
 from app.core.ports import LLM, LLMBusyError, LLMError, LLMOutputError, LLMReply, Reasoning
+from app.core.retry import retry_wait_s
 
 log = logging.getLogger(__name__)
 
-MAX_WAIT_S = 30.0  # never sleep longer than this between retries
 
 # The only regions we call: Mumbai and Hyderabad (user decision: client data stays in India).
 ALLOWED_REGIONS = frozenset({"ap-south-1", "ap-south-2"})
@@ -94,7 +94,7 @@ class BedrockLLM(LLM):
             except httpx.HTTPError as exc:  # timeout, connection refused, ...
                 if attempt == self._max_retries:
                     raise LLMBusyError("bedrock unreachable") from exc
-                await asyncio.sleep(min(2.0**attempt, MAX_WAIT_S))
+                await asyncio.sleep(retry_wait_s(None, attempt))
                 attempt += 1
                 continue
             if response.status_code == 429:
@@ -107,7 +107,7 @@ class BedrockLLM(LLM):
                 log.warning("model busy", extra={"status": response.status_code, "model": model})
                 if attempt == self._max_retries:
                     raise LLMBusyError(f"bedrock {response.status_code}")
-                await asyncio.sleep(_wait_s(response, attempt))
+                await asyncio.sleep(retry_wait_s(response.headers.get("retry-after"), attempt))
                 attempt += 1
                 continue
             if response.status_code != 200:
@@ -133,14 +133,6 @@ def _error_type(response: httpx.Response) -> str:
     if re.fullmatch(r"[A-Za-z]{1,60}", error_type):
         return error_type
     return "unknown"
-
-
-def _wait_s(response: httpx.Response, attempt: int) -> float:
-    try:
-        wait = float(response.headers.get("retry-after", 2.0**attempt))
-    except ValueError:
-        wait = 2.0**attempt
-    return min(max(wait, 0.0), MAX_WAIT_S)
 
 
 def _read(response: httpx.Response, model: str, json_mode: bool) -> LLMReply:

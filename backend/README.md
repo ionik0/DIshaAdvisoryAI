@@ -831,6 +831,9 @@ How every feature reaches Oracle. No endpoints.
   max 4), timeouts on connect, pool wait and each query.
 - `adapters/fake/database.py`: `FakeDatabase` for feature tests (queue answers, read calls).
 - `core/container.py`: opens the pools at startup, checks each database, logs the result.
+- `core/dates.py`: shared time helpers: India's "today" and next midnight (daily limits),
+  seconds until a moment (Retry-After), and moments as stored in Oracle DATE columns (UTC, whole
+  seconds). `core/retry.py`: the wait between retries of a model call (Groq and Bedrock).
 - A database that is not set up or is down gives 503 "Service temporarily unavailable." with
   the request ID. The log gets the logical name and an error code, never the host.
 - Alembic for Alpha, the sessions DB and the Maint DB (`alembic.ini`, `migrations/`). Downgrades raise an

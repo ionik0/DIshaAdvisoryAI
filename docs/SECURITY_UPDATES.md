@@ -29,6 +29,18 @@ as any security work (CLAUDE.md rules 21-33). File paths are relative to `backen
 | Dependency vulnerability scanning | Not yet (a new tool needs the user's OK). |
 | Infra hardening (CIS) | Not yet (no infra built). |
 
+## 2026-12-27: Code cleanup (duplicates and dead code)
+
+No new packages, no new endpoints, no change to what any endpoint accepts or returns. Duplicate
+helpers moved to one place each, so a fix is made once. `privacy/` was not touched (Rule 0).
+
+| Control | What it does | Files | Standards |
+|---|---|---|---|
+| One retry wait, NaN refused | Groq and Bedrock share `retry_wait_s`; a `retry-after: nan` header used to give a NaN sleep, now it falls back to backoff. Still 0 to 30 s. | `core/retry.py`, `adapters/groq/llm.py`, `adapters/bedrock/llm.py` | rule 29 |
+| One reply check for the KB | Every KB reply goes through one `_parse()` (strict shape, else "unreadable reply"), so no call can skip it. | `adapters/kb_client/client.py` | rule 29; API10 |
+| Bind variables kept | The quotas read uses one `:period_start` bind instead of three; still fixed SQL, filtered by `user_id`, with a row limit. | `features/quotas/repository.py` | rule 9, rule 21 |
+| Tests | `tests/core/test_retry.py` (bad and large headers stay in range, NaN), `tests/core/test_dates.py`; all earlier tests unchanged except the quotas read's bind names. | | rule 32 |
+
 ## 2026-12-27: Busy message after a Groq daily limit
 
 No new packages, no new endpoints. Groq's `retry-after` on a 429 is now read, only to pick the

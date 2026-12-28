@@ -1,6 +1,7 @@
 """KB adapter for the KnowledgeBase port, with httpx: the kb/ service's POST /retrieve, and
 POST /privacy/hide, /privacy/restore and /privacy/delete for the DPDP deletion job,
-POST /feedback for the Helpful and Wrong buttons, POST /ask for quick questions, and
+POST /feedback for the Helpful and Wrong buttons, POST /ask (no caller now; kept for deep
+research, docs/ANSWERS.md row 142), and
 POST /documents and /documents/delete for the founder's own files.
 
 Every request is signed the way the KB checks it (kb/app/core/auth.py, `sign`): headers
@@ -24,7 +25,7 @@ import logging
 import secrets
 import time
 from collections.abc import Sequence
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, TypeVar
 
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
@@ -50,7 +51,7 @@ RETRIEVE_PATH = "/retrieve"
 PRIVACY_PATH = "/privacy"  # + /hide, /restore or /delete
 FEEDBACK_PATH = "/feedback"
 ASK_PATH = "/ask"
-# A quick answer may search trusted web sites and call a model: about 2-15 s when tested.
+# An /ask answer may search trusted web sites and call a model: about 2-15 s when tested.
 ASK_TIMEOUT_S = 30.0
 DOCUMENTS_PATH = "/documents"  # + /delete
 # A fully scanned 25-page PDF takes up to about 2 minutes to read (kb/CLAUDE.md).
@@ -71,6 +72,28 @@ def sign(key: str, timestamp: str, nonce: str, method: str, path: str, body: byt
 
 class _Reply(BaseModel):
     model_config = ConfigDict(extra="ignore")
+
+
+ReplyT = TypeVar("ReplyT", bound=_Reply)  # like Java's <R extends Reply>
+
+
+def _parse(reply_type: type[ReplyT], data: Any) -> ReplyT:
+    """The KB's JSON checked against the reply's shape (rule 29: replies are untrusted)."""
+    try:
+        return reply_type.model_validate(data)
+    except ValidationError as exc:
+        raise KnowledgeBaseError("unreadable reply") from exc
+
+
+def _profile(profile: KbProfile) -> dict[str, Any]:
+    """The business profile as the KB expects it in /retrieve and /ask."""
+    return {
+        "plan": profile.plan,
+        "industry": profile.industry,
+        "size": profile.size,
+        "team_size": profile.team_size,
+        "country": profile.country,
+    }
 
 
 class _Passage(_Reply):
@@ -188,22 +211,13 @@ class KbClient(KnowledgeBase):
             "query": query,
             "agent_role": agent_role,  # the KB needs it sent, even when null
             "business_id": business_id,
-            "profile": {
-                "plan": profile.plan,
-                "industry": profile.industry,
-                "size": profile.size,
-                "team_size": profile.team_size,
-                "country": profile.country,
-            },
+            "profile": _profile(profile),
             "top_k": top_k,
             "include_private": include_private,
             "include_benchmarks": True,
         }
         data = await self._post(RETRIEVE_PATH, payload)
-        try:
-            reply = _RetrieveReply.model_validate(data)
-        except ValidationError as exc:
-            raise KnowledgeBaseError("unreadable reply") from exc
+        reply = _parse(_RetrieveReply, data)
         return KbResult(
             passages=tuple(
                 KbPassage(label=p.label, chunk_id=p.chunk_id, text=p.text,
@@ -240,30 +254,18 @@ class KbClient(KnowledgeBase):
         if note is not None:
             payload["note"] = note
         data = await self._post(FEEDBACK_PATH, payload)
-        try:
-            return _FeedbackReply.model_validate(data).saved
-        except ValidationError as exc:
-            raise KnowledgeBaseError("unreadable reply") from exc
+        return _parse(_FeedbackReply, data).saved
 
     async def ask(self, query: str, business_id: str, profile: KbProfile) -> KbAnswer:
         payload = {
             "query": query,
             "business_id": business_id,
-            "agent_role": None,  # a quick question has no executive
-            "profile": {
-                "plan": profile.plan,
-                "industry": profile.industry,
-                "size": profile.size,
-                "team_size": profile.team_size,
-                "country": profile.country,
-            },
+            "agent_role": None,  # an /ask question has no executive
+            "profile": _profile(profile),
             "include_private": True,  # the founder's own files may answer their question
         }
         data = await self._post(ASK_PATH, payload, retries=0, timeout_s=ASK_TIMEOUT_S)
-        try:
-            reply = _AskReply.model_validate(data)
-        except ValidationError as exc:
-            raise KnowledgeBaseError("unreadable reply") from exc
+        reply = _parse(_AskReply, data)
         return KbAnswer(
             kind=reply.kind,
             answer=reply.answer,
@@ -292,10 +294,7 @@ class KbClient(KnowledgeBase):
             "content": content_base64,
         }
         data = await self._post(DOCUMENTS_PATH, payload, retries=0, timeout_s=DOCUMENT_TIMEOUT_S)
-        try:
-            reply = _DocumentReply.model_validate(data)
-        except ValidationError as exc:
-            raise KnowledgeBaseError("unreadable reply") from exc
+        reply = _parse(_DocumentReply, data)
         if reply.document_id != document_id:
             raise KnowledgeBaseError("reply does not match the request")
         return KbDocumentResult(
@@ -310,10 +309,7 @@ class KbClient(KnowledgeBase):
         payload = {"business_id": business_id, "document_id": document_id,
                    "confirm": DELETE_CONFIRM}
         data = await self._post(f"{DOCUMENTS_PATH}/delete", payload)
-        try:
-            reply = _DocumentDeleteReply.model_validate(data)
-        except ValidationError as exc:
-            raise KnowledgeBaseError("unreadable reply") from exc
+        reply = _parse(_DocumentDeleteReply, data)
         if reply.document_id != document_id:
             raise KnowledgeBaseError("reply does not match the request")
         return reply.passages
@@ -324,10 +320,7 @@ class KbClient(KnowledgeBase):
         """One /privacy/<action> call. The reply must name the same business and action, so a
         mixed-up reply is never taken as a success. All three are safe to retry."""
         data = await self._post(f"{PRIVACY_PATH}/{action}", payload)
-        try:
-            reply = _PrivacyReply.model_validate(data)
-        except ValidationError as exc:
-            raise KnowledgeBaseError("unreadable reply") from exc
+        reply = _parse(_PrivacyReply, data)
         if reply.business_id != payload["business_id"] or reply.action != action:
             raise KnowledgeBaseError("reply does not match the request")
         return reply.passages
