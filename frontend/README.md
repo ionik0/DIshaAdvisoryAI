@@ -69,8 +69,9 @@ If `pnpm` fails with "Cannot find matching keyid", your corepack is too old. Use
 
 Vertical slices, like the backend: `src/features/<feature>/` holds `api.ts` (calls to the backend),
 `types.ts`, `components/` and `index.ts` (the only file other code may import). `src/app/` has thin
-pages only. `src/shared/` has code used by two or more features (`lib/api.ts`, `lib/useLoad.ts`,
-`lib/format.ts`, `lib/utils.ts`, `ui/Status.tsx`, `ui/Field.tsx`, and the shadcn components in lower-case
+pages only. `src/shared/` has code used by two or more features (`lib/api.ts`, `lib/useLoad.ts` for
+loading data, `lib/useAction.ts` for a button or form that changes something: busy state, error
+message, and a guard against a double click; `lib/format.ts`, `lib/utils.ts`, `ui/Status.tsx`, `ui/Field.tsx`, and the shadcn components in lower-case
 files such as `ui/button.tsx` and `ui/sidebar.tsx`). `src/features/shell/` is the frame around every page:
 the sidebar, the theme provider and the light/dark button. The colours, fonts and Swiss rules are in
 `src/app/globals.css`. `src/features/auth/` wraps the app in Clerk and hands its

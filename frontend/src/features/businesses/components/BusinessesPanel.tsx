@@ -5,7 +5,7 @@
 import Link from "next/link";
 import { type FormEvent, useState } from "react";
 
-import { errorText } from "@/shared/lib/api";
+import { useAction } from "@/shared/lib/useAction";
 import { useLoad } from "@/shared/lib/useLoad";
 import { ArrowRightIcon, PlusIcon } from "lucide-react";
 import { Button } from "@/shared/ui/button";
@@ -92,10 +92,9 @@ function NewBusinessForm({ options, onCreated, onCancel }: {
   const [capital, setCapital] = useState("");
   const [users, setUsers] = useState("");
   const [payingUsers, setPayingUsers] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [sending, setSending] = useState(false);
+  const { busy: sending, error, run } = useAction();
 
-  async function submit(event: FormEvent) {
+  function submit(event: FormEvent) {
     event.preventDefault();
     const input: BusinessInput = {
       name,
@@ -106,17 +105,11 @@ function NewBusinessForm({ options, onCreated, onCancel }: {
       users: optionalNumber(users),
       paying_users: optionalNumber(payingUsers),
     };
-    setSending(true);
-    setError(null);
-    try {
+    void run(async () => {
       await createBusiness(input);
       setName("");
       onCreated();
-    } catch (err) {
-      setError(errorText(err));
-    } finally {
-      setSending(false);
-    }
+    });
   }
 
   return (

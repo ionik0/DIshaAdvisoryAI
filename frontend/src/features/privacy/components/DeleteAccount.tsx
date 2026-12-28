@@ -4,7 +4,7 @@
 
 import { useState } from "react";
 
-import { errorText } from "@/shared/lib/api";
+import { useAction } from "@/shared/lib/useAction";
 import { Button } from "@/shared/ui/button";
 import { Field } from "@/shared/ui/Field";
 import { Input } from "@/shared/ui/input";
@@ -17,21 +17,14 @@ const CONFIRM_WORD = "DELETE";
 
 export function DeleteAccount() {
   const [typed, setTyped] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<DeletionOut | null>(null);
+  const { busy, error, run } = useAction();
 
-  async function submit(event: React.FormEvent) {
+  function submit(event: React.FormEvent) {
     event.preventDefault();
-    setBusy(true);
-    setError(null);
-    try {
+    void run(async () => {
       setDone(await deleteAccount(typed));
-    } catch (caught) {
-      setError(errorText(caught));
-    } finally {
-      setBusy(false);
-    }
+    });
   }
 
   if (done) return <p role="status" className="panel">{done.message}</p>;

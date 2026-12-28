@@ -29,6 +29,17 @@ as any security work (CLAUDE.md rules 21-33). File paths are relative to `backen
 | Dependency vulnerability scanning | Not yet (a new tool needs the user's OK). |
 | Infra hardening (CIS) | Not yet (no infra built). |
 
+## 2026-12-28: One action hook in the frontend (double-click guard)
+
+No new packages, no backend change. The 14 copies of "busy, try, catch, show the error" in 12
+components became one hook, `frontend/src/shared/lib/useAction.ts`.
+
+| Control | What it does | Files | Standards |
+|---|---|---|---|
+| Double-click guard | A second click that arrives before React turns the button off is ignored, so a quick double click can't create two payment links, two call requests or two delete requests. The backend checks stay as they are (open payment links are reused, quotas are atomic). | `frontend/src/shared/lib/useAction.ts`, used by billing, boardroom, businesses, consent, consultant, memory, privacy, sessions and uploads | V2 business logic; API6 |
+| Errors shown the same way | Every action shows the backend's message through the one `errorText()`, which shows only the message the backend chose. | same | rule 24 |
+| Privacy screens | `DeleteAccount.tsx` and `DeleteBusiness.tsx` use the hook. What they send and when is unchanged (the typed confirmation is still required); flagged for both developers' review under Rule 0. | `frontend/src/features/privacy/components/` | Rule 0 |
+
 ## 2026-12-28: Board sessions when the founder leaves (dropped connection)
 
 No new packages, no new endpoints, no change to what an endpoint accepts. Found by testing: when a

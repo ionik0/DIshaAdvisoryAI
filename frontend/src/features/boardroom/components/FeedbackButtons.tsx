@@ -6,9 +6,9 @@
 
 import { useState } from "react";
 
-import { errorText } from "@/shared/lib/api";
 import { ThumbsDownIcon, ThumbsUpIcon } from "lucide-react";
 
+import { useAction } from "@/shared/lib/useAction";
 import { Button } from "@/shared/ui/button";
 import { ErrorLine } from "@/shared/ui/Status";
 import { Textarea } from "@/shared/ui/textarea";
@@ -26,26 +26,19 @@ type Props = {
 };
 
 export function FeedbackButtons({ chatId, verdictId, current, onSaved }: Props) {
-  const [saving, setSaving] = useState(false);
   const [note, setNote] = useState("");
   const [noteSent, setNoteSent] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { busy: saving, error, run } = useAction();
 
-  async function choose(choice: FeedbackChoice, withNote: string | null) {
-    setSaving(true);
-    setError(null);
-    try {
+  function choose(choice: FeedbackChoice, withNote: string | null) {
+    void run(async () => {
       const saved = await giveFeedback(chatId, verdictId, choice, withNote);
       onSaved(verdictId, saved.feedback);
       if (withNote) {
         setNote("");
         setNoteSent(true);
       }
-    } catch (err) {
-      setError(errorText(err));
-    } finally {
-      setSaving(false);
-    }
+    });
   }
 
   return (

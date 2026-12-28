@@ -2,9 +2,7 @@
 
 // What the board knows about a business. New facts are used only after the founder confirms them.
 
-import { useState } from "react";
-
-import { errorText } from "@/shared/lib/api";
+import { useAction } from "@/shared/lib/useAction";
 import { useLoad } from "@/shared/lib/useLoad";
 import { Button } from "@/shared/ui/button";
 import { ErrorLine, Loading, Muted } from "@/shared/ui/Status";
@@ -15,16 +13,13 @@ export function FactList({ businessId }: { businessId: string }) {
   const { data, error, loading, reload } = useLoad(
     `facts:${businessId}`, () => getFacts(businessId),
   );
-  const [actionError, setActionError] = useState<string | null>(null);
+  const { busy, error: actionError, run } = useAction();
 
-  async function act(action: typeof confirmFact, factId: string) {
-    setActionError(null);
-    try {
+  function act(action: typeof confirmFact, factId: string) {
+    void run(async () => {
       await action(businessId, factId);
       reload();
-    } catch (err) {
-      setActionError(errorText(err));
-    }
+    });
   }
 
   return (
@@ -48,11 +43,11 @@ export function FactList({ businessId }: { businessId: string }) {
                         <strong className="font-medium">{fact.value}</strong>
                       </span>
                       <span className="flex gap-2">
-                        <Button type="button" size="sm"
+                        <Button type="button" size="sm" disabled={busy}
                           onClick={() => act(confirmFact, fact.fact_id)}>
                           Confirm
                         </Button>
-                        <Button type="button" size="sm" variant="outline"
+                        <Button type="button" size="sm" variant="outline" disabled={busy}
                           onClick={() => act(rejectFact, fact.fact_id)}>
                           Reject
                         </Button>

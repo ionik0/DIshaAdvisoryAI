@@ -11,8 +11,8 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 
 import { listBusinesses } from "@/features/businesses";
-import { errorText } from "@/shared/lib/api";
 import { dateTime, rupees } from "@/shared/lib/format";
+import { useAction } from "@/shared/lib/useAction";
 import { useLoad } from "@/shared/lib/useLoad";
 import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
@@ -143,38 +143,25 @@ function Requests({ businessId, canRequest, onChange }: {
 }) {
   const list = useLoad(`call-requests:${businessId}`, () => getCallRequests(businessId));
   const [note, setNote] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [actionError, setActionError] = useState<string | null>(null);
+  const { busy, error: actionError, run } = useAction();
 
-  async function send(event: React.FormEvent) {
+  function send(event: React.FormEvent) {
     event.preventDefault();
-    setActionError(null);
-    setBusy(true);
-    try {
+    void run(async () => {
       await requestCall(businessId, note);
       setNote("");
       list.reload();
       onChange(); // the number of calls left changed
-    } catch (err) {
-      setActionError(errorText(err));
-    } finally {
-      setBusy(false);
-    }
+    });
   }
 
-  async function cancel(request: CallRequest) {
+  function cancel(request: CallRequest) {
     if (!window.confirm("Cancel this call request? The call goes back to your plan.")) return;
-    setActionError(null);
-    setBusy(true);
-    try {
+    void run(async () => {
       await cancelCallRequest(businessId, request.request_id);
       list.reload();
       onChange();
-    } catch (err) {
-      setActionError(errorText(err));
-    } finally {
-      setBusy(false);
-    }
+    });
   }
 
   return (

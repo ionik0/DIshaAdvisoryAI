@@ -6,10 +6,10 @@
 // so while a file is "reading" the list asks the backend again every few seconds.
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 
 import { dateTime } from "@/shared/lib/format";
-import { errorText } from "@/shared/lib/api";
+import { useAction } from "@/shared/lib/useAction";
 import { useLoad } from "@/shared/lib/useLoad";
 import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
@@ -67,8 +67,7 @@ export function DocumentList({ businessId }: { businessId: string }) {
   const { data, error, loading, reload } = useLoad(
     `documents:${businessId}`, () => getDocuments(businessId),
   );
-  const [busy, setBusy] = useState(false);
-  const [actionError, setActionError] = useState<string | null>(null);
+  const { busy, error: actionError, setError: setActionError, run } = useAction();
   const fileInput = useRef<HTMLInputElement>(null);
 
   const anyReading = data?.documents.some((doc) => doc.status === "reading") ?? false;
@@ -93,33 +92,22 @@ export function DocumentList({ businessId }: { businessId: string }) {
       setActionError("The file is empty.");
       return;
     }
-    setBusy(true);
-    try {
+    await run(async () => {
       const content = await readAsBase64(file);
       await uploadDocument(businessId, file.name, kind, content);
       reload();
-    } catch (err) {
-      setActionError(errorText(err));
-    } finally {
-      setBusy(false);
-      if (fileInput.current) fileInput.current.value = ""; // the same file can be chosen again
-    }
+    });
+    if (fileInput.current) fileInput.current.value = ""; // the same file can be chosen again
   }
 
-  async function remove(doc: UploadedDocument) {
+  function remove(doc: UploadedDocument) {
     if (!window.confirm(`Remove "${doc.file_name}" for good? The board will stop using it.`)) {
       return;
     }
-    setActionError(null);
-    setBusy(true);
-    try {
+    void run(async () => {
       await removeDocument(businessId, doc.document_id);
       reload();
-    } catch (err) {
-      setActionError(errorText(err));
-    } finally {
-      setBusy(false);
-    }
+    });
   }
 
   return (

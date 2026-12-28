@@ -9,8 +9,8 @@ import { type FormEvent, useState } from "react";
 
 import { getCatalogue } from "@/features/plans";
 import { type Allowance, getMyUsage } from "@/features/quotas";
-import { errorText } from "@/shared/lib/api";
 import { agentName, dateTime, groupByDay, timeOnly } from "@/shared/lib/format";
+import { useAction } from "@/shared/lib/useAction";
 import { useLoad } from "@/shared/lib/useLoad";
 import { ArrowRightIcon } from "lucide-react";
 
@@ -54,20 +54,14 @@ function BoardroomCard({ businessId }: { businessId: string }) {
   const catalogue = useLoad("plans", getCatalogue);
   const router = useRouter();
   const [title, setTitle] = useState("");
-  const [startError, setStartError] = useState<string | null>(null);
-  const [sending, setSending] = useState(false);
+  const { busy: sending, error: startError, run } = useAction();
 
-  async function start(event: FormEvent) {
+  function start(event: FormEvent) {
     event.preventDefault();
-    setSending(true);
-    setStartError(null);
-    try {
+    void run(async () => {
       const session = await startSession(businessId, title);
       router.push(`/sessions/${encodeURIComponent(session.chat_id)}`);
-    } catch (err) {
-      setStartError(errorText(err));
-      setSending(false);
-    }
+    }, { keepBusy: true }); // the button stays off while the new session opens
   }
 
   const plan = catalogue.data?.plans.find((p) => p.id === usage.data?.plan);

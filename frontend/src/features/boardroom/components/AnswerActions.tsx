@@ -7,9 +7,9 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
-import { errorText } from "@/shared/lib/api";
 import { CheckIcon, CopyIcon, GitBranchIcon } from "lucide-react";
 
+import { useAction } from "@/shared/lib/useAction";
 import { Button } from "@/shared/ui/button";
 import { ErrorLine } from "@/shared/ui/Status";
 
@@ -22,8 +22,7 @@ type Props = { chatId: string; verdictId: string; text: string };
 export function AnswerActions({ chatId, verdictId, text }: Props) {
   const router = useRouter();
   const [copied, setCopied] = useState(false);
-  const [branching, setBranching] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { busy: branching, error, setError, run } = useAction();
 
   useEffect(() => {
     if (!copied) return;
@@ -41,16 +40,11 @@ export function AnswerActions({ chatId, verdictId, text }: Props) {
     }
   }
 
-  async function branch() {
-    setError(null);
-    setBranching(true);
-    try {
+  function branch() {
+    void run(async () => {
       const session = await branchFromAnswer(chatId, verdictId);
       router.push(`/sessions/${encodeURIComponent(session.chat_id)}`);
-    } catch (err) {
-      setError(errorText(err));
-      setBranching(false);
-    }
+    }, { keepBusy: true }); // the button stays off while the new session opens
   }
 
   return (
