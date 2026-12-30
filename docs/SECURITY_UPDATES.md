@@ -29,6 +29,20 @@ as any security work (CLAUDE.md rules 21-33). File paths are relative to `backen
 | Dependency vulnerability scanning | Not yet (a new tool needs the user's OK). |
 | Infra hardening (CIS) | Not yet (no infra built). |
 
+## 2026-12-26: KB attack tests, and the weaknesses they found
+
+No new packages. File paths are relative to `kb/`.
+
+| Control | What it does | Files | Standards |
+|---|---|---|---|
+| Attack list and live test | Ten attacks on the answer model (direct, Hinglish, and hidden in a page) run against the real model; one that works fails the gate. New tricks are added here first. | `eval/attacks.toml`, `scripts/eval_ask.py` | LLM01; NIST SSDF PW.8 |
+| Questions that instruct the AI | Refused before any search or model call; the founder gets the fixed reply. A narrower list than for files, so ordinary questions about rules or instructions still work. | `app/features/ask/service.py`, `app/core/injection.py` | LLM01 |
+| Web pages that instruct or speak to an AI | The whole page is dropped before ranking (stricter scan than for uploads); only the site's name is logged. | `app/features/websearch/service.py` | LLM01 |
+| Stronger scan (uploads too) | Also catches invisible characters, look-alike letters, phrases split over two lines, and Hinglish. | `app/core/injection.py` | LLM01 |
+| Web and email addresses in answers | Any ending counts, look-alike characters included; checked in linear time, so no text can hold up the service. An address must be in the source the sentence cites; from a web page, and in general guidance, only government sites. | `app/features/ask/check.py` | LLM05 |
+| The prompt stays inside | An answer that repeats six words in a row of the prompt's rules is refused. | `app/features/ask/service.py` | LLM07 |
+| `GET /ready` | Signed like every other route; says only ok or 503. The watcher's emails hold no address, key or data. | `app/main.py`, `scripts/kb_watch.py` | ASVS V16; NIST CSF DE |
+
 ## 2026-12-22: Privacy job reaches the KB; deletion records; reapply after a restore
 
 No new packages. Delete code (Rule 0): both developers review before merge.

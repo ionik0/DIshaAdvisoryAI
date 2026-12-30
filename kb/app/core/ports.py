@@ -79,6 +79,10 @@ EMBEDDING_DIMS = 1024
 class Embedder(ABC):
     """Turns texts into vectors (bge-m3, int8 ONNX)."""
 
+    version: str
+    """Which model file makes the vectors. Stored with each passage (kb_chunks.embed_model), because
+    vectors from different models can't be compared."""
+
     @abstractmethod
     async def embed(self, texts: Sequence[str]) -> list[list[float]]:
         """One EMBEDDING_DIMS-long, normalised vector per text, in the same order."""

@@ -71,7 +71,8 @@ async def test_the_eval_script_runs_end_to_end_with_fake_models(monkeypatch, cap
     passed = await eval_offline.main(None)
     report = capsys.readouterr().out
     assert isinstance(passed, bool)
-    current = next(line for line in reversed(report.splitlines())
-                   if line.startswith(f"gate {eval_offline.GATE:.2f}:"))
-    assert current.endswith("PASS" if passed else "FAIL")
+    groups = [line for line in report.splitlines()
+              if line.startswith(f"gate {eval_offline.GATE:.2f}:")]
+    assert len(groups) == 2  # English and Hinglish, each on its own
+    assert passed == all(line.endswith("PASS") for line in groups)
     assert "misses at the current gate" in report and "off-topic best scores:" in report

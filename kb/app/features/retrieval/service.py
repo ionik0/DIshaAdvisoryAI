@@ -11,8 +11,10 @@ import asyncio
 import datetime as dt
 import hashlib
 import logging
+import time
 from collections.abc import Coroutine
 from dataclasses import dataclass
+from itertools import pairwise
 from typing import Any
 
 from app.core.engines import GATE
@@ -86,25 +88,41 @@ async def _search(
 ) -> _Found:
     """The slow part. It must not use agent_role or top_k: calls that differ in them share it."""
     profile = request.profile
+    marks = [time.perf_counter()]
     vector = (await embedder.embed([request.query]))[0]
+    marks.append(time.perf_counter())
     terms = repository.keyword_terms(request.query)
 
     # Independent round trips run at the same time (Rule 37).
     by_meaning, by_keyword, figure_rows = await asyncio.gather(
         repository.meaning_search(
-            reader, vector, request.business_id, request.include_private, today, candidates),
+            reader, vector, embedder.version, request.business_id, request.include_private, today,
+            candidates),
         repository.keyword_search(
             reader, terms, request.business_id, request.include_private, today, candidates),
         repository.benchmarks(reader, profile.industry, profile.country, today, BENCHMARK_ROWS)
         if request.include_benchmarks else _nothing(),
     )
+    marks.append(time.perf_counter())
 
     scored = await score_candidates(
         reranker, request.query, profile, by_meaning, by_keyword, candidates)
+    marks.append(time.perf_counter())
+    best = max((score for score, _ in scored), default=None)
     scored = [pair for pair in scored if pair[0] >= GATE]
     pages: list[WebPassage] = []
     if web is not None and not ranking.fit(scored, _text, 1):
         pages = await web.find(request.query, reranker, today, request_id)
+    marks.append(time.perf_counter())
+
+    # Where the time went and how good the best match was: a falling best_score over the weeks
+    # means founders ask about things the KB doesn't cover. Never the question itself.
+    embed_ms, db_ms, rerank_ms, web_ms = (
+        round((end - start) * 1000, 1) for start, end in pairwise(marks))
+    log.info("search", extra={
+        "request_id": request_id, "embed_ms": embed_ms, "db_ms": db_ms, "rerank_ms": rerank_ms,
+        "web_ms": web_ms, "best_score": None if best is None else round(best, 4),
+        "passed": len(scored), "web_pages": len(pages), "embed_model": embedder.version})
     return _Found(scored=scored, web=pages, figures=figure_rows)
 
 

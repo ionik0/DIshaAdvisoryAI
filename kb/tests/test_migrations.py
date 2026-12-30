@@ -60,3 +60,8 @@ def test_content_versions_are_matched_by_file() -> None:
     assert "ALTER TABLE kb_chunks ADD (content_key VARCHAR2(120))" in migration
     assert "CREATE INDEX kb_chunks_key_ix ON kb_chunks (content_key, status)" in migration
     assert "ALTER TABLE kb_ingest_log ADD (content_key VARCHAR2(120))" in migration
+
+
+def test_every_vector_must_name_its_model() -> None:
+    migration = next(Path("migrations/versions").glob("*_0005_embed_model.py")).read_text("utf-8")
+    assert "ALTER TABLE kb_chunks ADD (embed_model VARCHAR2(60) NOT NULL)" in migration

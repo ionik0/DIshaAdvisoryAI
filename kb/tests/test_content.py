@@ -37,6 +37,26 @@ def test_eval_set_has_60_to_100_questions_with_real_targets() -> None:
         assert set(question) <= {"text", "expected", "also"}
 
 
+def test_hinglish_questions_are_scored_apart_and_have_real_targets() -> None:
+    questions = tomllib.loads((KB / "eval" / "questions.toml").read_text("utf-8"))["hinglish"]
+    assert len(questions) >= 20
+    for question in questions:
+        assert set(question) <= {"text", "expected", "also"}
+        for file_id in [question["expected"], *question.get("also", [])]:
+            assert (CONTENT / f"{file_id}.md").is_file(), file_id
+
+
+def test_ask_questions_name_real_pages_and_facts() -> None:
+    sets = tomllib.loads((KB / "eval" / "ask.toml").read_text("utf-8"))
+    assert len(sets["question"]) >= 30 and len(sets["no_answer"]) >= 5
+    for question in sets["question"]:
+        assert set(question) == {"text", "pages", "facts"} and question["facts"]
+    for question in sets["question"] + sets["no_answer"]:
+        assert question["pages"]
+        for page in question["pages"]:
+            assert (CONTENT / f"{page}.md").is_file(), page
+
+
 def test_every_faq_has_a_test_question() -> None:
     questions = tomllib.loads((KB / "eval" / "questions.toml").read_text("utf-8"))["question"]
     expected = {q["expected"] for q in questions}

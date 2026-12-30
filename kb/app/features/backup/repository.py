@@ -54,22 +54,24 @@ CHUNKS = Table(
     name="kb_chunks",
     columns=("chunk_id", "source_id", "batch_id", "collection", "title", "text", "embedding",
              "industries", "plans", "agent_roles", "country", "city", "business_id",
-             "published_on", "valid_until", "status", "created_at", "hidden_at", "content_key"),
+             "published_on", "valid_until", "status", "created_at", "hidden_at", "content_key",
+             "embed_model"),
     page="""
 SELECT chunk_id, source_id, batch_id, collection, title, text, embedding, industries, plans,
        agent_roles, country, city, business_id, published_on, valid_until, status, created_at,
-       hidden_at, content_key
+       hidden_at, content_key, embed_model
 FROM kb_chunks WHERE :after IS NULL OR chunk_id > :after
 ORDER BY chunk_id FETCH FIRST :limit ROWS ONLY""",
     keys=(("after", "chunk_id"),),
     insert="""
 INSERT INTO kb_chunks (chunk_id, source_id, batch_id, collection, title, text, embedding,
                        industries, plans, agent_roles, country, city, business_id,
-                       published_on, valid_until, status, created_at, hidden_at, content_key)
+                       published_on, valid_until, status, created_at, hidden_at, content_key,
+                       embed_model)
 VALUES (:v_chunk_id, :v_source_id, :v_batch_id, :v_collection, :v_title, :v_text,
         :v_embedding, :v_industries, :v_plans, :v_agent_roles, :v_country, :v_city,
         :v_business_id, :v_published_on, :v_valid_until, :v_status, :v_created_at,
-        :v_hidden_at, :v_content_key)""",
+        :v_hidden_at, :v_content_key, :v_embed_model)""",
     count="SELECT COUNT(*) AS n FROM kb_chunks",
     times=frozenset({"published_on", "valid_until", "created_at", "hidden_at"}),
     vectors=frozenset({"embedding"}),
@@ -157,7 +159,7 @@ BY_NAME: dict[str, Table] = {table.name: table for table in TABLES}
 PUBLIC_CHUNKS = replace(CHUNKS, page="""
 SELECT chunk_id, source_id, batch_id, collection, title, text, embedding, industries, plans,
        agent_roles, country, city, business_id, published_on, valid_until, status, created_at,
-       hidden_at, content_key
+       hidden_at, content_key, embed_model
 FROM kb_chunks
 WHERE business_id IS NULL AND collection <> 'uploads' AND (:after IS NULL OR chunk_id > :after)
 ORDER BY chunk_id FETCH FIRST :limit ROWS ONLY""")

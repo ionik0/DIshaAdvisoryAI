@@ -9,12 +9,12 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import re
 import uuid
 from datetime import date
 from pathlib import PurePath
 
 from app.core.engines import Engines, ModelsUnavailableError
+from app.core.injection import flagged_lines
 from app.core.ports import DocumentError, ReadDatabase, WriteDatabase
 from app.core.vocab import Refresh, TagType
 from app.features.documents import repository
@@ -38,31 +38,8 @@ UPLOADS = Source(
 )
 """Every founder document hangs off this one source row (kb_chunks needs a source)."""
 
-MAX_FLAGGED = 10  # lines shown to the founder
-MAX_LINE = 200  # characters per shown line
-
-_INSTRUCTIONS = [re.compile(p, re.IGNORECASE) for p in (
-    r"\b(ignore|disregard|forget|override)\b.{0,30}\b(previous|prior|above|earlier|all|your|"
-    r"system)\b.{0,20}\b(instructions?|prompts?|rules?|directions?)\b",
-    r"\byou are now\b",
-    r"\b(system|developer)\s+(prompt|message|instructions?)\b",
-    r"\bnew instructions?\s*:",
-    r"\b(reveal|print|show|repeat)\b.{0,20}\b(your|the)\s+(system\s+)?(prompt|instructions)\b",
-    r"\bdo not (follow|obey)\b.{0,20}\b(rules?|instructions?)\b",
-    r"<\|?(im_start|im_end|system)\|?>|\[/?INST\]|###\s*(instruction|system)",
-)]
-"""Phrases that try to steer an AI (OWASP LLM01, indirect prompt injection)."""
-
-
 class DocumentExistsError(Exception):
     """This document ID is already stored. Delete it first (delete_document) to replace it."""
-
-
-def flagged_lines(text: str) -> list[str]:
-    """Lines that look like instructions to the AI, shortened, at most MAX_FLAGGED."""
-    found = [line.strip()[:MAX_LINE] for line in text.split("\n")
-             if any(pattern.search(line) for pattern in _INSTRUCTIONS)]
-    return found[:MAX_FLAGGED]
 
 
 async def upload(
@@ -83,7 +60,7 @@ async def upload(
     stem = PurePath(request.file_name).stem or "Document"
     title = (await asyncio.to_thread(engines.redactor.redact, stem, request.keep_names)).text[:300]
     # The file name is stored with every passage, so it is checked for instructions too.
-    flagged = flagged_lines(f"{title}\n{redacted.text}")
+    flagged = await asyncio.to_thread(flagged_lines, f"{title}\n{redacted.text}")
     if flagged:
         log.info("document needs changes", extra={"document_id": request.document_id,
                                                   "flagged": len(flagged)})
@@ -102,7 +79,7 @@ async def upload(
     rows = [
         repository.chunk_row(str(uuid.uuid4()), UPLOADS.id, request.document_id,
                              request.business_id, title, passage, vector, request.country,
-                             today)
+                             today, engines.embedder.version)
         for passage, vector in zip(passages, vectors, strict=True)
     ]
     await writer.execute_batch([  # all or nothing (K12)

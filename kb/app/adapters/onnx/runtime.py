@@ -34,6 +34,7 @@ class _OnnxModel:
     def __init__(self, model: Model, models_dir: Path, threads: int) -> None:
         weights = _verified(model, models_dir, "weights")
         tokenizer = _verified(model, models_dir, "tokenizer")
+        self.version = model.version
         self.tokenizer = Tokenizer.from_file(str(tokenizer))
         self.tokenizer.enable_truncation(MAX_TOKENS)
         self.tokenizer.enable_padding()
@@ -60,6 +61,7 @@ class OnnxEmbedder(Embedder):
 
     def __init__(self, model: _OnnxModel) -> None:
         self._model = model
+        self.version = model.version
 
     async def embed(self, texts: Sequence[str]) -> list[list[float]]:
         async with self._model.lock:

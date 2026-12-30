@@ -83,7 +83,8 @@ chat_summaries  (chat_id PK, business_id, summary, embedding VECTOR, updated_at)
 - **Where vectors are:**
   - `kb`: knowledge chunks, schemes, and private client-document chunks, in one `kb_chunks` table
     (text CLOB, tag columns for industry, plan, agent role and place, `VECTOR(1024, FLOAT32)`, Oracle Text index;
-    Disha pages also carry `content_key`, their content file, so a new version replaces the old one). Owned by the `kb/` service; schema in
+    Disha pages also carry `content_key`, their content file, so a new version replaces the old one; `embed_model` names the
+    model that made each vector, and search never mixes two models). Owned by the `kb/` service; schema in
     the KB's migrations (`kb/migrations/`). No vector index until about 50,000
     chunks (exact search is fine below that); then an IVF (neighbor partitions) index.
   - Sessions DB: `chat_summaries.embedding`, for retrieving past sessions of the same business.

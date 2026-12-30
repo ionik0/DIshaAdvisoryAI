@@ -21,10 +21,11 @@ VALUES (:source_id, :name, :url, :licence, :terms_checked_on, :reviewer, :tag_ty
 
 INSERT_CHUNK = """
 INSERT INTO kb_chunks (chunk_id, source_id, batch_id, collection, title, text, embedding,
-    industries, plans, agent_roles, country, city, published_on, valid_until, content_key)
+    industries, plans, agent_roles, country, city, published_on, valid_until, content_key,
+    embed_model)
 VALUES (:chunk_id, :source_id, :batch_id, :collection, :title, :text, :embedding,
     :industries, :plans, :agent_roles, :country, :city, :published_on, :valid_until,
-    :content_key)
+    :content_key, :embed_model)
 """
 
 INSERT_BENCHMARK = """
@@ -168,7 +169,8 @@ def source_row(source: Source) -> Params:
     }
 
 
-def chunk_row(chunk_id: str, batch_id: str, item: Item, text: str, vector: list[float]) -> Params:
+def chunk_row(chunk_id: str, batch_id: str, item: Item, text: str, vector: list[float],
+              embed_model: str) -> Params:
     return {
         "chunk_id": chunk_id, "source_id": item.source, "batch_id": batch_id,
         "collection": item.collection.value, "title": item.title, "text": text,
@@ -176,7 +178,7 @@ def chunk_row(chunk_id: str, batch_id: str, item: Item, text: str, vector: list[
         "industries": _tags(item.industries), "plans": _tags(item.plans),
         "agent_roles": _tags(item.agent_roles), "country": item.country, "city": item.city,
         "published_on": item.published_on, "valid_until": item.valid_until,
-        "content_key": item.key,
+        "content_key": item.key, "embed_model": embed_model,
     }
 
 

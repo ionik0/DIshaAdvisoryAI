@@ -8,11 +8,11 @@
 #   3. docker compose -f deploy/compose.kb.yml build
 #      docker compose -f deploy/compose.kb.yml run --rm models     # 1.1 GB, checked by hash
 #      docker compose -f deploy/compose.kb.yml run --rm migrate    # additive only
-#      docker compose -f deploy/compose.kb.yml up -d kb
+#      docker compose -f deploy/compose.kb.yml up -d kb watch
 #   4. Two lines in root's crontab (server clock in UTC; 2:00 and 2:30 at night in India):
 #      30 20 * * * cd /srv/disha/kb && docker compose -f deploy/compose.kb.yml run --rm daily
 #      0 21 * * *  cd /srv/disha/kb && docker compose -f deploy/compose.kb.yml run --rm backup
-# After a code or content change: git pull, then build and up -d kb again.
+# After a code or content change: git pull, then build and up -d kb watch again.
 #
 # Port 8100 listens on this machine only until KB_BIND_IP is set to VM-B's private tunnel address.
 # Never set it to a public address or 0.0.0.0: Docker opens ports past the server's firewall.
@@ -61,6 +61,16 @@ services:
       timeout: 5s
       retries: 3
       start_period: 180s  # hash-checks and loads both models first
+
+  # Emails when the KB stops answering, and again when it is back. It runs on this server, so it
+  # can't report the whole server being down: the missing Monday email shows that.
+  watch:
+    <<: *hardened
+    restart: unless-stopped
+    mem_limit: 256m
+    cpus: 0.25
+    command: ["python", "scripts/kb_watch.py", "http://kb:8100"]
+    volumes: [*settings]
 
   # Also runs the content commands: run --rm daily python scripts/kb_content.py review
   daily:

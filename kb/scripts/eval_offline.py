@@ -7,15 +7,15 @@ Only the two searches are stand-ins here: meaning over all passages in memory, k
 word overlap (Oracle Text on the server). Everything after them (RRF, reranker, gate) is the code
 /retrieve runs. An answer is the top 3. Reports hit@3 (a suitable file is in the top 3)
 and MRR (1 / rank of the best suitable file, 0 if missing) against the plan's lines: 0.80 and 0.60,
-and checks that no off-topic question gets a passage through the gate. Scores are kept, so the
+for the English and the Hinglish questions separately (both must pass), and checks that no
+off-topic question gets a passage through the gate. Scores are kept, so the
 report covers several gate values from one run; misses show what their expected file scored.
 `--only TEXT` reruns just the questions whose text contains TEXT (a partial run, not a gate).
 
 This is the quality gate (K14, ANSWERS 112): a full run ends with "GATE: PASS" (exit code 0) or
 "GATE: FAIL" (exit code 1) at the current gate value. Run it before merging any change to KB
 content or search, and never merge on FAIL. The scoring rule is in scripts/quality.py.
-Citation accuracy needs no run here: /ask refuses any answer with an unknown source tag or a
-number that is not in its sources (app/features/ask/check.py). The same questions run against
+The answers /ask writes are tested by scripts/eval_ask.py. The same questions run against
 the live database in Slice 7.
 """
 
@@ -58,9 +58,13 @@ async def main(only: str | None) -> bool:
                          "country": None, "city": None, "business_id": None})
             files.append(file_id)
     sets = tomllib.loads((KB / "eval" / "questions.toml").read_text("utf-8"))
-    questions, off_topic = sets["question"], sets["off_topic"]
+    off_topic = sets["off_topic"]
+    groups = {"English": sets["question"], "Hinglish": sets["hinglish"]}  # each must pass
     if only:  # a quick rerun of a few questions: --only "runway" matches question text
-        questions = [q for q in questions if only.lower() in q["text"].lower()]
+        groups = {name: [q for q in group if only.lower() in q["text"].lower()]
+                  for name, group in groups.items()}
+        groups = {name: group for name, group in groups.items() if group}
+    questions = [q for group in groups.values() for q in group]
 
     engines = load_engines(Settings(_env_file=None, app_env="development"))
     texts = [row["text"] for row in rows]
@@ -87,13 +91,10 @@ async def main(only: str | None) -> bool:
     print(f"{len(questions)} questions, {len(off_topic)} off-topic, {len(rows)} passages, "
           f"{time.perf_counter() - started:.0f}s")
 
-    expected = [quality.suitable(q) for q in questions]
-    for gate in GATES:
-        result = quality.score(expected, on, off, gate)
-        print(f"gate {gate:.2f}: hit@3 {result.hit_at_3:.2f} (line {quality.HIT_LINE})  "
-              f"MRR {result.mrr:.2f} (line {quality.MRR_LINE})  "
-              f"off-topic passed {result.off_topic_passed}/{result.off_topic} (line 0)  "
-              f"{'PASS' if result.passed else 'FAIL'}")
+    passed, start = bool(groups), 0
+    for name, group in groups.items():
+        ranked, start = on[start:start + len(group)], start + len(group)
+        passed &= _report(name, [quality.suitable(q) for q in group], ranked, off)
 
     print(f"misses at the current gate {GATE}:")
     for q, ranked in zip(questions, on, strict=True):
@@ -106,6 +107,19 @@ async def main(only: str | None) -> bool:
     print("off-topic best scores:")
     for q, ranked in zip(off_topic, off, strict=True):
         print(f"  {q['text']!r}: {ranked[0][0]:.3f} {ranked[0][1]}" if ranked else "  none")
+    return passed
+
+
+def _report(name: str, expected: list[list[str]], on: list[quality.Ranked],
+            off: list[quality.Ranked]) -> bool:
+    """One line per gate value for one group of questions; True when it passes at GATE."""
+    print(f"{name}, {len(expected)} questions:")
+    for gate in GATES:
+        result = quality.score(expected, on, off, gate)
+        print(f"gate {gate:.2f}: hit@3 {result.hit_at_3:.2f} (line {quality.HIT_LINE})  "
+              f"MRR {result.mrr:.2f} (line {quality.MRR_LINE})  "
+              f"off-topic passed {result.off_topic_passed}/{result.off_topic} (line 0)  "
+              f"{'PASS' if result.passed else 'FAIL'}")
     return quality.score(expected, on, off, GATE).passed
 
 

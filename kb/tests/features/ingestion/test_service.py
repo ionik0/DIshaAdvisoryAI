@@ -182,3 +182,9 @@ async def test_retire_refuses_a_bad_key_and_changes_nothing(key: str) -> None:
     with pytest.raises(service.IngestError):
         await service.retire_item(db, key, reviewer="lead")
     assert db.calls == []
+
+
+async def test_each_passage_remembers_the_model_that_made_its_vector() -> None:
+    db = FakeDatabase()
+    await service.load_batch(db, FakeEmbedder(), REGISTER, [_item()], [], actor="loader")
+    assert db.saved["kb_chunks"][0]["embed_model"] == FakeEmbedder.version

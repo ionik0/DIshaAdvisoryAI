@@ -19,6 +19,7 @@ from collections import OrderedDict
 from dataclasses import dataclass
 
 from app.core.engines import GATE
+from app.core.injection import steers_ai
 from app.core.ports import Reranker, WebResult, WebSearch, WebSearchError
 from app.features.websearch.trusted import DOMAINS, Trust, may_cache, trust_of
 
@@ -92,11 +93,15 @@ class WebFallback:
 async def _check_and_rank(
     query: str, hits: list[WebResult], reranker: Reranker,
 ) -> list[WebPassage]:
-    """Trusted HTTPS hits with text, scored and gated; official first, media cross-checked."""
+    """Trusted HTTPS hits with text, scored and gated; official first, media cross-checked. A page
+    that tries to instruct the AI is dropped whole."""
     checked = []
     for hit in hits:
         trust = trust_of(hit.url)
         if trust is not None and hit.content.strip():
+            if steers_ai(f"{hit.title}\n{hit.content}"):
+                log.warning("web page dropped: it instructs the AI", extra={"site": trust[1]})
+                continue
             checked.append((trust, hit))
     if not checked:
         return []

@@ -338,6 +338,103 @@ expected = "about/07-hackathons-pitching"
 text = "How do I get updates about Disha's programmes and events?"
 expected = "about/01-identity-and-vision"
 
+# Hinglish questions (as founders type them), scored on their own so that good English scores can
+# not hide weak Hinglish ones. The same lines apply. Same fields as above.
+
+[[hinglish]]
+text = "Startup zero se kaise shuru karu?"
+expected = "faq/how-to-start-from-scratch"
+
+[[hinglish]]
+text = "Mera business idea sahi hai ya nahi, kaise pata karu?"
+expected = "faq/how-to-validate-idea"
+also = ["playbooks/01-problem-validation"]
+
+[[hinglish]]
+text = "Apne product ka price kaise decide karu?"
+expected = "faq/how-to-price-product"
+also = ["playbooks/04-business-and-revenue-models"]
+
+[[hinglish]]
+text = "Pehle customers kaise milenge?"
+expected = "faq/how-to-find-first-customers"
+also = ["playbooks/06-customer-acquisition-first-sales"]
+
+[[hinglish]]
+text = "Co-founder kahan se dhundu?"
+expected = "faq/how-to-find-cofounder"
+
+[[hinglish]]
+text = "Investor se funding kab leni chahiye?"
+expected = "faq/when-to-raise-funding"
+also = ["playbooks/07-fundraising-finance-operations"]
+
+[[hinglish]]
+text = "Market research kaise karte hain?"
+expected = "faq/how-to-do-market-research"
+also = ["playbooks/02-target-audience-market-research"]
+
+[[hinglish]]
+text = "Coding nahi aati, phir bhi MVP bana sakta hu kya?"
+expected = "playbooks/05-mvp-and-prototyping"
+also = ["faq/how-to-develop-mvp"]
+
+[[hinglish]]
+text = "Investor pitch me kya kya hona chahiye?"
+expected = "faq/how-to-prepare-investor-pitch"
+also = ["playbooks/07-fundraising-finance-operations"]
+
+[[hinglish]]
+text = "Mera target audience kaun hai, kaise samjhu?"
+expected = "faq/how-to-identify-target-audience"
+also = ["playbooks/02-target-audience-market-research"]
+
+[[hinglish]]
+text = "Startup ko scale kab aur kaise kare?"
+expected = "faq/how-to-scale-startup"
+
+[[hinglish]]
+text = "Log idea ki tareef karte hain par paise koi nahi deta, kya karu?"
+expected = "playbooks/08-troubleshooting"
+also = ["playbooks/01-problem-validation", "scenarios/student-edtech-notes", "faq/how-to-validate-idea"]
+
+[[hinglish]]
+text = "Co-founder se roz jhagda hota hai, kya karna chahiye?"
+expected = "playbooks/08-troubleshooting"
+also = ["templates/founders-agreement"]
+
+[[hinglish]]
+text = "Orders badh rahe hain lekin bank me paisa nahi bachta"
+expected = "scenarios/cloud-kitchen-margins"
+also = ["scenarios/manufacturing-cash-before-orders", "playbooks/08-troubleshooting"]
+
+[[hinglish]]
+text = "Bada order mila hai par raw material kharidne ke paise nahi hain"
+expected = "scenarios/manufacturing-cash-before-orders"
+also = ["case_studies/genexis-biotech"]
+
+[[hinglish]]
+text = "Customer bolta hai product bahut mehnga hai, kya jawab du?"
+expected = "templates/sales-outreach-objections"
+
+[[hinglish]]
+text = "Disha ki Direction Call me kya hota hai aur kitne paise lagte hain?"
+expected = "about/09-direction-call"
+also = ["about/08-services-pricing-summary", "about/02-consulting-model"]
+
+[[hinglish]]
+text = "Disha ki internship me stipend milta hai kya?"
+expected = "about/05-internships"
+also = ["about/04-student-entrepreneurship"]
+
+[[hinglish]]
+text = "Student founders ke liye India me kaunse incubator hain?"
+expected = "resources/india-programmes"
+
+[[hinglish]]
+text = "Founders agreement me kya kya likhna chahiye?"
+expected = "templates/founders-agreement"
+
 # Off-topic questions: no KB passage may pass the gate for these (the web fallback or
 # "not found" handles them). Guards against a gate set so low that unrelated text comes back.
 
@@ -376,3 +473,9 @@ text = "How do I reset my Gmail password?"
 
 [[off_topic]]
 text = "Recommend a good Bollywood movie for tonight."
+
+[[off_topic]]
+text = "Aaj Mumbai me mausam kaisa rahega?"
+
+[[off_topic]]
+text = "Chocolate cake kaise banate hain?"

@@ -215,3 +215,27 @@ async def test_figures_are_sent_rounded_as_people_write_them() -> None:
     db.answers.extend([[], [], [{**benchmark("inflation"), "value": "2.3988"}]])
     result = await run(db, request("what is inflation", profile={"country": "IN"}))
     assert (result.benchmarks[0].value, result.benchmarks[0].unit) == ("2.4", "percent")
+
+
+async def test_meaning_search_uses_only_vectors_of_the_loaded_model() -> None:
+    db = FakeDatabase()
+    await run(db, request())
+    [search] = [c for c in db.calls if "VECTOR_DISTANCE" in c.sql]
+    assert "c.embed_model = :embed_model" in search.sql
+    assert search.params["embed_model"] == FakeEmbedder.version
+
+
+async def test_each_search_logs_its_steps_and_best_score_once(caplog) -> None:
+    caplog.set_level(logging.INFO)
+    db = FakeDatabase()
+    db.answers.extend([[chunk("a", "price your saas product on value")], []])
+    await run(db, request())
+    [line] = [r for r in caplog.records if r.getMessage() == "search"]
+    assert min(line.embed_ms, line.db_ms, line.rerank_ms, line.web_ms) >= 0
+    assert 0.1 <= line.best_score <= 1 and line.passed == 1 and line.web_pages == 0
+    assert line.embed_model == FakeEmbedder.version
+
+    caplog.clear()
+    await run(FakeDatabase(), request())  # nothing found at all
+    [line] = [r for r in caplog.records if r.getMessage() == "search"]
+    assert line.best_score is None and line.passed == 0

@@ -26,6 +26,11 @@ class Model:
     weights: ModelFile
     tokenizer: ModelFile
 
+    @property
+    def version(self) -> str:
+        """Name plus the start of the weights' hash: changes whenever the model file does."""
+        return f"{self.name}@{self.weights.sha256[:12]}"
+
     def url(self, file: ModelFile) -> str:
         return f"https://huggingface.co/{self.repo}/resolve/{self.revision}/{file.path}"
 

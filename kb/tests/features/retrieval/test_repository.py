@@ -39,7 +39,7 @@ def test_keyword_terms_are_capped_and_deduplicated() -> None:
 @pytest.mark.anyio
 async def test_private_rows_are_not_asked_for_unless_requested() -> None:
     db = FakeDatabase()
-    await repository.meaning_search(db, [0.1] * 4, "biz1", False, TODAY)
+    await repository.meaning_search(db, [0.1] * 4, "m@1", "biz1", False, TODAY)
     await repository.keyword_search(db, "{gst}", "biz1", True, TODAY)
     assert db.calls[0].params["business_id"] is None
     assert db.calls[1].params["business_id"] == "biz1"
