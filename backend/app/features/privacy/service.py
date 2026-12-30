@@ -4,7 +4,8 @@ A founder can delete one business or their whole account (docs/ANSWERS.md, rows 
 1. delete_business() / delete_account(): the data is hidden at once. Every list and the board
    already skip rows marked deleted, and a deleted account can't use the app (consent refuses it).
 2. Until GRACE_DAYS (30) have passed, Disha can bring it back on request (restore_business(),
-   restore_account(), run from the command line in purge.py).
+   restore_account(), run from the command line in purge.py or the admin Deletions page, which
+   also lists what is waiting: waiting()).
 3. purge(): the deletion job removes the rows for good, in every database: the sessions DB
    (messages, verdicts, agent outputs) and Alpha (usage, facts, sessions list, business; for an
    account also quotas, consent records and the user row). It also deletes the Clerk sign-in
@@ -53,6 +54,8 @@ from app.features.privacy.models import (
     PurgeRefusedError,
     PurgeReport,
     ReapplyReport,
+    RestoreResult,
+    WaitingDeletion,
 )
 from app.features.sessions import service as sessions
 from app.features.users import service as users
@@ -65,12 +68,15 @@ __all__ = [
     "PurgeRefusedError",
     "PurgeReport",
     "ReapplyReport",
+    "RestoreResult",
+    "WaitingDeletion",
     "delete_account",
     "delete_business",
     "purge",
     "reapply",
     "restore_account",
     "restore_business",
+    "waiting",
 ]
 
 log = logging.getLogger(__name__)
@@ -188,32 +194,39 @@ async def restore_business(
     kb: KnowledgeBase | None,
     kb_required: bool,
     now: datetime | None = None,
-) -> str:
-    """Bring back a deleted business, in the KB first, then in Alpha. Returns a short result for
-    the person running it. kb_required (production) refuses to restore without the KB."""
+) -> RestoreResult:
+    """Bring back a deleted business, in the KB first, then in Alpha. The result says whether it
+    was restored, with a short message for the person running it. kb_required (production)
+    refuses to restore without the KB."""
     now = now or datetime.now(UTC)
     alpha = databases.get("alpha")
     row = await repository.get_deleted_business(alpha, business_id)
     if row is None:
-        return "Not found, or not deleted."
+        return RestoreResult(False, "Not found, or not deleted.")
+    owner = row["user_id"]
     if row["owner_deleted_at"] is not None:
-        return "The owner's account is deleted too: restore the account instead."
-    too_late = f"Too late: it was deleted more than {GRACE_DAYS} days ago."
+        return RestoreResult(
+            False, "The owner's account is deleted too: restore the account instead.", owner
+        )
+    too_late = RestoreResult(
+        False, f"Too late: it was deleted more than {GRACE_DAYS} days ago.", owner
+    )
     if row["deleted_at"] < _cutoff(now):
         return too_late
     if kb is None and kb_required:
-        return _NO_KB
+        return RestoreResult(False, _NO_KB, owner)
     if kb is not None:
         try:
             await kb.restore_business(business_id)
         except KnowledgeBaseError:
             log.warning("restore stopped: the kb did not answer")
-            return _KB_DOWN
+            return RestoreResult(False, _KB_DOWN, owner)
     if await repository.restore_business(alpha, business_id, _cutoff(now), now) == 0:
         await _hide_in_kb(kb, [business_id])  # the grace period ended just now: hide it again
         return too_late
     log.info("business restored")
-    return "Restored." if kb is not None else "Restored." + _KB_SKIPPED
+    message = "Restored." if kb is not None else "Restored." + _KB_SKIPPED
+    return RestoreResult(True, message, owner)
 
 
 async def restore_account(
@@ -223,19 +236,22 @@ async def restore_account(
     kb: KnowledgeBase | None,
     kb_required: bool,
     now: datetime | None = None,
-) -> str:
+) -> RestoreResult:
     """Bring back a deleted account and the businesses deleted with it: their KB files first,
     then Alpha. If the KB fails for any of them, Alpha is not changed and Disha tries again."""
     now = now or datetime.now(UTC)
     alpha = databases.get("alpha")
     row = await repository.get_deleted_user(alpha, user_id)
     if row is None:
-        return "Not found, or not deleted."
+        return RestoreResult(False, "Not found, or not deleted.")
     deleted_at = row["deleted_at"]
+    too_late = RestoreResult(
+        False, f"Too late: it was deleted more than {GRACE_DAYS} days ago.", user_id
+    )
     if deleted_at < _cutoff(now):
-        return f"Too late: it was deleted more than {GRACE_DAYS} days ago."
+        return too_late
     if kb is None and kb_required:
-        return _NO_KB
+        return RestoreResult(False, _NO_KB, user_id)
     if kb is not None:
         business_ids = await repository.businesses_deleted_with(
             alpha, user_id, deleted_at, MAX_BUSINESSES_PER_ACCOUNT
@@ -245,11 +261,40 @@ async def restore_account(
         _raise_unexpected(results)
         if any(isinstance(result, KnowledgeBaseError) for result in results):
             log.warning("restore stopped: the kb did not answer")
-            return _KB_DOWN
+            return RestoreResult(False, _KB_DOWN, user_id)
     count = await repository.restore_account(alpha, user_id, deleted_at, _cutoff(now), now)
+    if count is None:
+        return too_late  # the grace period ended just now (the job deletes the KB files with
+        # the account)
     log.info("account restored", extra={"businesses": count})
-    result = f"Restored, with {count} businesses."
-    return result if kb is not None else result + _KB_SKIPPED
+    message = f"Restored, with {count} businesses."
+    return RestoreResult(True, message if kb is not None else message + _KB_SKIPPED, user_id)
+
+
+async def waiting(
+    databases: Databases, accounts: bool, offset: int, limit: int, now: datetime | None = None
+) -> list[WaitingDeletion]:
+    """Deleted accounts (with the businesses deleted with them), or businesses deleted on their
+    own, soonest removed first (admin Deletions page). Read only."""
+    now = now or datetime.now(UTC)
+    cutoff = _cutoff(now)
+    rows = await repository.waiting(databases.get("alpha"), accounts, offset, limit)
+    out = []
+    for row in rows:
+        deleted_at = row["deleted_at"]
+        out.append(
+            WaitingDeletion(
+                kind="account" if accounts else "business",
+                user_id=row["user_id"],
+                business_id=None if accounts else row["business_id"],
+                business_name=None if accounts else row["name"],
+                businesses=int(row["businesses"]) if accounts else 0,
+                deleted_at=deleted_at,
+                removed_after=deleted_at + timedelta(days=GRACE_DAYS),
+                can_restore=deleted_at >= cutoff,
+            )
+        )
+    return out
 
 
 # --- the deletion job -------------------------------------------------------------------------
@@ -405,6 +450,8 @@ async def _purge_account(
 
     unlinked = await repository.unlink_payments(alpha, user_id)
     report.add_rows("plan_orders (person removed)", unlinked)
+    unlinked = await repository.unlink_admin_activity(alpha, user_id)
+    report.add_rows("admin_activity (person removed)", unlinked)
 
     # The sign-in account before our user row: if Clerk fails, the user row stays as the
     # reminder and the next run tries again.

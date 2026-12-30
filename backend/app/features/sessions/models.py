@@ -72,6 +72,17 @@ class SessionWithMessages(BaseModel):
     messages: list[MessageOut]
 
 
+class BranchCopy(BaseModel):
+    """Messages copied into a new session that has no Alpha row yet (internal: the verdicts
+    feature makes branches). `message_ids` maps each copied message's old ID to its new one."""
+
+    model_config = ConfigDict(frozen=True)
+
+    chat_id: str
+    messages_db: str
+    message_ids: dict[str, str]
+
+
 class ChatRef(BaseModel):
     """A session the signed-in founder owns, and where its messages are. Internal: the
     boardroom gets one from get_chat() and passes it back to add_message()."""

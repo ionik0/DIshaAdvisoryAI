@@ -7,6 +7,7 @@ from typing import Annotated, Any
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
+from app.features.agents.config import FINDING_LIST_LIMITS
 from app.features.calculators.service import CalcResult
 from app.features.plans.service import AgentRole
 
@@ -29,15 +30,21 @@ class CalculationRequest(BaseModel):
 
 
 class AgentFinding(BaseModel):
-    """The only shape an agent may answer with. Anything else is rejected (rule 19, LLM05)."""
+    """The only shape an agent may answer with. Anything else is rejected (rule 19, LLM05).
+
+    service._fit_limits() cuts over-long lists first, so the list limits here are a backstop."""
 
     model_config = ConfigDict(extra="forbid")
 
     summary: str = Field(min_length=1, max_length=800)
-    points: list[Short] = Field(default_factory=list, max_length=6)
-    risks: list[Short] = Field(default_factory=list, max_length=4)
-    calculations: list[CalculationRequest] = Field(default_factory=list, max_length=4)
-    questions_for_founder: list[Short] = Field(default_factory=list, max_length=3)
+    points: list[Short] = Field(default_factory=list, max_length=FINDING_LIST_LIMITS["points"])
+    risks: list[Short] = Field(default_factory=list, max_length=FINDING_LIST_LIMITS["risks"])
+    calculations: list[CalculationRequest] = Field(
+        default_factory=list, max_length=FINDING_LIST_LIMITS["calculations"]
+    )
+    questions_for_founder: list[Short] = Field(
+        default_factory=list, max_length=FINDING_LIST_LIMITS["questions_for_founder"]
+    )
     confidence: Confidence
 
 

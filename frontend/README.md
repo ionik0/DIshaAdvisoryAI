@@ -2,8 +2,12 @@
 
 A Next.js frontend (TypeScript, App Router) for trying the backend on your own computer. It uses
 shadcn/ui components with Tailwind CSS v4, styled in the Swiss style (black and white, cream bands,
-Helvetica, square corners), a left sidebar, and a light/dark button in the top bar. Page content is still
-the development version, not the final design.
+Helvetica, square corners, one signal red), a left sidebar, and a light/dark button in the top bar.
+Every page has its final design (2026-12-25, docs/SCREENS.md "Design rules"); the privacy and terms pages
+wait for Disha's text (docs/QUESTIONS_FOR_LATER.md, 23).
+
+Sign-in uses our own pages, `/sign-in` and `/sign-up`, with Clerk's form inside (set in `proxy.ts` and
+`AuthProvider.tsx`, so no extra setting is needed).
 
 ## Run it
 
@@ -55,17 +59,19 @@ If `pnpm` fails with "Cannot find matching keyid", your corepack is too old. Use
 | `/plans` | Your plan and tokens, buying a plan or tokens, turning autopay off, then the plan table, services and tokens | only for your plan and buying |
 | `/plans/paid/[id]` | Where Razorpay sends you back: checks the payment every 3 seconds, about 10 times | yes, and the Razorpay keys |
 | `/businesses` | Consent screen, your businesses, New Business form | yes |
-| `/businesses/[id]` | One business: its sessions, its facts (confirm or reject), and "Delete this business" (type its name) | yes |
-| `/sessions/[id]` | Messages, ask the board with live progress, the verdict | yes, and `GROQ_API_KEY` |
-| `/usage` | Sessions and quick tasks used and left, fair use today | yes, and Redis |
+| `/businesses/[id]` | One business: its sessions, its facts (confirm or reject), "Your files" (paid plans: upload, status, flagged lines, remove; checks every 5 s while a file is being read), and "Delete this business" (type its name) | yes, and `KB_URL` for files |
+| `/sessions/[id]` | Messages, ask the board with live progress, the verdict, Helpful / Wrong buttons (optional note after Wrong), Copy, and Make a branch (opens a new session copied up to that answer) | yes, and `GROQ_API_KEY` |
+| `/usage` | Sessions, deep research and consultant calls used and left (Pro: sessions carried over, and the standard-models note), fair use today | yes, and Redis |
+| `/call` | Personalised Call: Disha's contact (Call turns on once the number is set), the plan's included calls left, request a call for a business with an optional note, cancel an open request, and the Topmate link for extra calls | yes |
 | `/account` | Delete my account (type DELETE). No consent needed | yes |
 
 ## Structure
 
 Vertical slices, like the backend: `src/features/<feature>/` holds `api.ts` (calls to the backend),
 `types.ts`, `components/` and `index.ts` (the only file other code may import). `src/app/` has thin
-pages only. `src/shared/` has code used by two or more features (`lib/api.ts`, `lib/useLoad.ts`,
-`lib/format.ts`, `lib/utils.ts`, `ui/Status.tsx`, `ui/Field.tsx`, and the shadcn components in lower-case
+pages only. `src/shared/` has code used by two or more features (`lib/api.ts`, `lib/useLoad.ts` for
+loading data, `lib/useAction.ts` for a button or form that changes something: busy state, error
+message, and a guard against a double click; `lib/format.ts`, `lib/utils.ts`, `ui/Status.tsx`, `ui/Field.tsx`, and the shadcn components in lower-case
 files such as `ui/button.tsx` and `ui/sidebar.tsx`). `src/features/shell/` is the frame around every page:
 the sidebar, the theme provider and the light/dark button. The colours, fonts and Swiss rules are in
 `src/app/globals.css`. `src/features/auth/` wraps the app in Clerk and hands its

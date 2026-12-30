@@ -1,7 +1,9 @@
 """Security and request logging for every HTTP request, plus safe error responses.
 
-``SecurityMiddleware`` is one thin layer (added once in app/main.py). For each request it:
-1. rejects a body that is too large (413) or a body sent without a length (411),
+``SecurityMiddleware`` is one thin layer, added by install() to both apps (the founders' API in
+app/main.py and the admin API in app/admin_main.py). For each request it:
+1. rejects a body that is too large (413) or a body sent without a length (411); only a file
+   upload (POST to UPLOAD_PATH) may be larger, up to UPLOAD_MAX_BODY_BYTES,
 2. gives the request an ID, sent back in the X-Request-ID header,
 3. adds security headers to every response, errors included,
 4. turns an unexpected error into a plain 500 with the request ID, never internal details,
@@ -12,14 +14,25 @@ It never logs bodies, query strings, headers or IP addresses, so no personal dat
 from __future__ import annotations
 
 import logging
+import re
 import time
 import uuid
 
-from fastapi import Request
+from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.datastructures import MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
+
+from app.core.config import Settings
+from app.core.db import DatabaseUnavailableError
+from app.core.ports import (
+    AccountDirectoryError,
+    CountersUnavailableError,
+    LLMBusyError,
+    LLMError,
+)
 
 log = logging.getLogger(__name__)
 
@@ -40,6 +53,11 @@ _HSTS = {"Strict-Transport-Security": "max-age=63072000; includeSubDomains"}
 
 # Methods that carry a body and must say how long it is.
 _BODY_METHODS = frozenset({"POST", "PUT", "PATCH"})
+
+# The one route that takes a file: a founder's document as base64 JSON (uploads feature). A
+# 10 MB file is 13,981,016 base64 characters; the rest is room for the other JSON fields.
+UPLOAD_PATH = re.compile(r"^/api/businesses/[0-9a-f]{32}/documents$")
+UPLOAD_MAX_BODY_BYTES = 14_200_000
 
 
 def _error(status: int, detail: str, request_id: str) -> JSONResponse:
@@ -120,7 +138,10 @@ class SecurityMiddleware:
             return None
         if not length.isdigit():
             return 400, "Invalid Content-Length header."
-        if int(length) > self.max_body_bytes:
+        limit = self.max_body_bytes
+        if scope["method"] == "POST" and UPLOAD_PATH.match(scope["path"]):
+            limit = max(limit, UPLOAD_MAX_BODY_BYTES)
+        if int(length) > limit:
             return 413, "Request body is too large."
         return None
 
@@ -184,3 +205,30 @@ async def service_unavailable(request: Request, exc: Exception) -> JSONResponse:
     request_id = request.state.request_id
     log.warning("service unavailable", extra={"request_id": request_id, "reason": str(exc)})
     return _error(503, "Service temporarily unavailable.", request_id)
+
+
+def install(api: FastAPI, settings: Settings) -> None:
+    """Add the CORS rule, SecurityMiddleware and the error handlers to an app. Both apps call
+    this, so they share one set of protections and nothing is set up twice (rule 28)."""
+    # The last middleware added is the outermost, so SecurityMiddleware sees every request first.
+    if settings.cors_origins:
+        api.add_middleware(
+            CORSMiddleware,
+            allow_origins=settings.cors_origins,
+            allow_methods=["GET", "POST"],
+            allow_headers=["Authorization", "Content-Type"],
+            max_age=600,  # browsers cache the preflight for 10 minutes: fewer round trips
+        )
+    api.add_middleware(
+        SecurityMiddleware,
+        max_body_bytes=settings.max_body_bytes,
+        production=settings.is_production,
+    )
+    api.add_exception_handler(RequestValidationError, validation_error)
+    api.add_exception_handler(DatabaseUnavailableError, service_unavailable)
+    api.add_exception_handler(CountersUnavailableError, service_unavailable)
+    api.add_exception_handler(LLMBusyError, service_unavailable)
+    api.add_exception_handler(LLMError, service_unavailable)
+    api.add_exception_handler(AccountDirectoryError, service_unavailable)  # Clerk down (admin)
+    api.add_exception_handler(NotSignedInError, not_signed_in)
+    api.add_exception_handler(ApiError, api_error)

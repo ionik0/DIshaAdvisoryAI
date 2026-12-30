@@ -19,10 +19,10 @@ import { getCatalogue } from "../api";
 import type { Plan } from "../types";
 
 const BILLING: Record<Plan["billing"], string> = {
-  none: "",
-  one_time: "one-time",
-  monthly_autopay: "a month",
-  yearly: "once",
+  none: "free, no payment",
+  one_time: "one payment",
+  monthly_autopay: "a month, autopay",
+  yearly: "one payment",
 };
 
 const REFILL: Record<Plan["refill"], string> = {
@@ -32,8 +32,26 @@ const REFILL: Record<Plan["refill"], string> = {
   monthly: "a month",
 };
 
-function price(plan: Plan): string {
-  let text = `${rupees(plan.price_inr)} ${BILLING[plan.billing]}`.trim();
+// What each model tier runs on (backend: agents/config.py and boardroom/config.py; the Free plan
+// runs on Groq's free models, paid plans on Claude through Amazon Bedrock in India).
+const MODELS: Record<Plan["models"], string> = {
+  free: "Free models",
+  better: "Claude Sonnet 5",
+  premium: "Claude Opus 5 (Strategist) and Sonnet 5",
+  standard: "Claude Haiku 4.5", // Pro's sessions after the month's premium ones (never listed)
+};
+
+// Board sessions, plus what happens when they run out on Pro.
+function sessions(plan: Plan): string {
+  const text = count(plan.board_sessions, plan.refill);
+  return plan.when_used_up === "unlimited_standard"
+    ? `${text}, then unlimited on standard models (fair use)`
+    : text;
+}
+
+// The small line under a plan's price: how it is paid and how long it lasts.
+function priceNote(plan: Plan): string {
+  let text = BILLING[plan.billing];
   if (plan.expires_after_months) {
     text += `, valid ${plan.expires_after_months} months`;
     if (plan.expires_after_extra_days) text += ` + ${plan.expires_after_extra_days} days`;
@@ -42,9 +60,13 @@ function price(plan: Plan): string {
   return text;
 }
 
+function yesNo(value: boolean): string {
+  return value ? "✓" : "–";
+}
+
 function count(value: number | null, refill: Plan["refill"]): string {
   if (value === null) return "unlimited (fair use)";
-  if (value === 0) return "-";
+  if (value === 0) return "–";
   return `${value} ${REFILL[refill]}`.trim();
 }
 
@@ -63,30 +85,31 @@ export function PlanTable() {
       <Table className="min-w-[56rem] text-sm">
           <TableHeader>
             <TableRow className="hover:bg-transparent">
-              <TableHead className="w-44" />
+              <TableHead className="sticky left-0 z-10 w-44 bg-background" />
               {data.plans.map((plan) => (
-                <TableHead key={plan.id} className="h-auto py-4 align-bottom normal-case tracking-normal">
-                  <span className="block text-lg font-light tracking-[-0.01em] text-foreground">
-                    {plan.name}
-                  </span>
+                <TableHead key={plan.id} className="h-auto py-5 align-bottom normal-case tracking-normal">
                   {plan.label && (
-                    <span className="eyebrow mt-1 block text-[0.6875rem]">{plan.label}</span>
+                    <span className="eyebrow mb-2 block text-[0.6875rem]">{plan.label}</span>
                   )}
+                  <span className="block text-lg font-medium text-foreground">{plan.name}</span>
+                  <span className="num mt-1 block text-3xl font-light tracking-[-0.01em] text-foreground">
+                    {rupees(plan.price_inr)}
+                  </span>
+                  <span className="mt-1 block min-h-8 text-xs font-normal text-muted-foreground">
+                    {priceNote(plan)}
+                  </span>
                 </TableHead>
               ))}
             </TableRow>
           </TableHeader>
           <TableBody>
-            <Row label="Price" plans={data.plans} cell={price} />
             <Row label="Board" plans={data.plans}
               cell={(p) => p.agents.map(agentName).join(", ")} />
-            <Row label="Models" plans={data.plans} cell={(p) => p.models} />
+            <Row label="Models" plans={data.plans} cell={(p) => MODELS[p.models]} />
             <Row label="Board sessions" plans={data.plans}
-              cell={(p) => count(p.board_sessions, p.refill)} />
+              cell={sessions} />
             <Row label="Deep research" plans={data.plans}
               cell={(p) => count(p.deep_research, p.refill)} />
-            <Row label="Quick tasks" plans={data.plans}
-              cell={(p) => count(p.quick_tasks, p.quick_tasks_refill)} />
             <Row label="Consultant calls" plans={data.plans}
               cell={(p) => (p.calls === 0
                 ? `${rupees(data.extra_call_inr)} each (${rupees(data.extra_call_promo_inr)} with a promo code)`
@@ -94,10 +117,13 @@ export function PlanTable() {
             <Row label="Ad images" plans={data.plans} cell={(p) => count(p.ad_images, p.refill)} />
             <Row label="Team seats" plans={data.plans} cell={(p) => String(p.seats)} />
             <Row label="Unused sessions carry over" plans={data.plans}
-              cell={(p) => (p.carry_over_sessions ? `up to ${p.carry_over_sessions}` : "-")} />
+              cell={(p) => (p.carry_over_sessions
+                ? `up to ${p.carry_over_sessions}, to the next month only` : "–")} />
             <Row label="Discussion round" plans={data.plans}
-              cell={(p) => (p.discussion_round ? "yes" : "no")} />
-            <Row label="Extras" plans={data.plans} cell={(p) => p.extras.join("; ") || "-"} />
+              cell={(p) => yesNo(p.discussion_round)} />
+            <Row label="Upload your own files" plans={data.plans}
+              cell={(p) => yesNo(p.document_upload)} />
+            <Row label="Extras" plans={data.plans} cell={(p) => p.extras.join("; ") || "–"} />
           </TableBody>
       </Table>
 
@@ -153,9 +179,10 @@ function Row({ label, plans, cell }: {
 }) {
   return (
     <TableRow>
-      <TableHead scope="row" className="h-auto py-3 align-top">{label}</TableHead>
+      {/* The row label stays in view while the table scrolls sideways on a phone. */}
+      <TableHead scope="row" className="sticky left-0 z-10 h-auto bg-background py-3 align-top">{label}</TableHead>
       {plans.map((plan) => (
-        <TableCell key={plan.id}>{cell(plan)}</TableCell>
+        <TableCell key={plan.id} className="num align-top whitespace-normal">{cell(plan)}</TableCell>
       ))}
     </TableRow>
   );

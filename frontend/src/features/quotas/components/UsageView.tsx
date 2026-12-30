@@ -2,6 +2,7 @@
 
 // What the founder has used and has left on their plan.
 
+import { getCatalogue } from "@/features/plans";
 import { dateTime } from "@/shared/lib/format";
 import { useLoad } from "@/shared/lib/useLoad";
 import { ErrorLine, Loading } from "@/shared/ui/Status";
@@ -15,16 +16,24 @@ import {
 } from "@/shared/ui/table";
 
 import { getMyUsage } from "../api";
-import type { Kind } from "../types";
+import type { Allowance, Kind } from "../types";
 
 const KIND_TEXT: Record<Kind, string> = {
   board_session: "Board sessions",
   deep_research: "Deep research",
-  quick_task: "Quick tasks",
+  call: "Consultant calls",
 };
+
+// What the "Left" cell says. On Pro, used-up sessions go on with standard models.
+function leftText(a: Allowance): string {
+  if (a.limit === 0) return "not in your plan";
+  if (a.left === 0 && a.standard_after) return "0, now on standard models";
+  return String(a.left);
+}
 
 export function UsageView() {
   const { data, error, loading } = useLoad("usage", getMyUsage);
+  const catalogue = useLoad("plans", getCatalogue); // for the plan's name; its ID shows until then
   if (loading && !data) return <Loading />;
   if (error) return <ErrorLine text={error} />;
   if (!data) return null;
@@ -33,7 +42,9 @@ export function UsageView() {
     <>
       <div className="mb-10">
         <p className="eyebrow">Your plan</p>
-        <p className="mt-2 text-3xl font-light tracking-[-0.01em]">{data.plan}</p>
+        <p className="mt-2 text-3xl font-light tracking-[-0.01em]">
+          {catalogue.data?.plans.find((plan) => plan.id === data.plan)?.name ?? data.plan}
+        </p>
         {data.plan_ends_at && (
           <p className="mt-1 text-sm text-muted-foreground">Until {dateTime(data.plan_ends_at)}</p>
         )}
@@ -64,7 +75,12 @@ export function UsageView() {
               </TableHead>
               <TableCell className="tabular-nums">{a.used}</TableCell>
               <TableCell>
-                {a.limit === 0 ? "not in your plan" : (a.left ?? "unlimited (fair use)")}
+                {leftText(a)}
+                {a.carried_over > 0 && (
+                  <span className="block text-xs text-muted-foreground">
+                    includes {a.carried_over} carried over from last month
+                  </span>
+                )}
               </TableCell>
               <TableCell className="text-muted-foreground">
                 {a.refills_at ? dateTime(a.refills_at) : "-"}

@@ -101,3 +101,33 @@ def test_figures_are_collected_once_across_agents():
 def test_figures_note_is_empty_without_figures():
     assert knowledge.figures_note([]) == ""
     assert "[Benchmark figures: Sample Source, Jan 2026]" in knowledge.figures_note([FIGURE])
+
+
+def _passage(label, chunk_id):
+    return KbPassage(label=label, chunk_id=chunk_id, text="SAMPLE", indicative=False)
+
+
+ID_A = "11111111-1111-4111-8111-111111111111"
+ID_B = "22222222-2222-4222-9222-222222222222"
+
+
+def test_cited_chunks_are_those_whose_tag_is_in_the_answer():
+    found = [
+        KbResult(passages=(_passage("[Guides: A, Jan 2026]", ID_A),
+                           _passage("[Guides: B, Feb 2026]", ID_B))),
+        KbResult(passages=(_passage("[Guides: A, Jan 2026]", ID_A),)),  # found twice: kept once
+    ]
+    answer = "Register early [Guides: A, Jan 2026]."
+    assert knowledge.cited_chunk_ids(found, answer) == [ID_A]
+
+
+def test_cited_chunks_are_capped_and_ids_the_kb_would_refuse_are_left_out():
+    many = tuple(
+        _passage(f"[Guides: S{n}, Jan 2026]", f"{n:08x}-1111-4111-8111-111111111111")
+        for n in range(12)
+    )
+    odd = _passage("[Guides: Odd, Jan 2026]", "c1")  # not a UUID: the KB would answer 422
+    answer = " ".join(p.label for p in (*many, odd))
+    cited = knowledge.cited_chunk_ids([KbResult(passages=(*many, odd))], answer)
+    assert len(cited) == knowledge.MAX_CITED == 10
+    assert "c1" not in cited

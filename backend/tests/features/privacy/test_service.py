@@ -165,6 +165,11 @@ def test_account_deletion_needs_the_word_delete():
 # --- restore ----------------------------------------------------------------------------------
 
 
+def _alone(deleted_at):
+    """A deleted business whose owner's account is not deleted."""
+    return {"user_id": "user_abc", "deleted_at": deleted_at, "owner_deleted_at": None}
+
+
 async def _restore_business(world):
     return await service.restore_business(world.databases, BID, now=NOW, **world.with_kb)
 
@@ -174,21 +179,27 @@ async def _restore_account(world):
 
 
 async def test_restore_business_inside_the_grace_period(world):
-    world.alpha.answers.extend([{"deleted_at": RECENTLY, "owner_deleted_at": None}, 1])
-    assert await _restore_business(world) == "Restored."
+    world.alpha.answers.extend([_alone(RECENTLY), 1])
+    result = await _restore_business(world)
+    assert result.restored and result.message == "Restored."
+    assert result.user_id == "user_abc"  # the owner, for the admin activity log
     update = world.alpha.calls[1]
     assert update.sql.startswith("UPDATE businesses SET deleted_at = NULL")
     assert update.params["cutoff"] == CUTOFF
 
 
 async def test_restore_business_too_late(world):
-    world.alpha.answers.extend([{"deleted_at": LONG_AGO, "owner_deleted_at": None}, 0])
-    assert "Too late" in await _restore_business(world)
+    world.alpha.answers.extend([_alone(LONG_AGO), 0])
+    result = await _restore_business(world)
+    assert not result.restored and "Too late" in result.message
 
 
 async def test_restore_business_of_a_deleted_account_says_restore_the_account(world):
-    world.alpha.answers.append({"deleted_at": RECENTLY, "owner_deleted_at": RECENTLY})
-    assert "restore the account" in await _restore_business(world)
+    world.alpha.answers.append(
+        {"user_id": "user_abc", "deleted_at": RECENTLY, "owner_deleted_at": RECENTLY}
+    )
+    result = await _restore_business(world)
+    assert not result.restored and "restore the account" in result.message
     assert len(world.alpha.calls) == 1
 
 
@@ -196,7 +207,8 @@ async def test_restore_account_brings_back_its_businesses(world):
     hidden_with_it = [{"business_id": BID}, {"business_id": BID2}]
     world.alpha.answers.extend([{"deleted_at": RECENTLY}, hidden_with_it, 1, 2])
     result = await _restore_account(world)
-    assert result == "Restored, with 2 businesses."
+    assert result.restored and result.message == "Restored, with 2 businesses."
+    assert result.user_id == "user_abc"
     # Only the businesses hidden at the account's exact time; their KB files come back first.
     assert world.alpha.calls[1].params["deleted_at"] == RECENTLY
     assert world.kb.privacy_calls == [("restore", BID), ("restore", BID2)]
@@ -207,14 +219,56 @@ async def test_restore_account_brings_back_its_businesses(world):
 
 async def test_restore_account_too_late_changes_nothing(world):
     world.alpha.answers.append({"deleted_at": LONG_AGO})
-    assert "Too late" in await _restore_account(world)
+    result = await _restore_account(world)
+    assert not result.restored and "Too late" in result.message
     assert len(world.alpha.calls) == 1
 
 
 async def test_restore_what_isnt_deleted(world):
     world.alpha.answers.extend([None, None])
-    assert "Not found" in await _restore_business(world)
-    assert "Not found" in await _restore_account(world)
+    for result in [await _restore_business(world), await _restore_account(world)]:
+        assert not result.restored and "Not found" in result.message
+
+
+async def test_grace_period_ending_during_an_account_restore_says_too_late(world):
+    # The account row was not updated (0 rows): no businesses are touched, and it is not
+    # reported as restored.
+    world.alpha.answers.extend([{"deleted_at": RECENTLY}, [], 0])
+    result = await _restore_account(world)
+    assert not result.restored and "Too late" in result.message
+    assert len([c for c in world.alpha.calls if c.method == "execute"]) == 1
+
+
+# --- what is waiting (admin Deletions page) ---------------------------------------------------
+
+
+async def test_waiting_accounts_says_which_can_still_be_restored(world):
+    world.alpha.answers.append([
+        {"user_id": "user_old", "deleted_at": LONG_AGO, "businesses": 1},
+        {"user_id": "user_abc", "deleted_at": RECENTLY, "businesses": 2},
+    ])
+    rows = await service.waiting(world.databases, accounts=True, offset=0, limit=26, now=NOW)
+    assert [(r.user_id, r.can_restore, r.businesses) for r in rows] == [
+        ("user_old", False, 1), ("user_abc", True, 2),
+    ]
+    assert rows[1].kind == "account" and rows[1].business_id is None
+    assert rows[1].removed_after == RECENTLY + timedelta(days=service.GRACE_DAYS)
+    call = world.alpha.calls[0]
+    assert "FROM users u WHERE u.deleted_at IS NOT NULL" in call.sql
+    assert call.params["offset"] == 0 and call.params["limit"] == 26
+
+
+async def test_waiting_businesses_leaves_out_those_of_deleted_accounts(world):
+    world.alpha.answers.append(
+        [{"business_id": BID, "user_id": "user_abc", "name": "SAMPLE Chai", "deleted_at": RECENTLY}]
+    )
+    rows = await service.waiting(world.databases, accounts=False, offset=25, limit=26, now=NOW)
+    assert rows[0].kind == "business" and rows[0].business_name == "SAMPLE Chai"
+    assert rows[0].can_restore and rows[0].businesses == 0
+    sql = world.alpha.calls[0].sql
+    assert "b.deleted_at IS NOT NULL AND u.deleted_at IS NULL" in sql  # only alone
+    assert world.alpha.calls[0].params["offset"] == 25
+    assert world.deletes(world.alpha) == []
 
 
 # --- the deletion job -------------------------------------------------------------------------
@@ -225,7 +279,8 @@ def _queue_business_purge(world, sessions_dbs=("sessions",)):
     world.alpha.answers.extend([
         {"business_id": BID},  # still due
         [{"messages_db": name} for name in sessions_dbs],
-        2, 3, 1, 1,  # model_usage, business_facts, chats, businesses
+        2, 3, 5, 2, 1, 1,  # model_usage, business_facts, documents, call_requests, chats,
+        # businesses
     ])
     world.sessions_db.answers.extend([4, 2, 6])  # agent_outputs, verdicts, messages
 
@@ -258,9 +313,11 @@ async def test_a_business_is_removed_everywhere_children_first(world):
 
     assert report.businesses == 1
     assert world.deletes(world.sessions_db) == ["agent_outputs", "verdicts", "messages"]
-    assert world.deletes(world.alpha) == ["model_usage", "business_facts", "chats", "businesses"]
+    assert world.deletes(world.alpha) == ["model_usage", "business_facts", "documents",
+                                          "call_requests", "chats", "businesses"]
     assert report.rows == {"agent_outputs": 4, "verdicts": 2, "messages": 6, "model_usage": 2,
-                           "business_facts": 3, "chats": 1, "businesses": 1}
+                           "business_facts": 3, "documents": 5, "call_requests": 2, "chats": 1,
+                           "businesses": 1}
     # Every statement is keyed by this one business (Rule 0).
     for call in [*world.alpha.calls, *world.sessions_db.calls]:
         if call.sql.startswith("DELETE"):
@@ -326,16 +383,27 @@ async def test_an_accounts_businesses_go_with_it(world):
         [{"business_id": BID, "deleted_at": LONG_AGO}],
     ])
     _queue_business_purge(world)
-    # allowance_usage, consent_records, subscriptions and plan_orders (unlinked), users
-    world.alpha.answers.extend([0, 1, 0, 0, 1])
+    # allowance_usage, consent_records, subscriptions and plan_orders (unlinked),
+    # admin_activity (unlinked), users
+    world.alpha.answers.extend([0, 1, 0, 0, 2, 1])
 
     report = await service.purge(
         world.databases, world.accounts, apply=True, now=NOW, **world.with_kb
     )
 
     assert report.accounts == 1
-    assert world.deletes(world.alpha) == ["model_usage", "business_facts", "chats", "businesses",
+    assert world.deletes(world.alpha) == ["model_usage", "business_facts", "documents",
+                                          "call_requests", "chats", "businesses",
                                           "allowance_usage", "consent_records", "users"]
+    # The admin activity log keeps its entries but no longer says about whom, before the user
+    # row goes.
+    [unlink] = [c for c in world.alpha.calls if c.sql.startswith("UPDATE admin_activity")]
+    assert unlink.sql.endswith("WHERE subject_user_id = :user_id")
+    assert unlink.params == {"user_id": "user_old"}
+    assert report.rows["admin_activity (person removed)"] == 2
+    order = [c.sql for c in world.alpha.calls]
+    assert order.index(unlink.sql) < next(i for i, sql in enumerate(order)
+                                          if sql.startswith("DELETE FROM users"))
 
 
 async def test_clerk_failing_keeps_the_user_row_for_the_next_run(world):

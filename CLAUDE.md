@@ -9,7 +9,7 @@
 How it works (plan model, from `Disha_plan2.pdf`; stages were removed on 2026-12-03):
 - A founder signs in and creates one or more **businesses**. The founder's **plan** (Free, Starter,
   Growth, Pro monthly, Pro yearly) decides which agents sit on their boardroom, which models they run on,
-  and how many board sessions, deep-research runs, quick tasks, calls and ad images they get. Tokens buy
+  and how many board sessions, deep-research runs, calls and ad images they get. Tokens buy
   extra sessions. The plan table is in [docs/BOARD.md](docs/BOARD.md); its numbers are still a draft.
 - In a **session** (one question answered by the board) the founder asks by text or voice (English or
   Hinglish, up to 2,000 characters), optionally with documents.
@@ -68,8 +68,9 @@ Disha has no consultant time for the build, so knowledge-base building, evaluati
   **Not Postgres.** Vectors use Oracle AI Vector Search (`VECTOR` columns) in the same databases;
   there is no separate vector DB.
 - **LLM**: models are chosen per plan (BOARD.md). Free plan: Groq free tier, `openai/gpt-oss-120b` for the
-  Strategist, `openai/gpt-oss-20b` for specialists. Paid plans: premium and standard models listed in BOARD.md
-  (Suggested; each paid API needs the user's yes first). The `llama-3.3-70b-versatile` and
+  Strategist, `openai/gpt-oss-20b` for specialists. Paid plans: Amazon Bedrock with India-only routing
+  (`in.` India inference profiles: Claude Sonnet 5, and Opus 5 for Pro's Strategist; approved 2026-12-25,
+  docs/ANSWERS.md row 136). Any other paid API still needs the user's yes first. The `llama-3.3-70b-versatile` and
   `llama-3.1-8b-instant` models were shut down on 16 Aug 2026; never use them.
 - **infra/**: Docker Compose per role, Caddy, Terraform, backup scripts. Oracle Cloud (OCI) Always Free
   Ampere A1 VMs in Mumbai or Hyderabad, currently **3 accounts** (see ARCHITECTURE.md).
@@ -82,7 +83,7 @@ Disha has no consultant time for the build, so knowledge-base building, evaluati
 
 ```
 frontend/   Next.js app (vertical slices under src/features/)
-admin/      admin dashboard website, a separate Vercel project (folders only, not built yet)
+admin/      admin dashboard website, a separate Vercel project (Next.js; calls the admin API only)
 backend/    FastAPI API, orchestrator, agents, Celery workers, Alembic migrations (slices under app/features/)
 kb/         RAG knowledge base service (ingestion, retrieval, KB answers); called by backend over HTTPS
 infra/      compose files per role (app, sessions, backup), Caddyfile, terraform, backup jobs
@@ -336,6 +337,10 @@ Add the real dev/test/lint/migrate commands here as each part is scaffolded.
   (http://localhost:3000, forwards `/api/*` to the backend on port 8000), `pnpm typecheck`,
   `pnpm build`. If corepack's pnpm fails with "Cannot find matching keyid", use
   `E:\temp\npm-global\pnpm.cmd` (corepack 0.34.7; 0.35+ needs Node 22).
+- **admin/** (see `admin/README.md`): the admin API from `backend/`:
+  `uv run uvicorn app.admin_main:app --reload --port 8010` (needs `ADMIN_USER_IDS`); the site from
+  `admin/`: `pnpm install`, `pnpm dev` (http://localhost:3001, forwards `/api/*` to port 8010),
+  `pnpm typecheck`, `pnpm build`. Claude's own admin checks use ports 8011 and 3011.
 - **kb/**: see `kb/CLAUDE.md`.
 
 ## Conventions

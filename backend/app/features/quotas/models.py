@@ -15,7 +15,7 @@ class Kind(StrEnum):
 
     BOARD_SESSION = "board_session"
     DEEP_RESEARCH = "deep_research"
-    QUICK_TASK = "quick_task"
+    CALL = "call"  # an included consultant call (consultant feature)
 
 
 class Reservation(BaseModel):
@@ -29,14 +29,20 @@ class Reservation(BaseModel):
     period_start: datetime | date | None
     token_order_id: str | None = None  # the token purchase this session was taken from
     fair_use_key: str | None = None  # None: no daily fair-use limit for this kind
+    # True: the plan's premium sessions are used, so this one runs on standard models and takes
+    # nothing from the allowance (Pro, docs/ANSWERS.md row 143). Fair use still counts it.
+    standard: bool = False
 
 
 class AllowanceOut(BaseModel):
     kind: Kind
-    limit: int | None  # None: no fixed limit (fair use applies)
+    limit: int  # 0: not in the plan; includes carried_over
     used: int
-    left: int | None
+    left: int
     refills_at: datetime | None
+    carried_over: int = 0  # unused sessions from last month included in `limit` (Pro)
+    # True: when `left` reaches 0, sessions go on with standard models (Pro).
+    standard_after: bool = False
 
 
 class FairUseOut(BaseModel):

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -28,6 +28,29 @@ class DeletionOut(BaseModel):
 
     deletes_on: date
     message: str
+
+
+@dataclass(frozen=True)
+class RestoreResult:
+    """What a restore did. `message` is for the person who ran it (command line or admin site)."""
+
+    restored: bool
+    message: str
+    user_id: str | None = None  # the founder it belongs to, when known
+
+
+class WaitingDeletion(BaseModel):
+    """A business or account a founder deleted, waiting out the grace period (admin Deletions
+    page). Read only; nothing here can remove data."""
+
+    kind: Literal["account", "business"]
+    user_id: str  # the founder (for an account, the account itself)
+    business_id: str | None  # None for an account
+    business_name: str | None  # None for an account
+    businesses: int  # an account: businesses deleted with it (a restore brings them back)
+    deleted_at: datetime
+    removed_after: datetime  # deleted_at + the grace period; the next job run after this removes it
+    can_restore: bool  # still inside the grace period
 
 
 @dataclass

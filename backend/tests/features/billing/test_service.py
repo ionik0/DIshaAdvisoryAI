@@ -4,6 +4,7 @@ import logging
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from pydantic import SecretStr
 
 from app.adapters.fake.database import FakeDatabase
 from app.adapters.fake.payments import GOOD_SIGNATURE, FakePaymentGateway
@@ -176,8 +177,13 @@ def _production(**changes) -> Settings:
     return Settings(_env_file=None, app_env="production", **changes)
 
 
-async def test_real_money_is_refused_while_the_plans_models_are_not_ready(world):
-    # No paid model is approved yet, so production must not sell Starter.
+def _no_approved_model(plan):
+    raise RuntimeError("no approved model for this plan")
+
+
+async def test_real_money_is_refused_while_the_plans_models_are_not_ready(world, monkeypatch):
+    # A plan with no approved model must not be sold, even with paid models switched on.
+    monkeypatch.setattr(service.agents, "model_for", _no_approved_model)
     with pytest.raises(ApiError) as error:
         await world.buy(settings=_production(daily_spend_limit_usd=5))
     assert (error.value.status, error.value.code) == (503, "payments_unavailable")
@@ -189,6 +195,22 @@ async def test_real_money_is_refused_while_paid_models_are_switched_off(world, m
     with pytest.raises(ApiError):
         await world.buy(settings=_production(daily_spend_limit_usd=0))
     await world.buy(settings=_production(daily_spend_limit_usd=5))  # both ready: sold
+
+
+async def test_real_money_is_refused_while_bedrock_is_not_set_up(world, monkeypatch):
+    # Startup already refuses this mix; model_copy skips that check, to prove billing also
+    # refuses on its own (never take money for a board that can't run).
+    monkeypatch.setattr(service.agents, "model_for", lambda plan: "in.some-model")
+    no_bedrock = _production(daily_spend_limit_usd=5).model_copy(
+        update={"bedrock_api_key": SecretStr("")}
+    )
+    with pytest.raises(ApiError) as error:
+        await world.buy(settings=no_bedrock)
+    assert (error.value.status, error.value.code) == (503, "payments_unavailable")
+    assert world.gateway.created == []
+    # The Free board still sells its tokens: it runs on Groq, not Bedrock.
+    mine = await service.my_plan(world.databases, ME, service.FREE, True, no_bedrock, now=NOW)
+    assert (mine.on_sale, mine.tokens_on_sale) == ([], ["free_board"])
 
 
 async def test_my_plan_lists_what_can_be_bought(world):
@@ -204,7 +226,7 @@ async def test_my_plan_lists_what_can_be_bought(world):
     ]
     nothing = await mine(False, DEV)  # no Razorpay keys
     assert nothing.on_sale == nothing.tokens_on_sale == []
-    # Production, before the paid models are approved: only what runs on the free models.
+    # Production with paid models switched off (spend limit 0): only what runs on the free models.
     live = await mine(True, _production())
     assert (live.on_sale, live.tokens_on_sale) == ([], ["free_board"])
 
@@ -316,3 +338,37 @@ async def test_logs_hold_no_person_or_payment_id(world, caplog):
     everything = caplog.text + str([record.__dict__ for record in caplog.records])
     assert "user_abc" not in everything and "pay_1" not in everything
     assert "rzp.io" not in everything
+
+
+# --- the month before, for Pro monthly's carry-over (docs/ANSWERS.md, row 144) ----------------
+
+PRO_MONTHLY_NOW = ActivePlan(plan=get_plan("pro_monthly"), started_at=NOW)
+
+
+async def test_the_month_before_counts_only_when_autopay_ran_on_without_a_gap():
+    alpha = FakeDatabase()
+    alpha.answers.append({"paid_at": datetime(2026, 11, 21, 9, 30), "plan_ends_at": NOW_DB})
+    start = await service.previous_month_start(Databases({"alpha": alpha}), "user_abc",
+                                               PRO_MONTHLY_NOW)
+    assert start == datetime(2026, 11, 21, 9, 30, tzinfo=UTC)
+    [call] = alpha.calls
+    # Same founder, same plan, paid before this month, ended no more than the grace before it.
+    assert call.params == {"user_id": "user_abc", "plan": "pro_monthly",
+                           "started_at": NOW_DB, "ended_after": NOW_DB - timedelta(days=4)}
+    assert "user_id = :user_id" in call.sql and "status = 'paid'" in call.sql
+
+
+async def test_no_month_before_means_no_carry_over():
+    alpha = FakeDatabase()
+    alpha.answers.append(None)  # the first month, or a month after a gap
+    assert await service.previous_month_start(Databases({"alpha": alpha}), "user_abc",
+                                              PRO_MONTHLY_NOW) is None
+
+
+@pytest.mark.parametrize("plan", ["free", "starter", "growth", "pro_yearly"])
+async def test_plans_without_autopay_never_look_for_a_month_before(plan):
+    alpha = FakeDatabase()
+    active = ActivePlan(plan=get_plan(plan), started_at=None if plan == "free" else NOW)
+    assert await service.previous_month_start(Databases({"alpha": alpha}), "user_abc",
+                                              active) is None
+    assert alpha.calls == []

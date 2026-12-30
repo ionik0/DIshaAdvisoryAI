@@ -3,8 +3,8 @@
 import { type FormEvent, useState } from "react";
 
 import type { Plan } from "@/features/plans";
-import { errorText } from "@/shared/lib/api";
 import { rupees } from "@/shared/lib/format";
+import { useAction } from "@/shared/lib/useAction";
 import { Button } from "@/shared/ui/button";
 import { Checkbox } from "@/shared/ui/checkbox";
 import { ChoiceRow, Field } from "@/shared/ui/Field";
@@ -24,23 +24,16 @@ export function PlanForm({ plans, current }: { plans: Plan[]; current: MyPlan })
   const [chosen, setChosen] = useState("");
   const [college, setCollege] = useState("");
   const [replace, setReplace] = useState(false);
-  const [sending, setSending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { busy: sending, error, run } = useAction();
 
   const hasPaidPlan = current.ends_at !== null;
   const autopay = plans.find((plan) => plan.id === chosen)?.billing === "monthly_autopay";
 
-  async function buy(event: FormEvent) {
+  function buy(event: FormEvent) {
     event.preventDefault();
-    setSending(true);
-    setError(null);
-    try {
+    void run(async () => {
       openPayment(await buyPlan(chosen, college.trim().toUpperCase(), replace));
-      // The button stays off while the page changes.
-    } catch (err) {
-      setError(errorText(err));
-      setSending(false);
-    }
+    }, { keepBusy: true }); // the button stays off while the payment page opens
   }
 
   return (

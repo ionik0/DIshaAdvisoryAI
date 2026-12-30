@@ -120,11 +120,15 @@ Requests older or newer than `SIGNATURE_MAX_AGE_S` (60) are refused, and a nonce
   Limits (ANSWERS 93): 10 MB and 25 pages per file; the upload screen can check the size before sending.
   An answer with `"status": "needs_changes"` means lines that try to instruct the AI were found and
   nothing was stored (the file's own name is checked too): show the founder `flagged_lines`, ask them to remove those lines and upload again.
-- **Nobody at Disha reads private files** (ANSWERS 93): the originals the backend keeps in Object Storage
-  are for the founder only; no staff screen, export or admin path may open them.
+  Built in the backend 2026-12-23 (`uploads`, backend ANSWERS 107): paid plans only, a FastAPI
+  background task with a 180 s limit and no retry, at most 2 files at once; `keep_names` holds the
+  business name. The KB's 422 sentence is shown to the founder under the file (cleaned, at most
+  300 characters, never logged; backend ANSWERS 108).
+- **Nobody at Disha reads private files** (ANSWERS 93): no staff screen, export or admin path may open
+  them. (The backend does not keep the originals for now, backend ANSWERS 107.)
 - **Removing a file (`POST /documents/delete`, ANSWERS 106):** when the founder removes a file, send
-  `{"business_id", "document_id", "confirm": "delete permanently"}` and delete your own copy of the
-  original in Object Storage. The answer says how many passages went; calling it again is safe.
+  `{"business_id", "document_id", "confirm": "delete permanently"}` (the backend keeps no copy of
+  the original, so there is nothing else to delete). The answer says how many passages went; calling it again is safe.
   After it, the founder can upload the same file again.
 - **Follow-up questions (ANSWERS 110):** the KB never sees the chat; it gets one question per call.
   So `/retrieve` and `/ask` always get the full, standalone question, written by the Strategist from the
@@ -144,17 +148,22 @@ Requests older or newer than `SIGNATURE_MAX_AGE_S` (60) are refused, and a nonce
   10], "verdict": "helpful" | "wrong", "note"?: up to 500 characters}`. Don't call it when the answer
   cited no KB passage (web or general guidance only); a passage the business can't see answers 404.
   The KB stores feedback on its passages only; feedback on the whole answer, if built, is the
-  backend's, in its maint database. The maintenance pages show `GET /feedback/summary` (counts per
+  backend's, in its maint database. Built in the backend 2026-12-23: the choice is saved on the
+  verdict row in the sessions DB (not the maint database), and `/feedback` is called only when the
+  answer cited KB passages and the choice changed or a note was given. The maintenance pages show `GET /feedback/summary` (counts per
   shared passage, no business IDs, no notes) instead of keeping their own copy.
 - **Other buttons under the answer (asked for by the user, ANSWERS 108; backend and frontend work,
   not the KB):** **Copy** (frontend only: copies the answer text); **Make a branch** (backend
   `sessions`: a new session that starts from this answer, so the founder can try another direction
   without changing the first); **Ask in side chat** (a small chat beside the answer about that answer
   only; each message is a Groq call, so it counts against the free-tier limits and needs a cap like
-  `/ask`). Plan each with the user before building.
+  `/ask`). Plan each with the user before building. Built in the backend 2026-12-24 (backend ANSWERS
+  110): Copy, and Make a branch (`POST /api/sessions/{chat_id}/verdicts/{verdict_id}/branch`,
+  copies the messages up to and including that answer into a new session). The side chat is
+  dropped for now (backend ANSWERS 132).
 - **Reading files is done here, not in the backend:** text, scanned pages and photos (OCR) are read by
-  this service. The backend's `uploads` feature only keeps the original in Object Storage and calls
-  `POST /documents`; it needs no OCR of its own.
+  this service. The backend's `uploads` feature only calls `POST /documents` (it keeps no original
+  for now); it needs no OCR of its own.
 - **Deleting a business or account (ANSWERS 121, follows dev01's built `privacy` job):** the backend's
   `privacy` feature is the single DPDP deletion job. No choice is asked: when a founder deletes a
   business or their account, the data is hidden at once; Disha can restore it on request for 30 days;
@@ -163,9 +172,10 @@ Requests older or newer than `SIGNATURE_MAX_AGE_S` (60) are refused, and a nonce
   Disha restores within 30 days -> `POST /privacy/restore`; after 30 days -> `POST /privacy/delete`
   (once per business) with `{"business_id", "confirm": "delete permanently"}`. Each answers with the
   rows changed; calling one again is safe. The KB has no timer of its own.
-- **Quick questions (`POST /ask`, ANSWERS 104):** each call is one "quick task" from the founder's plan
-  (the backend's `quotas` already has the allowance: Free 3 a day, Starter 5, Growth 10, Pro fair use);
-  check it before calling. The KB keeps no per-founder count, only one shared daily cap. Body:
+- **One quick answer (`POST /ask`, ANSWERS 104): nothing calls it now.** The backend removed quick
+  questions on 2026-12-25 (backend ANSWERS 142); `/ask` and the backend client's `ask()` are kept
+  for deep research later. The backend checks the founder's allowance before calling; the KB keeps
+  no per-founder count, only one shared daily cap. Body:
   `query` (up to 2,000 characters), `business_id`, optional `agent_role`, `profile`,
   `include_private`. Answer: `answered` (false only for the fixed reply), `kind` ("sources": checked
   against KB or web sources; "general": nothing found anywhere, guidance with no numbers, rates or
@@ -176,7 +186,11 @@ Requests older or newer than `SIGNATURE_MAX_AGE_S` (60) are refused, and a nonce
   (it must still be sent).
 - **Chat messages:** the backend's own Presidio redactor (`backend/app/adapters/presidio/`) already
   removes personal details before Groq. It should follow the same language rule as uploads: English
-  and Hinglish only for now; other languages are added later, the same day for chat and uploads. Both
+  and Hinglish only for now; other languages are added later, the same day for chat and uploads.
+  Built in the backend 2026-12-24: a copy of this service's `looks_like_another_language`
+  (`backend/app/adapters/presidio/language.py`, same ratios and word lists, but it judges a text
+  from 6 words and 8 letters because chat questions are short) refuses board and quick questions
+  in other languages with a 422 before any model call. Change both copies together. Both
   redactors hide the same kinds of details (the KB's also hides whole name and phone columns in tables
   and reads names after titles); keep them in step when either changes.
 

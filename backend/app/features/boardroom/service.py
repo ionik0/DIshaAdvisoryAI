@@ -16,10 +16,13 @@ Steps:
 4. The Strategist writes the verdict. Code checks its shape and that every money amount,
    percentage and large number came from the founder or a calculator (or is a KB benchmark
    figure from this session with its tag next to it), with one fix-up retry (row 52).
-5. Question, answer, verdict and agent outputs are saved. If no answer is saved, the board
-   session goes back to the founder's quota.
+5. Question, answer, verdict and agent outputs are saved. Once the answer is saved the board
+   session is used. If our side fails before that, it goes back to the founder's quota. A
+   clarifying question gives it back too, but still counts toward today's fair-use limit. If
+   the founder leaves (closes the tab) after a model call, it stays used, so a session can't
+   be run for free by leaving just before the answer.
 6. Every model call goes through a usage Meter; the session's tokens and cost are saved at the
-   end, also after a failure (rule 20).
+   end, also after a failure or a dropped connection (rule 20).
 """
 
 from __future__ import annotations
@@ -27,10 +30,11 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import re
+import math
 import time
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
+from enum import Enum
 from functools import lru_cache
 
 from pydantic import ValidationError
@@ -45,6 +49,7 @@ from app.core.ports import (
     KnowledgeBase,
     LLMBusyError,
     LLMError,
+    LLMOutputError,
     Redactor,
 )
 from app.features.agents import service as agents
@@ -54,16 +59,18 @@ from app.features.boardroom.config import (
     HISTORY_MESSAGES,
     HISTORY_QUESTION_CHARS,
     PLAN_MAX_TOKENS,
+    PLAN_REASONING,
     PROMPTS_DIR,
     STRATEGIST_MODELS,
     VERDICT_MAX_TOKENS,
+    VERDICT_REASONING,
 )
 from app.features.boardroom.models import StrategistPlan
 from app.features.businesses import service as businesses
 from app.features.knowledge import service as knowledge
 from app.features.memory import service as memory
 from app.features.plans import service as plans
-from app.features.plans.service import AgentRole, Plan
+from app.features.plans.service import AgentRole, ModelTier, Plan
 from app.features.quotas import service as quotas
 from app.features.quotas.service import Reservation
 from app.features.sessions import service as sessions
@@ -76,9 +83,6 @@ from app.features.verdicts.service import Verdict, VerdictOutputError
 __all__ = ["Board", "BoardFailedError", "models_for", "run", "sse"]
 
 log = logging.getLogger(__name__)
-
-_HTML_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
-
 
 class BoardFailedError(Exception):
     """The board couldn't produce a usable answer (bad model output twice, no agent answered)."""
@@ -102,8 +106,7 @@ def sse(event: str, data: dict[str, object]) -> str:
 
 @lru_cache
 def _prompt(name: str) -> str:
-    text = (PROMPTS_DIR / name).read_text(encoding="utf-8")
-    return _HTML_COMMENT.sub("", text).strip()  # drop the DRAFT note
+    return agents.read_prompt(PROMPTS_DIR / name)
 
 
 def _strategist_model(plan: Plan) -> str:
@@ -184,13 +187,15 @@ def _number_sources(
     question: str, profile: str, history: str, results: list[AgentResult]
 ) -> list[str]:
     """Where the verdict's numbers may come from: the founder and the calculators, never the
-    agents' own text (rule 19)."""
-    sources = [question, profile, history]
+    agents' own text (rule 19). The history goes last: the check combines only the first
+    numbers it finds (verdicts.numbers.MAX_OPERANDS)."""
+    sources = [question, profile]
     for result in results:
         for calc in result.calculations:
             if calc.result is not None:
                 inputs = " ".join(str(value) for value in calc.request.inputs.values())
                 sources.append(f"{calc.result.message} {calc.result.value} {inputs}")
+    sources.append(history)
     return sources
 
 
@@ -203,10 +208,11 @@ async def _plan(llm: LLM, plan: Plan, context: BoardContext) -> StrategistPlan:
     allowed = {role.value: role for role in plan.agents if role is not AgentRole.STRATEGIST}
     system = _prompt("strategist_plan.md").replace("{agents}", ", ".join(allowed))
     user = agents.board_message(system, context)
-    reply = await llm.complete(_strategist_model(plan), system, user, PLAN_MAX_TOKENS, True)
     try:
+        reply = await llm.complete(_strategist_model(plan), system, user, PLAN_MAX_TOKENS, True,
+                                   reasoning=PLAN_REASONING)
         answer = StrategistPlan.model_validate(json.loads(reply.text))
-    except (ValueError, ValidationError) as exc:
+    except (ValueError, ValidationError, LLMOutputError) as exc:
         raise BoardFailedError("plan in the wrong format") from exc
 
     # Keep only executives on the plan, each once; drop anything else the model wrote.
@@ -238,10 +244,11 @@ async def _verdict(
     model = _strategist_model(plan)
     note = ""
     for attempt in range(2):
-        reply = await llm.complete(model, system, user + note, VERDICT_MAX_TOKENS, True)
         try:
+            reply = await llm.complete(model, system, user + note, VERDICT_MAX_TOKENS, True,
+                                       reasoning=VERDICT_REASONING)
             verdict = verdicts.parse(reply.text)
-        except VerdictOutputError:
+        except (VerdictOutputError, LLMOutputError):  # broken JSON, ours or the provider's check
             note = "\n\nYour last reply was not the required JSON object. Reply with it only."
             continue
         bad_numbers = verdicts.unverified_numbers(verdict, sources, figures, tags)
@@ -314,6 +321,70 @@ def _in_order(results: list[AgentResult], order: list[AgentRole]) -> list[AgentR
 
 # --- the session ------------------------------------------------------------------------------
 
+SHORT_WAIT_S = 60  # up to this wait, the founder is told "try again in a minute"
+
+
+def _busy_detail(retry_after_s: float | None) -> str:
+    """What the founder reads when the model provider is busy. A longer wait than a minute means
+    a daily limit was reached (Groq's free tier: 100 requests or 200,000 tokens a day per model,
+    docs/BOARD.md), so the message says roughly how long instead of "a minute"."""
+    if retry_after_s is None or retry_after_s <= SHORT_WAIT_S:
+        return "The board is busy. Please try again in a minute."
+    minutes = math.ceil(retry_after_s / 60)
+    if minutes < 60:
+        wait = f"about {minutes} minutes"
+    else:
+        hours = math.ceil(minutes / 60)
+        wait = "about 1 hour" if hours == 1 else f"about {hours} hours"
+    return f"The board has reached its limit for now. Please try again in {wait}."
+
+
+class _End(Enum):
+    """How a session ended. It decides what happens to the board session the route reserved."""
+
+    # The two states a session is in while it runs. If one is still set at the end, the
+    # founder left (the connection dropped).
+    NOT_STARTED = "not_started"  # no model call yet: leaving now gives everything back
+    UNFINISHED = "unfinished"  # model calls started: leaving now keeps the session used
+    # How it ended.
+    ANSWERED = "answered"  # the answer was saved: the session is used
+    CLARIFIED = "clarified"  # a clarifying question: the session goes back, fair use counts
+    FAILED = "failed"  # our side failed before the answer: everything goes back
+
+
+def _failed(end: _End) -> _End:
+    """An error before the answer was saved fails the session; after it, the answer stands."""
+    if end in (_End.NOT_STARTED, _End.UNFINISHED):
+        return _End.FAILED
+    return end
+
+
+# The end-of-session bookkeeping runs as its own task (see run()). This set holds each task
+# until it finishes, because asyncio keeps only a weak reference to a running task.
+_SETTLING: set[asyncio.Task[None]] = set()
+
+
+async def _settle(
+    board: Board, llm: usage.Meter, user: CurrentUser, chat: ChatRef, reservation: Reservation,
+    end: _End,
+) -> None:
+    """Give the board session back or keep it, then save the session's model usage. A database
+    or Redis problem is logged, not raised, because this runs in run()'s `finally`."""
+    if end in (_End.NOT_STARTED, _End.UNFINISHED):
+        log.warning("board session dropped", extra={"step": end.value})  # rule 26
+    try:
+        if end in (_End.FAILED, _End.NOT_STARTED):  # nothing kept, or nothing spent
+            await quotas.refund(board.databases, board.counters, reservation)
+        elif end is _End.CLARIFIED:
+            await quotas.refund(board.databases, board.counters, reservation,
+                                fair_use_too=False)
+    except (DatabaseUnavailableError, CountersUnavailableError) as exc:
+        log.error("board session not given back", extra={"error": type(exc).__name__})
+    finally:
+        # Saved however the session ended: the model calls were made (and paid for).
+        await usage.record(board.databases, llm, user.user_id, chat.business_id, chat.chat_id,
+                           reservation.kind.value)
+
 
 async def run(
     board: Board,
@@ -324,13 +395,16 @@ async def run(
     plan: Plan,
 ) -> AsyncIterator[str]:
     """One board session on the founder's plan, as server-sent events. The route reserved one
-    board session from the quota; it goes back unless a verdict is saved (a clarifying question
-    doesn't use it up)."""
+    board session from the quota; _settle() decides at the end whether it goes back (_End)."""
     started = time.perf_counter()
-    keep_quota = False
+    end = _End.NOT_STARTED
     llm = usage.Meter(board.llm)  # counts every model call of this session (rule 20)
     try:
-        yield sse("status", {"step": "reading"})
+        first: dict[str, object] = {"step": "reading"}
+        if plan.models is ModelTier.STANDARD:
+            # Pro after its premium sessions: the page tells the founder (docs/ANSWERS.md row 143).
+            first["models"] = "standard"
+        yield sse("status", first)
         business = await businesses.get(board.databases, user, chat.business_id)
         recent, summaries, facts = await asyncio.gather(
             sessions.recent_messages(board.databases, chat, HISTORY_MESSAGES),
@@ -342,14 +416,16 @@ async def run(
         context = await agents.prepare_context(board.redactor, question, profile, history)
 
         yield sse("status", {"step": "planning"})
+        end = _End.UNFINISHED  # the first model call starts now
         planned = await _plan(llm, plan, context)
         picked = [AgentRole(name) for name in planned.executives]
         clarify = planned.clarifying_question
         if not picked and clarify:
             await sessions.add_message(board.databases, chat, Role.FOUNDER, question)
             message = await sessions.add_message(board.databases, chat, Role.BOARD, clarify)
+            end = _End.CLARIFIED  # no verdict: the board session goes back (finally)
             yield sse("clarify", {"question": clarify, "message_id": message.message_id})
-            return  # no verdict: the board session goes back to the quota (finally)
+            return
 
         found: dict[AgentRole, KbResult] = {}
         if picked and board.knowledge is not None:
@@ -391,11 +467,14 @@ async def run(
 
         await sessions.add_message(board.databases, chat, Role.FOUNDER, question)
         message = await sessions.add_message(board.databases, chat, Role.BOARD, verdict.answer)
+        # The answer is in the session now (the founder sees it on reload), so the board
+        # session is used even if saving the verdict details below fails.
+        end = _End.ANSWERED
+        cited = knowledge.cited_chunk_ids(found.values(), verdicts.all_text(verdict))
         verdict_id = await verdicts.save(
             board.databases, chat.messages_db, chat.chat_id, chat.business_id,
-            message.message_id, verdict, results,
+            message.message_id, verdict, results, kb_chunk_ids=cited,
         )
-        keep_quota = True
         yield sse(
             "verdict",
             {
@@ -427,18 +506,25 @@ async def run(
                 "ms": round((time.perf_counter() - started) * 1000),
             },
         )
-    except LLMBusyError:
-        yield sse("error", {"code": "board_busy",
-                            "detail": "The board is busy. Please try again in a minute."})
+    except LLMBusyError as busy:
+        end = _failed(end)
+        yield sse("error", {"code": "board_busy", "detail": _busy_detail(busy.retry_after_s)})
     except (BoardFailedError, LLMError, VerdictOutputError):
+        end = _failed(end)
         log.warning("board session failed")
         yield sse("error", {"code": "board_failed",
                             "detail": "The board could not finish this answer. Please try again."})
     except (DatabaseUnavailableError, CountersUnavailableError):
+        end = _failed(end)
         yield sse("error", {"code": "unavailable", "detail": "Service temporarily unavailable."})
+    except Exception:  # a bug on our side
+        end = _failed(end)
+        raise
     finally:
-        if not keep_quota:
-            await quotas.refund(board.databases, board.counters, reservation)
-        # Saved even when the session failed: the model calls were made (and paid for).
-        await usage.record(board.databases, llm, user.user_id, chat.business_id, chat.chat_id,
-                           reservation.kind.value)
+        # When the founder closes the tab, the server cancels this stream, and a cancelled task
+        # can't await anything more (docs/SECURITY_UPDATES.md, 2026-12-28). So the bookkeeping
+        # runs as its own task, which finishes even then; shield() waits for it otherwise.
+        settle = asyncio.create_task(_settle(board, llm, user, chat, reservation, end))
+        _SETTLING.add(settle)
+        settle.add_done_callback(_SETTLING.discard)
+        await asyncio.shield(settle)

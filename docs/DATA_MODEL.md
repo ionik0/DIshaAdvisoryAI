@@ -15,7 +15,9 @@ columns (docs/ANSWERS.md row 42); no database had run them.
 ## Alpha DB
 
 ```
-users          (user_id PK = Clerk user ID, created_at, deleted_at)   built; name, email, phone stay in Clerk
+users          (user_id PK = Clerk user ID, created_at, deleted_at, last_seen_on)   built; name, email,
+                phone stay in Clerk; last_seen_on (DATE, India day) is written at most once a day,
+                for daily active founders on the admin overview; index ix_users_last_seen (2026-12-24)
 consent_records (record_id PK, user_id FK, version, anonymised_use, created_at)   built; rows only added
 businesses     (business_id PK, user_id FK, name, industry, business_size, team_size, capital_inr,
                 users_count, paying_users, created_at, updated_at, deleted_at)
@@ -25,12 +27,39 @@ chats          (chat_id PK, business_id FK, user_id FK, messages_db, title, crea
 business_facts (fact_id PK, business_id FK, kind, value, status, source_chat_id, created_at,
                 decided_at)   built; status pending|confirmed|rejected|replaced (replaces the
                 planned pending_facts)
+documents      (document_id PK = UUID4 with dashes, business_id FK, file_name, kind, size_bytes,
+                status, passages, flagged_json, message, created_at, finished_at)   built 2026-12-23
+                (uploads); status reading|loaded|needs_changes|failed; kind pdf|docx|txt|csv|jpg|png;
+                flagged_json is ASCII JSON up to 4,000 characters; message (300 characters) is
+                the KB's reason when it could not read the file; index (business_id, created_at).
+                The file itself is not kept: the KB holds its passages, private to the business
+call_requests  (request_id PK, business_id FK, user_id FK, note, status, period_start, created_at,
+                closed_at)   built 2026-12-24 (consultant); status requested|done|cancelled; note
+                up to 500 characters; period_start is the allowance period the included call came
+                from, so a cancel gives it back there; no phone or email (Disha reads the sign-in
+                email from Clerk); index (business_id, created_at); index (status, created_at)
+                for the admin Calls queue (2026-12-24); done is set by Disha in the admin Calls
+                queue, cancelled by the founder or Disha (the call then goes back)
 decisions      (decision_id PK, business_id FK, chat_id, text, follow_up_on, outcome)
+admin_activity (activity_id PK, admin_user_id, action, subject_user_id, created_at)   built 2026-12-24
+                (admin slice 1); action listed_founders|searched_founders|viewed_founder|
+                checked_payment (slice 2), and marked_call_done|cancelled_call|restored_business|
+                restored_account allowed for slices 3 and 4 (migration 5b9e1f3c7d20); the
+                search text is never stored; subject_user_id is the founder viewed (NULL once their
+                account is purged); no FK, so a founder's rows never block their deletion; indexes
+                on created_at and subject_user_id. The admin Deletions page (slice 4, 2026-12-25)
+                adds no table: it reads users and businesses by deleted_at (indexes
+                ix_users_deleted, ix_businesses_deleted)
 ```
 
 ```
-allowance_usage (user_id FK, kind, period_start, used)   built; PK (user_id, kind, period_start);
-                kind board_session|deep_research|quick_task; Free periods start Monday, India time
+allowance_usage (user_id FK, kind, period_start, used, carried_in)   built; PK (user_id, kind,
+                period_start); kind board_session|deep_research|quick_task|call ('call' added
+                2026-12-24 by dropping and re-adding the check constraint, ANSWERS 116;
+                quick_task is no longer written since 2026-12-25 but stays allowed so old rows
+                keep passing); Free periods start Monday, India time; carried_in (2026-12-25,
+                migration 2c9f4a7e1b63, NOT NULL DEFAULT 0, check 0-100) = Pro sessions carried
+                over from the month before, saved at the period's first session (ANSWERS 144)
 model_usage    (usage_id PK, user_id FK, business_id FK, chat_id FK, kind, model, calls,
                 input_tokens, output_tokens, cost_usd, created_at)   built; one row per session and
                 model; cost_usd NUMBER(12,6), NULL only if a model had no price; index
@@ -55,7 +84,8 @@ The founder's current plan is their latest `paid` row in `plan_orders` with `tok
 is the exact moment of purchase, so a second plan bought the same day has its own allowance.
 
 Still to design: calls and team seats. Daily fair-use counts live in Redis
-(keys `fair:<kind>:<user_id>:<date>`, kept 2 days).
+(keys `fair:<kind>:<user_id>:<date>`, kept 2 days), and so do daily upload counts
+(`uploads:<user_id>:<date>`, India date, kept 2 days).
 
 `size` (Solo founder / Micro / Small / Medium) and `employees` come from the New Business form; see
 [SCREENS.md](SCREENS.md).
@@ -67,7 +97,12 @@ messages        (message_id PK, chat_id, business_id, seq, role, content, create
                 role founder|board; unique (chat_id, seq)
 verdicts        (verdict_id PK, chat_id, business_id, message_id, verdict, body_json, created_at)
                 built; the answer text is the board message; summary (up to 600 characters,
-                the rolling window) added with memory
+                the rolling window) added with memory; kb_chunk_ids (comma-separated IDs of
+                the KB passages the answer cites, up to 10), feedback (helpful|wrong, check
+                constraint) and feedback_at added 2026-12-23 (Helpful/Wrong buttons)
+                "Make a branch" (2026-12-24) adds no table: it writes copies of a session's
+                messages and verdicts (new IDs, same created_at, no feedback) under a new chat,
+                in the sessions DB new chats use; agent_outputs are not copied
 agent_outputs   (output_id PK, verdict_id FK, business_id, agent, model, output_json,
                 input_tokens, output_tokens, created_at)   built
 chat_summaries  (chat_id PK, business_id, summary, embedding VECTOR, updated_at)
@@ -148,8 +183,9 @@ user and all their businesses) at once. After 30 days the job in `app/features/p
 | DB | Tables, in this order | Key |
 |---|---|---|
 | each sessions DB the business's chats point to | `agent_outputs`, `verdicts`, `messages` | `business_id` |
-| Alpha | `model_usage`, `business_facts`, `chats`, then `businesses` (only if still deleted and past 30 days) | `business_id` |
+| Alpha | `model_usage`, `business_facts`, `documents`, `call_requests`, `chats`, then `businesses` (only if still deleted and past 30 days) | `business_id` |
 | Alpha | `plan_orders` and `subscriptions`: rows are kept as payment records; `user_id` and `link_url` are set to NULL, so they no longer point to the person | `user_id` |
+| Alpha, account only | `admin_activity`: rows are kept (who did what); `subject_user_id` is set to NULL | `subject_user_id` |
 | Alpha, account only | `allowance_usage`, `consent_records`, then the Clerk account, then `users` (same guard) | `user_id` |
 
 Indexes `ix_businesses_deleted` and `ix_users_deleted` (on `deleted_at`) let the job find what is due
@@ -164,5 +200,5 @@ our own rows. Before that, the job saves a row in the **Maint DB**:
 |---|---|---|
 | `deletion_records` (Maint DB) | `subject_id` (business ID or Clerk user ID, primary key), `kind` (`business` or `account`), `removed_at` | Survives a restore of Alpha or the KB from an older backup. After any restore, `purge reapply --apply` marks each recorded business or account that came back as due again and asks the KB to delete the business's files again; the next `run --apply` removes them. No name, text or anything else about the person. |
 
-Not yet reached: Object Storage (uploads, not built). Backups roll over on their own (KB 30 days,
+Object Storage holds no uploads: the original file is not kept (ANSWERS 107). Backups roll over on their own (KB 30 days,
 ANSWERS 120); a restore from one is covered by `reapply`.

@@ -18,6 +18,7 @@ from app.features.sessions import repository
 from app.features.sessions.models import (
     MAX_ANSWER_CHARS,
     MAX_QUESTION_CHARS,
+    BranchCopy,
     ChatRef,
     MessageOut,
     Role,
@@ -28,17 +29,23 @@ from app.features.sessions.models import (
 from app.features.users.service import CurrentUser
 
 __all__ = [
+    "MAX_BRANCH_MESSAGES",
     "MAX_QUESTION_CHARS",
     "SESSIONS_DBS",
+    "BranchCopy",
     "ChatRef",
     "MessageOut",
     "Role",
     "SessionInput",
     "SessionOut",
     "SessionWithMessages",
+    "add_branch",
     "add_message",
+    "check_room",
+    "copy_for_branch",
     "get_chat",
     "list_for_business",
+    "message_seq",
     "read",
     "recent_messages",
     "start",
@@ -48,6 +55,12 @@ __all__ = [
 NEW_SESSIONS_DB: DbName = "sessions"
 SESSIONS_DBS: frozenset[DbName] = frozenset({"sessions"})  # every sessions DB that exists
 _MAX_CHARS = {Role.FOUNDER: MAX_QUESTION_CHARS, Role.BOARD: MAX_ANSWER_CHARS}
+# A branch copies at most this many messages: the last ones up to the chosen answer. The board
+# reads only the last few, and a session rarely has this many.
+MAX_BRANCH_MESSAGES = 100
+MAX_TITLE_CHARS = 80
+# Higher than any message's place in a session, so "before it" means every message.
+_AFTER_EVERY_MESSAGE = 10**9
 
 
 async def start(
@@ -59,9 +72,8 @@ async def start(
 ) -> SessionOut:
     """Start a session for one of the founder's businesses, in the sessions DB."""
     await businesses.get(databases, user, business_id)  # 404 if not theirs
+    await check_room(databases, user, business_id, max_per_business)
     alpha = databases.get("alpha")
-    if await repository.count_for_business(alpha, user.user_id, business_id) >= max_per_business:
-        raise ApiError(409, "session_limit", "This business has reached the most sessions allowed.")
 
     chat_id = uuid.uuid4().hex
     created_at = datetime.now(UTC)
@@ -76,6 +88,15 @@ async def start(
         created_at=created_at,
         last_active_at=created_at,
     )
+
+
+async def check_room(
+    databases: Databases, user: CurrentUser, business_id: str, max_per_business: int
+) -> None:
+    """409 when the business already has the most sessions allowed (a branch counts too)."""
+    alpha = databases.get("alpha")
+    if await repository.count_for_business(alpha, user.user_id, business_id) >= max_per_business:
+        raise ApiError(409, "session_limit", "This business has reached the most sessions allowed.")
 
 
 async def list_for_business(
@@ -122,7 +143,7 @@ async def read(
 async def recent_messages(databases: Databases, chat: ChatRef, limit: int) -> list[MessageOut]:
     """The last `limit` messages of a chat the founder owns (from get_chat), oldest first."""
     rows = await repository.page_of_messages(
-        databases.get(chat.messages_db), chat.chat_id, chat.business_id, 10**9, limit
+        databases.get(chat.messages_db), chat.chat_id, chat.business_id, _AFTER_EVERY_MESSAGE, limit
     )
     return [_message(row) for row in reversed(rows)]
 
@@ -152,6 +173,57 @@ async def add_message(databases: Databases, chat: ChatRef, role: Role, content: 
         raise RuntimeError("The message is missing right after it was added.")
     await repository.touch_chat(databases.get("alpha"), chat.user_id, chat.chat_id)
     return _message(row)
+
+
+async def message_seq(databases: Databases, chat: ChatRef, message_id: str) -> int | None:
+    """The number of one message of this chat, or None if the chat has no such message."""
+    row = await repository.get_message(databases.get(chat.messages_db), chat.business_id,
+                                       message_id)
+    return None if row is None else int(row["seq"])
+
+
+async def copy_for_branch(databases: Databases, chat: ChatRef, up_to_seq: int) -> BranchCopy:
+    """Copy the chat's messages up to and including number `up_to_seq` (the last
+    MAX_BRANCH_MESSAGES of them) into a new session's messages. The new session has no Alpha row
+    yet, so the founder can't see it until add_branch(): a copy that fails half way is never
+    shown. Rows are keyed by the same business, like every message (rule 9)."""
+    source = databases.get(chat.messages_db)
+    rows = await repository.page_of_messages(
+        source, chat.chat_id, chat.business_id, up_to_seq + 1, MAX_BRANCH_MESSAGES
+    )
+    rows.reverse()  # oldest first
+    new_chat_id = uuid.uuid4().hex
+    message_ids: dict[str, str] = {}
+    copies = []
+    for number, row in enumerate(rows, start=1):
+        new_id = uuid.uuid4().hex
+        message_ids[row["message_id"]] = new_id
+        copies.append({
+            "message_id": new_id,
+            "chat_id": new_chat_id,
+            "business_id": chat.business_id,
+            "seq": number,
+            "role": row["role"],
+            "content": row["content"],
+            "created_at": row["created_at"],
+        })
+    if copies:
+        await repository.add_copies(databases.get(NEW_SESSIONS_DB), copies)
+    return BranchCopy(chat_id=new_chat_id, messages_db=NEW_SESSIONS_DB, message_ids=message_ids)
+
+
+async def add_branch(
+    databases: Databases, user: CurrentUser, chat: ChatRef, copy: BranchCopy
+) -> SessionOut:
+    """The Alpha row of a branch, written last, after its messages and verdicts were copied."""
+    title = f"Branch of {chat.session.title}"[:MAX_TITLE_CHARS].strip()
+    created_at = datetime.now(UTC)
+    row = repository.new_chat_row(
+        copy.chat_id, chat.business_id, user.user_id, copy.messages_db, title, created_at
+    )
+    await repository.add_chat(databases.get("alpha"), row)
+    return SessionOut(chat_id=copy.chat_id, business_id=chat.business_id, title=title,
+                      created_at=created_at, last_active_at=created_at)
 
 
 def _session(row: Row) -> SessionOut:

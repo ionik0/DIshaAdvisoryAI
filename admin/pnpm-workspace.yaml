@@ -1,0 +1,4 @@
+# pnpm settings for this project.
+# Flat node_modules (like npm): Windows refuses the symlinks of pnpm's default layout unless
+# Developer Mode is on ("Access is denied", os error 5).
+nodeLinker: hoisted

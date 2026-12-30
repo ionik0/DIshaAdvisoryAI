@@ -3,8 +3,8 @@
 import { type FormEvent, useState } from "react";
 
 import type { Token } from "@/features/plans";
-import { errorText } from "@/shared/lib/api";
 import { rupees, rupeesExact } from "@/shared/lib/format";
+import { useAction } from "@/shared/lib/useAction";
 import { Button } from "@/shared/ui/button";
 import { Field } from "@/shared/ui/Field";
 import { NativeSelect, NativeSelectOption } from "@/shared/ui/native-select";
@@ -14,20 +14,14 @@ import { buyTokens, openPayment } from "../api";
 
 export function TokenForm({ tokens, bundleSize }: { tokens: Token[]; bundleSize: number }) {
   const [chosen, setChosen] = useState("");
-  const [sending, setSending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { busy: sending, error, run } = useAction();
 
-  async function buy(event: FormEvent) {
+  function buy(event: FormEvent) {
     event.preventDefault();
     const [token, quantity] = chosen.split(":"); // for example "pro_board:5"
-    setSending(true);
-    setError(null);
-    try {
+    void run(async () => {
       openPayment(await buyTokens(token, Number(quantity)));
-    } catch (err) {
-      setError(errorText(err));
-      setSending(false);
-    }
+    }, { keepBusy: true }); // the button stays off while the payment page opens
   }
 
   return (

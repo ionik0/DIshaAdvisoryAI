@@ -44,6 +44,9 @@ class ModelTier(StrEnum):
     FREE = "free"  # Groq free tier
     BETTER = "better"  # better models: the Starter and Growth boards
     PREMIUM = "premium"  # best models: Pro
+    # Pro after its premium sessions for the month are used (WhenUsedUp.UNLIMITED_STANDARD). No
+    # plan has it as its own tier: the boardroom switches to it (docs/ANSWERS.md, row 143).
+    STANDARD = "standard"
 
 
 class Refill(StrEnum):
@@ -64,8 +67,7 @@ class WhenUsedUp(StrEnum):
 
 
 class Plan(BaseModel):
-    """One plan. Counts are per refill period (`refill`; quick tasks use `quick_tasks_refill`).
-    `None` means no fixed limit (fair use)."""
+    """One plan. Counts are per refill period (`refill`)."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -80,12 +82,12 @@ class Plan(BaseModel):
     board_sessions: int
     when_used_up: WhenUsedUp
     deep_research: int
-    quick_tasks: int | None
-    quick_tasks_refill: Refill  # Free gets quick tasks per day, not per week
     calls: int
     ad_images: int
     seats: int
-    carry_over_sessions: int  # unused premium sessions kept at refill
+    # Unused premium sessions added to the next month (one month only, no stacking;
+    # docs/ANSWERS.md, row 144). 0: nothing carries over.
+    carry_over_sessions: int
     expires_after_months: int | None  # plans paid once (packs and yearly); None: no fixed end
     expires_after_extra_days: int = 0  # added to expires_after_months (Growth: 3 months + 15 days)
     # Free months already counted in expires_after_months (Pro yearly: 12 paid + 1 free = 13).
@@ -93,6 +95,8 @@ class Plan(BaseModel):
     # Round 2: agents see each other's findings and answer once more. Costs one more model call
     # per agent, so only paid plans have it (docs/ANSWERS.md, row 51).
     discussion_round: bool = False
+    # The founder may upload their own files to the knowledge base: paid plans only (ANSWERS 107).
+    document_upload: bool = False
     extras: tuple[str, ...] = ()
     # What this plan adds to the plan before it (display text from the pricing PDF). Most of these
     # services are not built yet.

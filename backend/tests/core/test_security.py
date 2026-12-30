@@ -75,6 +75,34 @@ def test_invalid_content_length_is_400():
     assert middleware._body_problem(scope) == (400, "Invalid Content-Length header.")
 
 
+UPLOAD = "/api/businesses/" + "b" * 32 + "/documents"
+
+
+def _scope(method: str, path: str, length: int) -> dict:
+    return {"method": method, "path": path, "headers": [(b"content-length", str(length).encode())]}
+
+
+def test_a_file_upload_may_be_larger_than_other_bodies():
+    # A 10 MB file in base64 is about 14 MB; every other body keeps the small limit.
+    middleware = SecurityMiddleware(app=None, max_body_bytes=1_000_000, production=True)
+    assert middleware._body_problem(_scope("POST", UPLOAD, 14_000_000)) is None
+    too_large = (413, "Request body is too large.")
+    assert middleware._body_problem(_scope("POST", UPLOAD, 14_200_001)) == too_large
+
+
+@pytest.mark.parametrize(("method", "path"), [
+    ("POST", "/api/calculators/cac"),
+    ("POST", UPLOAD + "/" + "1" * 36 + "/delete"),  # removing a file is a small request
+    ("POST", UPLOAD.upper()),
+    ("POST", "/api/businesses/" + "b" * 31 + "/documents"),
+    ("PUT", UPLOAD),
+])
+def test_only_the_upload_endpoint_gets_the_larger_limit(method, path):
+    middleware = SecurityMiddleware(app=None, max_body_bytes=1_000_000, production=True)
+    assert middleware._body_problem(_scope(method, path, 2_000_000)) == \
+        (413, "Request body is too large.")
+
+
 def test_startup_and_shutdown_pass_through():
     app = create_app(Settings(_env_file=None, app_env="production"))
     with TestClient(app) as client:  # "with" runs the app's startup and shutdown
@@ -217,6 +245,30 @@ def test_production_refuses_to_start_without_sign_in(bad):
 def test_production_refuses_to_start_without_redis():
     with pytest.raises(ValidationError, match="REDIS_URL"):
         Settings(_env_file=None, app_env="production", redis_url="")
+
+
+def test_bedrock_region_must_be_in_india():
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None, bedrock_region="us-east-1")
+    assert Settings(_env_file=None, bedrock_region="ap-south-2").bedrock_region == "ap-south-2"
+
+
+def test_production_with_paid_models_on_needs_a_bedrock_key():
+    with pytest.raises(ValidationError, match="BEDROCK_API_KEY"):
+        Settings(
+            _env_file=None, app_env="production", daily_spend_limit_usd=5, bedrock_api_key=""
+        )
+    with_key = Settings(
+        _env_file=None, app_env="production", daily_spend_limit_usd=5, bedrock_api_key="k-test"
+    )
+    assert with_key.daily_spend_limit_usd == 5
+
+
+def test_production_with_paid_models_off_runs_without_a_bedrock_key():
+    settings = Settings(
+        _env_file=None, app_env="production", daily_spend_limit_usd=0, bedrock_api_key=""
+    )
+    assert settings.is_production
 
 
 def test_shutdown_closes_redis():

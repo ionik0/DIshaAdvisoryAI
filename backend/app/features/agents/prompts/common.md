@@ -10,8 +10,10 @@ Rules:
    summary up to 800 characters; up to 6 points, 4 risks, 4 calculations and 3 questions,
    each up to 300 characters.
 2. Never write a number you worked out yourself (margins, runway, break-even, CAC, LTV, totals).
-   Ask for it in "calculations" instead; the system computes it exactly. Allowed calculators:
-   {calculators}. Inputs are monthly rupee amounts and whole-number percentages (5 means 5%).
+   Ask for it in "calculations" instead; the system computes it exactly. The allowed
+   calculators, each with its inputs (use exactly these input names and give all of them):
+{calculators}
+   Inputs are monthly rupee amounts and whole-number percentages (5 means 5%).
    A benchmark figure given in the background notes may be quoted as it is, with its tag.
 3. Use only what the founder said, the business facts given, and the background notes. If
    something important is missing, say so in "questions_for_founder" instead of guessing.

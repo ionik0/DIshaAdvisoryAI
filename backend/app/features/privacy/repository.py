@@ -55,7 +55,7 @@ async def mark_account_deleted(alpha: Database, user_id: str, now: datetime) -> 
 # --- restoring (by Disha, within the grace period) ---------------------------------------------
 
 _GET_DELETED_BUSINESS: LiteralString = (
-    "SELECT b.deleted_at, u.deleted_at AS owner_deleted_at FROM businesses b "
+    "SELECT b.user_id, b.deleted_at, u.deleted_at AS owner_deleted_at FROM businesses b "
     "JOIN users u ON u.user_id = b.user_id "
     "WHERE b.business_id = :business_id AND b.deleted_at IS NOT NULL"
 )
@@ -112,14 +112,41 @@ async def businesses_deleted_with(
 
 async def restore_account(
     alpha: Database, user_id: str, deleted_at: datetime, cutoff: datetime, now: datetime
-) -> int:
+) -> int | None:
     """The account first (it is the check that the grace period hasn't passed), then the
-    businesses that were hidden with it. Returns the businesses restored."""
+    businesses that were hidden with it. Returns the businesses restored, or None when the
+    account was not restored (the grace period ended just now)."""
     restored = await alpha.execute(_RESTORE_USER, {"user_id": user_id, "cutoff": cutoff})
     if restored == 0:
-        return 0
+        return None
     params = {"user_id": user_id, "deleted_at": deleted_at, "now": now}
     return await alpha.execute(_RESTORE_ACCOUNT_BUSINESSES, params)
+
+
+# --- what is waiting (admin Deletions page, read only, ANSWERS 131) ----------------------------
+
+# Deleted accounts, soonest removed first, each with the businesses deleted together with it (they
+# carry the account's exact time), in one round trip.
+_WAITING_ACCOUNTS: LiteralString = (
+    "SELECT u.user_id, u.deleted_at, (SELECT COUNT(*) FROM businesses b "
+    "WHERE b.user_id = u.user_id AND b.deleted_at = u.deleted_at) AS businesses "
+    "FROM users u WHERE u.deleted_at IS NOT NULL "
+    "ORDER BY u.deleted_at, u.user_id OFFSET :offset ROWS FETCH FIRST :limit ROWS ONLY"
+)
+
+# Businesses deleted on their own: the owner's account is not deleted (a business of a deleted
+# account comes back only with the account).
+_WAITING_BUSINESSES: LiteralString = (
+    "SELECT b.business_id, b.user_id, b.name, b.deleted_at FROM businesses b "
+    "JOIN users u ON u.user_id = b.user_id "
+    "WHERE b.deleted_at IS NOT NULL AND u.deleted_at IS NULL "
+    "ORDER BY b.deleted_at, b.business_id OFFSET :offset ROWS FETCH FIRST :limit ROWS ONLY"
+)
+
+
+async def waiting(alpha: Database, accounts: bool, offset: int, limit: int) -> list[Row]:
+    sql = _WAITING_ACCOUNTS if accounts else _WAITING_BUSINESSES
+    return await alpha.fetch_all(sql, {"offset": offset}, limit=limit)
 
 
 # --- what is due --------------------------------------------------------------------------------
@@ -189,6 +216,8 @@ SESSIONS_DB_DELETES: tuple[tuple[str, LiteralString], ...] = (
 ALPHA_BUSINESS_DELETES: tuple[tuple[str, LiteralString], ...] = (
     ("model_usage", "DELETE FROM model_usage WHERE business_id = :business_id"),
     ("business_facts", "DELETE FROM business_facts WHERE business_id = :business_id"),
+    ("documents", "DELETE FROM documents WHERE business_id = :business_id"),
+    ("call_requests", "DELETE FROM call_requests WHERE business_id = :business_id"),
     ("chats", "DELETE FROM chats WHERE business_id = :business_id"),
     (
         "businesses",
@@ -210,6 +239,10 @@ _UNLINK_PAYMENTS: LiteralString = (
 _UNLINK_SUBSCRIPTIONS: LiteralString = (
     "UPDATE subscriptions SET user_id = NULL, link_url = NULL WHERE user_id = :user_id"
 )
+# The admin activity log keeps what an admin did, but no longer says about whom.
+_UNLINK_ADMIN_ACTIVITY: LiteralString = (
+    "UPDATE admin_activity SET subject_user_id = NULL WHERE subject_user_id = :user_id"
+)
 
 _DELETE_USER: LiteralString = (
     "DELETE FROM users WHERE user_id = :user_id "
@@ -226,6 +259,11 @@ async def unlink_payments(alpha: Database, user_id: str) -> int:
     """Remove the person from their payments and subscriptions. Returns how many payments."""
     await alpha.execute(_UNLINK_SUBSCRIPTIONS, {"user_id": user_id})
     return await alpha.execute(_UNLINK_PAYMENTS, {"user_id": user_id})
+
+
+async def unlink_admin_activity(alpha: Database, user_id: str) -> int:
+    """Remove the person from the admin activity log. Returns how many entries."""
+    return await alpha.execute(_UNLINK_ADMIN_ACTIVITY, {"user_id": user_id})
 
 
 async def delete_user(alpha: Database, user_id: str, cutoff: datetime) -> int:

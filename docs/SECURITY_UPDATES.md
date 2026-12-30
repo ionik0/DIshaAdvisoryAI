@@ -29,6 +29,58 @@ as any security work (CLAUDE.md rules 21-33). File paths are relative to `backen
 | Dependency vulnerability scanning | Not yet (a new tool needs the user's OK). |
 | Infra hardening (CIS) | Not yet (no infra built). |
 
+## 2026-12-28: One action hook in the frontend (double-click guard)
+
+No new packages, no backend change. The 14 copies of "busy, try, catch, show the error" in 12
+components became one hook, `frontend/src/shared/lib/useAction.ts`.
+
+| Control | What it does | Files | Standards |
+|---|---|---|---|
+| Double-click guard | A second click that arrives before React turns the button off is ignored, so a quick double click can't create two payment links, two call requests or two delete requests. The backend checks stay as they are (open payment links are reused, quotas are atomic). | `frontend/src/shared/lib/useAction.ts`, used by billing, boardroom, businesses, consent, consultant, memory, privacy, sessions and uploads | V2 business logic; API6 |
+| Errors shown the same way | Every action shows the backend's message through the one `errorText()`, which shows only the message the backend chose. | same | rule 24 |
+| Privacy screens | `DeleteAccount.tsx` and `DeleteBusiness.tsx` use the hook. What they send and when is unchanged (the typed confirmation is still required); flagged for both developers' review under Rule 0. | `frontend/src/features/privacy/components/` | Rule 0 |
+
+## 2026-12-28: Board sessions when the founder leaves (dropped connection)
+
+No new packages, no new endpoints, no change to what an endpoint accepts. Found by testing: when a
+founder closed the tab mid-session, Starlette (ASGI 2.3, which uvicorn reports) cancels the
+stream, and the cleanup in `finally` was cancelled at its first database call. The session's
+model cost was never saved, so the daily spend limit could not see it.
+
+| Control | What it does | Files | Standards |
+|---|---|---|---|
+| Cleanup always finishes | The end-of-session bookkeeping (quota and model cost) runs as its own task and the stream waits for it with `asyncio.shield`, so a cancelled stream can't stop it. A database or Redis problem in it is logged, not raised. | `features/boardroom/service.py` (`_settle`, `_SETTLING`) | rule 20; V2 business logic; API6 |
+| No free sessions by leaving | The board session goes back only when our side fails before the answer is saved. A founder who leaves after the first model call has started keeps it used (fair-use count too). Leaving before any model call gives it back, since nothing was spent. | `features/boardroom/service.py` (`_End`) | V2; API6 (unrestricted access to business flows) |
+| Answer saved means used | The session counts as used as soon as the answer message is saved, even if saving the verdict details then fails, because the founder sees the answer on reload. | `features/boardroom/service.py` | V2 |
+| Clarifying questions count for fair use | A clarifying question still gives the board session back, but today's fair-use count stays, so vague questions can't be used for unlimited free Strategist calls. | `features/quotas/service.py` (`refund(fair_use_too=False)`), `features/boardroom/service.py` | rule 20; API4 |
+| Logs | `board session dropped` (warning, with the step only) and `board session not given back` (error, with the error type only). No question text or IDs. | `features/boardroom/service.py` | rule 26; V16 |
+| Tests | `tests/features/boardroom/test_service.py`: leaving while an agent works (cancelled exactly as Starlette does, with a database fake that waits like a real one), leaving during the first model call, leaving before any call, the stream closed at an event (ASGI 2.4), an answer saved before a database error, a bug on our side, a failed give-back, the clarifying question. `tests/features/quotas/test_service.py`: refund keeping the fair-use count. The leaving test fails on the old code (cost not saved). | | rule 32 |
+
+## 2026-12-27: Code cleanup (duplicates and dead code)
+
+No new packages, no new endpoints, no change to what any endpoint accepts or returns. Duplicate
+helpers moved to one place each, so a fix is made once. `privacy/` was not touched (Rule 0).
+
+| Control | What it does | Files | Standards |
+|---|---|---|---|
+| One retry wait, NaN refused | Groq and Bedrock share `retry_wait_s`; a `retry-after: nan` header used to give a NaN sleep, now it falls back to backoff. Still 0 to 30 s. | `core/retry.py`, `adapters/groq/llm.py`, `adapters/bedrock/llm.py` | rule 29 |
+| One reply check for the KB | Every KB reply goes through one `_parse()` (strict shape, else "unreadable reply"), so no call can skip it. | `adapters/kb_client/client.py` | rule 29; API10 |
+| Bind variables kept | The quotas read uses one `:period_start` bind instead of three; still fixed SQL, filtered by `user_id`, with a row limit. | `features/quotas/repository.py` | rule 9, rule 21 |
+| Tests | `tests/core/test_retry.py` (bad and large headers stay in range, NaN), `tests/core/test_dates.py`; all earlier tests unchanged except the quotas read's bind names. | | rule 32 |
+
+## 2026-12-27: Busy message after a Groq daily limit
+
+No new packages, no new endpoints. Groq's `retry-after` on a 429 is now read, only to pick the
+founder's message.
+
+| Control | What it does | Files | Standards |
+|---|---|---|---|
+| Untrusted header checked | `retry-after` is used only when it is a number from 0 to 86,400 seconds; missing, text, negative, `nan`, `inf` or longer than a day gives None (the plain "a minute" message). | `adapters/groq/llm.py` | rule 29; API10 |
+| Still fail fast | A 429 is still never retried or slept on, whatever the header says, so a bad header can't hold a request open. | `adapters/groq/llm.py` | rule 20; API4 |
+| Fixed messages | The founder's text is built from fixed words and a whole number of minutes or hours; nothing from Groq's reply is shown. The quota is given back as before. | `features/boardroom/service.py` | rule 24; V16 |
+| Logs | The busy log line adds only `retry_after_s` (a number). | `adapters/groq/llm.py` | rule 26 |
+| Tests | `tests/adapters/test_groq.py` (wait passed on and never slept on; 7 bad or missing headers give None), `tests/features/boardroom/test_service.py` (7 waits and their messages, quota given back). | | rule 32 |
+
 ## 2026-12-26: KB attack tests, and the weaknesses they found
 
 No new packages. File paths are relative to `kb/`.
@@ -42,6 +94,204 @@ No new packages. File paths are relative to `kb/`.
 | Web and email addresses in answers | Any ending counts, look-alike characters included; checked in linear time, so no text can hold up the service. An address must be in the source the sentence cites; from a web page, and in general guidance, only government sites. | `app/features/ask/check.py` | LLM05 |
 | The prompt stays inside | An answer that repeats six words in a row of the prompt's rules is refused. | `app/features/ask/service.py` | LLM07 |
 | `GET /ready` | Signed like every other route; says only ok or 503. The watcher's emails hold no address, key or data. | `app/main.py`, `scripts/kb_watch.py` | ASVS V16; NIST CSF DE |
+
+## 2026-12-25: Pro carry-over and standard models; quick questions removed
+
+No new packages. One additive migration (`2c9f4a7e1b63`: `allowance_usage.carried_in`, NOT NULL
+DEFAULT 0, check 0-100). Removing `features/quick_questions/` also removes its endpoint, so there is
+less attack surface.
+
+| Control | What it does | Files | Standards |
+|---|---|---|---|
+| Server decides, never the browser | Whether a session is standard, and how many sessions carry over, come only from the plan config and the founder's own rows; no request field can ask for either (the ask body still rejects unknown fields). Tokens are never standard. | `features/quotas/service.py`, `features/boardroom/routes.py` | API3, API6; V2 |
+| Race-safe limit | The limit stays one MERGE: `used < :limit + carried_in`; the carried number is written only when the row is created, so two requests at once can't both take the last session or carry over twice. A check constraint keeps `carried_in` between 0 and 100. | `features/quotas/repository.py`, migration `2c9f4a7e1b63` | API4; V2 |
+| Ownership in every query | The carry-over reads filter by `user_id` (and plan, paid status and dates for Pro monthly); fixed SQL with bind variables, `FETCH FIRST :limit ROWS ONLY`. | `features/quotas/repository.py`, `features/billing/repository.py` | rule 9, rule 21; API1 |
+| Cost limits | Standard sessions still count toward fair use (10 a day). The daily spending limit is checked again for the standard models; over it, 503 and the fair-use unit is given back. Any other error there also gives it back. | `features/boardroom/routes.py` | rule 20; API4 |
+| Model allow-list | Standard models come from a fixed map (`ModelTier.STANDARD`); `on_standard_models` refuses any plan that does not go on with standard models. | `features/plans/service.py`, `features/agents/config.py`, `features/boardroom/config.py` | rule 30; LLM06 |
+| Logs | No new log lines with personal data; the status event carries only `"models": "standard"`. | `features/boardroom/service.py` | rule 26 |
+| Tests | `tests/features/quotas/test_service.py` (carry-over sums, caps, no stacking, the gap rule, standard reservations, tokens never standard, no extra reads), `tests/features/billing/test_service.py` (month-before query filters, plans without autopay never query), `tests/features/boardroom/test_routes.py` (standard run on Haiku, spending limit 503 gives fair use back, premium while sessions are left), `tests/features/plans/test_service.py`. | | rule 32 |
+
+## 2026-12-25: A session's earlier answers in full
+
+No new packages. No migration (uses the existing indexes `ix_verdicts_chat` and
+`ix_agent_outputs_verdict`).
+
+| Control | What it does | Files | Standards |
+|---|---|---|---|
+| Access | Sign-in and consent; the session must be the founder's own (`sessions.get_chat`), else 404 before the sessions DB is read. Both queries filter by `business_id` (the join filters both tables) and `chat_id`. | `features/verdicts/routes.py`, `features/verdicts/repository.py` | rule 9, 23; API1 |
+| SQL | Fixed text with bind variables only (`:chat_id`, `:business_id`, `:since`, `:limit`); every list ends with `FETCH FIRST :limit ROWS ONLY`; `limit` is 1-100 (422 otherwise), the agent query at most 6 rows per answer. | `features/verdicts/repository.py`, `features/verdicts/service.py` | rule 21, 36 |
+| Responses leak nothing extra | Pydantic models list exactly what is sent: no memory summary or new facts, no founder inputs to calculators, no model names or token counts. Money and numbers stay `Decimal`, sent as text. | `features/verdicts/models.py` | rule 24, 25 |
+| Stored model output is untrusted | Stored verdicts and calculator results are parsed again with strict models; anything that no longer reads is dropped (verdict null, calculation left out), never an error page. Logs only the verdict ID. | `features/verdicts/service.py` | rule 26, 30; LLM05 |
+| Tests | `tests/features/verdicts/test_answers.py`: two queries with the right filters, memory fields and inputs not sent, unreadable data dropped, 404 for someone else's session with nothing read, limit 0/101/abc is 422, bad ID 422, 401 without sign-in, 403 without consent. | `tests/features/verdicts/test_answers.py` | rule 32 |
+
+## 2026-12-25: Founder website, final design (frontend)
+
+No new packages. No backend change.
+
+| Control | What it does | Files | Standards |
+|---|---|---|---|
+| Sign-in pages | Our own public `/sign-in` and `/sign-up` pages hold Clerk's form (Clerk handles passwords; we never see them). The route guard is unchanged: founder-only pages still call `auth.protect()`, which now sends signed-out visitors to `/sign-in`. `/sessions` (All sessions) is covered by the existing `/sessions(.*)` rule. | `frontend/src/proxy.ts`, `frontend/src/features/auth/components/AuthProvider.tsx`, `frontend/src/features/auth/components/SignInPanel.tsx`, `frontend/src/app/sign-in/`, `frontend/src/app/sign-up/` | V6 Authentication; rule 23 |
+| What is shown is not access | `SignedInOnly` and the sidebar's "current business" only change what the page shows. The business ID comes from data the page already loaded from the backend, never from the URL alone; every API call is still checked by the backend (Clerk token, ownership by `business_id`). | `frontend/src/features/auth/components/SignedInOnly.tsx`, `frontend/src/shared/lib/currentBusiness.tsx` | rule 23; API1 |
+| Model output stays text | The new verdict, numbers and session views render model and backend text through React only (escaped), never as HTML; calculator values are reformatted as text, never parsed into JavaScript numbers. | `frontend/src/features/boardroom/components/VerdictView.tsx`, `frontend/src/features/boardroom/numbers.ts` | rule 25, 30; LLM05 |
+
+## 2026-12-25: Paid models on Amazon Bedrock (India-only routing)
+
+No new packages.
+
+| Control | What it does | Files | Standards |
+|---|---|---|---|
+| Data stays in India | The Bedrock adapter only calls `ap-south-1` or `ap-south-2` (settings allow only these) and refuses any model ID that is not an India geographic inference profile (`in.`), before any network call. | `adapters/bedrock/llm.py`, `core/config.py` | rule 10; DPDP Act |
+| Outbound calls | HTTPS only, timeout on every call, capped retries on 5xx and network errors, no retry on 429, reply treated as untrusted and parsed strictly; the model ID is URL-quoted into one path segment. | `adapters/bedrock/llm.py` | rule 29, 30; API10; LLM05 |
+| Logs | Only status, model and AWS's error type (cleaned to letters); never the prompt, the reply or AWS's error message, which may quote the prompt. | `adapters/bedrock/llm.py`, `adapters/router/llm.py` | rule 26 |
+| Secrets | `BEDROCK_API_KEY` is a `SecretStr` from env only; tests use a made-up value so a real key in a shell never reaches them. Outside code: limit the key's IAM user to `bedrock:InvokeModel` on the India profiles, set an expiry date, renew it. | `core/config.py`, `tests/conftest.py` | rule 27; CIS AWS |
+| Fail closed | Production refuses to start with paid models on (`DAILY_SPEND_LIMIT_USD` above 0) and no Bedrock key; billing refuses to sell a paid plan without it; a provider without a key answers 503, never falls back to another provider. | `core/config.py`, `features/billing/service.py`, `adapters/router/llm.py` | rule 28; CISA Secure by Design |
+| Spending | Every model has a price (unknown models are refused); prices err high (list plus 10%); daily spend limit; AWS budget action blocks Bedrock at the monthly budget (account setup). | `features/usage/config.py` | rule 20; LLM10 |
+
+## 2026-12-25: Admin dashboard, slice 4 (Deletions page with Restore)
+
+No new packages. No migration (the `deleted_at` indexes already exist).
+
+| Control | What it does | Files | Standards |
+|---|---|---|---|
+| Rule 9 exception, contained | The waiting lists read `users` and `businesses` across founders only in the admin API, behind `require_admin`, 20 rows a page (`FETCH FIRST :limit`), offset at most 10,000. Read only. Approved by the user (ANSWERS 131). The founders' API has no such query or route. | `features/privacy/repository.py`, `features/admin/routes.py` | rule 9, 23, 36; API1, API4 |
+| One restore path | Restore calls privacy's `restore_business` / `restore_account` (also used by `purge.py`): KB first, then Alpha, each `UPDATE` by one ID and only inside the 30 days (`deleted_at >= :cutoff`). In production it refuses without the KB, so files and rows can't come back out of step. Nothing in this slice can remove data. | `features/privacy/service.py`, `features/admin/service.py` | rule 0, 9; API6 |
+| Input limits | `kind`: only `accounts` or `businesses`; `offset` 0 to 10,000; business ID 32 lower-case hex characters; user ID `user_` plus letters or digits; 422 otherwise, before any query or KB call. | `features/admin/routes.py` | rule 21, 22 |
+| Who may call | Admins only (404 for others, 401 signed out). | `features/admin/routes.py` | rule 23 |
+| Responses | `DeletionRow` and `RestoreOut` list exactly the fields shown. The reason a restore was refused is one of fixed texts; KB errors never reach the answer. Clerk failure gives the page without names. | `features/admin/models.py`, `features/admin/service.py` | rule 24 |
+| Audit, logs | A restore that worked is stored in `admin_activity` (`restored_business`, `restored_account`, with the founder's ID) and logged; a refused one is logged as "admin restore refused" (no IDs or text). | `features/admin/service.py` | rule 26; CSF DE.CM |
+| Admin site | Restore asks once more (`window.confirm`, "Only do this if the founder asked"), names the business or the number of businesses that come back, and says autopay stays off. | `admin/src/features/deletions/components/DeletionsList.tsx` | CISA Secure by Design |
+| Review | The privacy restore return type and the account-restore race fix touch the delete paths' code: both developers review before merge (CLAUDE.md Rule 0). | `features/privacy/` | rule 0; SSDF PW.7 |
+
+## 2026-12-24: Admin dashboard, slice 3 (Calls queue)
+
+No new packages.
+
+| Control | What it does | Files | Standards |
+|---|---|---|---|
+| Rule 9 exception, contained | The queue reads `call_requests` across businesses only in the admin API, behind `require_admin`, 20 rows a page (`FETCH FIRST :limit`), offset at most 10,000. Approved by the user (ANSWERS 130). The founders' API has no such query or route. | `features/consultant/repository.py`, `features/admin/routes.py` | rule 9, 23, 36; API1, API4 |
+| Narrow writes | Mark done and cancel change one row: `WHERE request_id = :request_id AND business_id = :business_id AND status = 'requested'`; a second close is 409, so a call is given back at most once, and only to the period it came from. | `features/consultant/repository.py`, `features/consultant/service.py`, `features/quotas/service.py` | rule 0, 9; API6 |
+| Input limits | `status`: only `open` or `closed`; `offset` 0 to 10,000; `request_id` 32 lower-case hex characters; 422 otherwise, before any query. Business names are read with 20 bound IDs, never joined into SQL. | `features/admin/routes.py`, `features/businesses/repository.py` | rule 21, 22 |
+| Who may call | Admins only (404 for others, 401 signed out), as in slices 1 and 2. | `features/admin/routes.py` | rule 23 |
+| Responses | `CallRow` lists exactly the fields shown; no `period_start`. Clerk failure gives the page without names, not an error with details. | `features/admin/models.py`, `features/admin/service.py` | rule 24 |
+| Audit, logs | Mark done and cancel are stored in `admin_activity` (`marked_call_done`, `cancelled_call`, with the founder's ID) and logged as "admin action" and "call request done" / "call request cancelled by Disha". The founder's note is never logged. | `features/admin/service.py`, `features/consultant/service.py` | rule 26; CSF DE.CM |
+| Admin site | Mark done and Cancel ask once more (`window.confirm`) before acting; the note is shown as text (React escapes it), never as HTML. | `admin/src/features/calls/components/CallsQueue.tsx` | ASVS V5 (output encoding) |
+| Migration | `8d3a6c1e4f52` adds one index only. Applied only to DISHA_TEST. | `migrations/alpha/versions/2026_12_24_8d3a6c1e4f52_call_requests_status_index.py` | rule 0, 36 |
+
+## 2026-12-24: Admin dashboard, slice 2 (Check with Razorpay)
+
+No new packages.
+
+| Control | What it does | Files | Standards |
+|---|---|---|---|
+| One confirmation path | The admin check only asks Razorpay and passes its answer to the same `_confirm` / `_confirm_month` as the signed webhook, which check amount, INR and payment page (or subscription) against our record, refuse a payment already used for another order, and are idempotent. There is no way to mark an order paid by hand. | `features/billing/service.py` (`admin_check_payment`) | rule 25; API6 |
+| Ownership | The order is read with `user_id = :user_id` (the founder in the path); another founder's order or autopay setup is 404 and Razorpay is not asked. | `features/billing/service.py`, `features/billing/repository.py` | rule 9, 23; API1 |
+| Input limits | `order_id`: 32 lower-case hex characters; `user_id`: the slice 1 pattern; 422 otherwise, before any query. POST only. | `features/admin/routes.py` | rule 22 |
+| Who may call | Admins on `ADMIN_USER_IDS` only (404 for others, 401 without sign-in), as in slice 1. The founders' API has no such route. | `features/admin/routes.py`, `app/admin_main.py` | rule 23 |
+| Outbound | Razorpay through the existing adapter (HTTPS, timeout, capped retries). Down or no keys gives 503 `payments_unavailable` with no detail. | `app/admin_main.py`, `adapters/razorpay/` | rule 29 |
+| Responses | `PaymentCheck` lists exactly order ID, autopay, outcome and plan end; no payment link. Autopay setups on the founder page carry no link or Razorpay ID. | `features/billing/models.py` | rule 24 |
+| Audit | Each check that reached Razorpay is stored in `admin_activity` (`checked_payment`, admin, founder) and logged as "admin payment check" with the order ID and outcome; a mismatch is also logged as an error by `_confirm`. No personal data in the log. | `features/admin/service.py` | rule 25, 26; CSF DE.CM |
+| Migration (Rule 0) | `5b9e1f3c7d20` drops and re-adds `ck_admin_activity_action` with more allowed actions; no row changes. Approved by the user (ANSWERS 128), SQL printed first, applied only to DISHA_TEST (6 rows before and after). | `migrations/alpha/versions/2026_12_24_5b9e1f3c7d20_admin_activity_more_actions.py` | rule 0 |
+
+## 2026-12-24: Admin dashboard, slice 1 (read only)
+
+New packages only in the new `admin/` site, at the same versions as `frontend/` (approved, ANSWERS 122).
+No new backend packages.
+
+| Control | What it does | Files | Standards |
+|---|---|---|---|
+| Separate app | The admin routes exist only in `app/admin_main.py`; the founders' API (`app/main.py`) never mounts them. Both apps share one `install()` for security headers, body limits, request IDs, CORS and error answers, so nothing is duplicated or skipped. | `app/admin_main.py`, `core/security.py`, `app/main.py` | rule 23, 28; ASVS V4 |
+| Admin list, deny by default | Every admin route depends on `require_admin`: a valid Clerk token whose user ID is in `ADMIN_USER_IDS` (at most 20, each `user_...`, checked at startup). Anyone else gets 404 "Not found.", the same as a missing page, so the admin API can't be found by probing. An empty list lets nobody in and is logged at startup. | `features/admin/service.py`, `features/admin/routes.py`, `core/config.py` | rule 23; API1, API5 |
+| Input limits | `q`: 1 to 100 characters, letters, digits, spaces and `@ . + ' - _` only (422 otherwise). `offset`: 0 to 10,000. `user_id` in the path: `user_` and 1 to 59 letters or digits. Clerk lookups by ID re-check each ID and send at most 100. | `features/admin/config.py`, `features/admin/routes.py`, `adapters/clerk/accounts.py` | rule 22; API4 |
+| SQL | The founders' IDs from Clerk are bound one per variable (`:u0` to `:u19`, unused ones NULL), never joined into SQL text; every list query ends with `FETCH FIRST :limit ROWS ONLY`. | `features/users/repository.py`, `features/billing/repository.py` | rule 21, 36 |
+| Clerk calls | HTTPS only, the shared timeout, capped retries on 429, 5xx and network errors. A reply that is not a JSON list is an error (503 to the admin). Names and emails are kept to printable characters and cut to a fixed length before use (untrusted input). | `adapters/clerk/accounts.py` | rule 29; ASVS V12 |
+| Responses | Exact Pydantic models; amounts are `Decimal`; Razorpay payment links are never sent to the admin site. | `features/admin/models.py`, `features/billing/models.py` | rule 24, 25 |
+| Activity log, logs | Each list, search and founder view is stored in `admin_activity` (admin ID, action, founder ID if one was viewed) and logged as "admin action" with the action only. The search text is never stored or logged. Denied calls are logged as "admin access denied". | `features/admin/service.py`, `features/admin/repository.py` | rule 26; CSF DE.CM |
+| Personal data | Names and emails stay in Clerk and are read on each request, not copied. When a founder's account is purged, the DPDP job sets `subject_user_id` to NULL in `admin_activity` before the user row goes (delete path: both developers review before merge to main). | `features/privacy/repository.py`, `features/privacy/service.py` | rule 0, 10; DPDP |
+| Last seen | Written once a day at most, gated by a Redis key that includes the user ID and the India date; the UPDATE has `WHERE user_id = :user_id` and only moves the date forward. | `features/users/service.py`, `features/users/repository.py`, `features/consent/routes.py` | rule 9, 35 |
+| Admin site | Every page needs Clerk sign-in (`proxy.ts`); the backend checks the admin list on every call anyway. Pages carry `noindex, nofollow`; no `X-Powered-By`. | `admin/src/proxy.ts`, `admin/src/app/layout.tsx`, `admin/next.config.ts` | ASVS V14 |
+| Frontend fix | `/call` (Personalised Call) now needs sign-in in the founders' `proxy.ts`, like the other founder pages. The backend already refused its API calls without a token. | `frontend/src/proxy.ts` | rule 23 |
+| Migration | `7e2b5d8c3a41` is additive only (one column, one table, indexes). Applied only to the local test schema. | `migrations/alpha/versions/2026_12_24_7e2b5d8c3a41_admin_last_seen_and_activity.py` | rule 0 |
+
+## 2026-12-24: Consultant calls
+
+No new packages.
+
+| Control | What it does | Files | Standards |
+|---|---|---|---|
+| Input limits | Body `CallRequestInput` (extends `InputModel`, unknown fields 422): `note` optional, trimmed, at most 500 characters. Business and request IDs are 32 lower-case hex characters (422 otherwise). Request IDs are made by the server (`uuid4`). | `features/consultant/models.py`, `features/consultant/routes.py` | rule 22, 27; API3 |
+| Ownership | Sign-in and consent required. The business is read with its owner (another founder's gives 404). Every `call_requests` query has `business_id = :business_id`; a request of another business gives 404. | `features/consultant/service.py`, `features/consultant/repository.py` | rule 9, 23; API1 |
+| Plan limit | Free 403 before any query; the call is taken atomically from `allowance_usage` (the same MERGE as sessions); used up gives 403 (one-time plans) or 429 with Retry-After (Pro). A failed save gives the call back. A cancel changes the status only from `requested`, then gives the call back, so it is given back once. | `features/consultant/service.py`, `features/quotas/service.py`, `features/quotas/repository.py` | rule 18; API4, API6 |
+| Contact settings | Phone (+91 mobile), email and Topmate link have strict shapes checked at startup; the link must be `https://topmate.io/...` with no query string, so no other site or `javascript:` link can reach the page. Shown as links with `rel="noopener noreferrer"`. | `core/config.py`, `frontend/src/features/consultant/components/CallPage.tsx` | rule 28, 29, 30 |
+| Personal data | No phone or email is stored with a request (ANSWERS 115); the note stays in Alpha (India) and is never sent to a model. The DPDP job deletes a deleted business's `call_requests` before the business row (delete path: both developers review before merge to main). | `features/consultant/`, `features/privacy/repository.py` | rule 0, 10; DPDP |
+| Migration (Rule 0) | `4c7d2e9a1b36` drops and re-adds the check constraint `ck_allowance_usage_kind` to allow `call`; no row changes. Approved by the user (ANSWERS 116) and applied only to the local test schema. | `migrations/alpha/versions/2026_12_24_4c7d2e9a1b36_create_call_requests.py` | rule 0 |
+| Logs | "call requested" with the plan and whether a note was given; "call request cancelled". Never the note. | `features/consultant/service.py` | rule 26 |
+
+## 2026-12-24: Chat language rule, Copy and Make a branch
+
+No new packages (spaCy is already used by Presidio).
+
+| Control | What it does | Files | Standards |
+|---|---|---|---|
+| Language rule | A board question or quick question in a language other than English or Hinglish gets 422 `other_language` before quotas, redaction or any model call. The check works paragraph by paragraph, so a foreign paragraph hidden in an English question is caught. Reached through the `Redactor` port; the fake marks foreign text by test markers. | `adapters/presidio/language.py`, `adapters/presidio/redactor.py`, `core/ports.py`, `features/agents/service.py`, `features/boardroom/routes.py`, `features/quick_questions/service.py` | rule 11, 20, 30; LLM01, LLM10 |
+| Branch ownership | Sign-in and consent required. The session is read with its owner (another founder's gives 404). The answer is read by `verdict_id`, `chat_id` and `business_id`; one from another session gives 404 "Answer not found." IDs are 32 hex characters (422 otherwise). | `features/verdicts/routes.py`, `features/verdicts/service.py`, `features/verdicts/repository.py` | rule 9, 23; API1 |
+| Branch input | The endpoint takes no body; any body is ignored. All new IDs come from the server (`uuid4`). The title is built by the server and cut to 80 characters. At most 100 messages are copied. | `features/verdicts/service.py`, `features/sessions/service.py` | rule 22, 27; API3, API4 |
+| Branch writes | Every insert carries `business_id`; reads filter by it. The session limit (409) is checked before anything is copied. Messages and answers are bulk inserts; the Alpha chat row is written last, so a failed copy leaves no session the founder can open. Feedback is never copied. Nothing is deleted or changed in the original session. | `features/sessions/repository.py`, `features/sessions/service.py`, `features/verdicts/repository.py` | rule 0, 9, 36; API4 |
+| Logs | Language refusal: one line, never the text. Branch: the counts of copied messages and answers only. | `features/agents/service.py`, `features/verdicts/service.py` | rule 26 |
+
+## 2026-12-23: Uploads (KB /documents)
+
+No new packages.
+
+| Control | What it does | Files | Standards |
+|---|---|---|---|
+| Input limits | Body is `UploadInput` (extends `InputModel`, unknown fields refused): `file_name` 1-200 characters with no `/`, `\` or control characters, ending that fits `kind`; `kind` one of six; `content` strict base64 (no spaces or newlines), not empty, at most 10 MB decoded. The content must start like its kind (PDF, ZIP/DOCX, JPEG, PNG signatures); TXT and CSV must be UTF-8 without NUL. Path IDs: business 32 hex, document a lower-case UUID4. Bad input gets a 422 and is not echoed. | `features/uploads/models.py`, `features/uploads/routes.py` | rule 22; ASVS V2, V5 |
+| Body size | Only `POST /api/businesses/{32 hex}/documents` may send up to 14.2 MB (a 10 MB file in base64 plus JSON); every other path and method keeps the normal limit, checked from Content-Length before the body is read. | `core/security.py` | rule 28; API4 |
+| Ownership | Sign-in and consent required; the business is read with its owner, so another founder's business gives 404. Every documents query has `business_id = :business_id`; a file of another business gives 404. The document ID is made by the server (`uuid4`), never by the browser. | `features/uploads/service.py`, `features/uploads/repository.py` | rule 9, 13, 23; API1 |
+| Plan and limits | Free plan 403; 20 files per business; 10 uploads a day per founder (Redis counter, India date, given back if the reading fails); at most 2 files read by the KB at once. | `features/uploads/service.py`, `features/plans/config.py` | rule 18, 20; API4 |
+| Delete path (Rule 0) | Removing deletes one file: the KB first (it needs "delete permanently"), then one row by `document_id` and `business_id`. If the KB fails, nothing is removed. A file still being read can't be removed. The DPDP job also deletes a deleted business's `documents` rows, before the business row. Both need review by both developers before merge to main. | `features/uploads/service.py`, `features/uploads/repository.py`, `features/privacy/repository.py` | Rule 0; DPDP |
+| Personal details | The file is not kept here. The KB removes personal details before storing passages; the business name is sent as a name to keep. | `features/uploads/service.py` | rule 10, 11; DPDP |
+| Prompt injection | The KB refuses a file whose lines look like instructions to the AI (`needs_changes`, nothing stored). The flagged lines are stored as ASCII-only JSON (at most 10 lines of 300 characters, under 4,000 bytes) and shown as escaped text. | `features/uploads/service.py`, `frontend/src/features/uploads/components/DocumentList.tsx` | rule 30; LLM01 |
+| KB reply untrusted | Strict shape (status one of two, passage counts in range, at most 50 flagged lines of 1,000 characters); the reply must name the same document, or it counts as a failure. The one KB text passed on is its 422 sentence on `/documents` saying why a file could not be read (written for the founder, never file contents, kb/CLAUDE.md): used only when `detail` is a single string, characters that don't print dropped, cut to 300 characters, stored in `documents.message`, never logged, shown as escaped text. Any other KB error gets our own message. | `adapters/kb_client/client.py`, `features/uploads/service.py`, `frontend/src/features/uploads/components/DocumentList.tsx` | rule 24, 26, 29, 30 |
+| Outbound call | Signed like `/retrieve`, HTTPS in production, 180 s for `/documents` and no retry (a retry would read the file again); `/documents/delete` 8 s with one retry (safe to repeat). | `adapters/kb_client/client.py` | rule 29 |
+| Logs | Kind, size, status, passage count and time. Never the file name, its content or the flagged lines. | `features/uploads/service.py` | rule 26 |
+
+## 2026-12-23: Quick questions (KB /ask)
+
+No new packages.
+
+| Control | What it does | Files | Standards |
+|---|---|---|---|
+| Input limits | Body is `QuickQuestionInput` (extends `InputModel`, unknown fields refused): `question` 1-2,000 characters, trimmed. The business ID in the path must be 32 hex characters. Bad input gets a 422 and is not echoed. | `features/quick_questions/models.py`, `features/quick_questions/routes.py` | rule 22; ASVS V2 |
+| Ownership | Sign-in and consent required; the business is read with its owner (`businesses.get`), so another founder's business gives 404 and nothing is sent to the KB or taken from the quota. The browser can't choose the business in the body. | `features/quick_questions/service.py` | rule 9, 23; API1 |
+| Personal details | The question goes through Presidio before the KB call; the KB redacts it again before its model. | `features/quick_questions/service.py` | rule 11; DPDP |
+| Quota and free limits | One quick task per question, reserved before the KB call and given back on any failure (also an unexpected error) or on the fixed reply. The KB call is never retried, so one question is at most one model call. | `features/quick_questions/service.py`, `adapters/kb_client/client.py` | rule 20; API4 |
+| KB reply untrusted | Strict shape (kind one of three, answer 1-4,000 characters, at most 20 citations with length limits). A citation link is kept only if it starts with `https://` and has no spaces, so a `javascript:` or `data:` link can't reach the page; the frontend shows the answer as escaped text and opens links with `rel="noopener noreferrer"`. The KB's own error text is never passed on: our messages only. | `adapters/kb_client/client.py`, `frontend/src/features/quick_questions/components/QuickQuestion.tsx` | rule 24, 29, 30; LLM05 |
+| Outbound call | Signed like `/retrieve` (HMAC, new nonce), HTTPS in production, 30 s time limit for `/ask` only (`retrieve` keeps 8 s and its one retry). | `adapters/kb_client/client.py` | rule 29 |
+| Logs | Kind, number of citations and time; refusals by reason. Never the question, the answer or IDs. | `features/quick_questions/service.py` | rule 26 |
+
+## 2026-12-23: Number check accepts one code-checked step of arithmetic
+
+No new packages.
+
+| Control | What it does | Files | Standards |
+|---|---|---|---|
+| Numbers still come from code | A verdict number passes only if it appears in the founder's numbers or calculator results, or the code itself finds it one step away (sum, difference, product, ratio, percentage, per day/week/month/year). Two steps or more, and time factors combined with each other, are refused. | `features/verdicts/numbers.py` | rule 19, 30; LLM05, LLM09 |
+| Bounded work | At most 100 numbers are combined (10,000 pairs), only when a number is not allowed as it is; a test checks a full set takes under 2 s (measured well under 0.1 s). Rounding of very large ratios can't raise. | `features/verdicts/numbers.py`, `features/boardroom/service.py` | rule 39; API4 |
+
+## 2026-12-23: Helpful/Wrong feedback; model refusals and fitted agent answers
+
+No new packages.
+
+| Control | What it does | Files | Standards |
+|---|---|---|---|
+| Input limits | Body is `FeedbackInput` (extends `InputModel`, unknown fields refused): `verdict` is `helpful` or `wrong`, `note` up to 500 characters, trimmed. Path IDs must be 32 hex characters; `limit` 1-100. Bad input gets a 422. | `features/verdicts/models.py`, `features/verdicts/routes.py` | rule 22; ASVS V2 |
+| Ownership | Sign-in and consent required. The session must be yours (`sessions.get_chat`, else 404); the verdict is read and updated with `WHERE verdict_id AND business_id`, so another business's answer gives 404 "Answer not found.", never 403. | `features/verdicts/routes.py`, `features/verdicts/repository.py` | rule 9, 23; API1 |
+| Note redacted, not stored | The note goes through Presidio before it is sent to the KB (the KB redacts it again); the backend never saves it. | `features/verdicts/service.py` | rule 11; DPDP |
+| Passage IDs from our records only | The KB gets only passage IDs saved with the verdict when the answer was written (UUID4 format checked, at most 10, only those cited in the answer); the browser never sends IDs. The KB's reply is checked (`saved` 0-10). | `features/knowledge/service.py`, `adapters/kb_client/client.py` | rule 29, 30; API3 |
+| KB failure is safe | The choice is saved before the KB call; a KB error is logged as a warning and the founder still gets success. | `features/verdicts/service.py` | rule 28 |
+| SQL | Bind variables only; UPDATE keyed by `verdict_id` and `business_id`; the list uses `FETCH FIRST :limit ROWS ONLY`. Additive migration (three columns and a check constraint). | `features/verdicts/repository.py`, `migrations/sessions/versions/2026_12_22_8b5e2d1f6c47_add_verdict_feedback.py` | rule 21, 36; Rule 0 |
+| Logs | Feedback logs the choice and the number of passages; never the note or IDs. Groq refusals log the status, model and Groq's short error code (only `[a-z_]` codes up to 60 characters, else "unknown"); never Groq's message, which can quote the model's text. Fitted agent answers log the field names only. | `features/verdicts/service.py`, `adapters/groq/llm.py`, `features/agents/service.py` | rule 26 |
+| Model output still untrusted | Groq's `json_validate_failed` becomes `LLMOutputError` (a bad answer, not a crash). Cutting an over-long list or setting a missing confidence to "low" is the only fitting; extra fields, wrong types and over-long text are still refused. | `adapters/groq/llm.py`, `features/agents/service.py`, `features/boardroom/service.py` | rule 30; LLM05 |
 
 ## 2026-12-22: Privacy job reaches the KB; deletion records; reapply after a restore
 

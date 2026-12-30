@@ -39,7 +39,7 @@ def app(alpha, counters):
 
 
 def test_my_usage(app, alpha):
-    alpha.answers.extend([CONSENTED, [{"kind": "board_session", "used": 1}]])
+    alpha.answers.extend([CONSENTED, [{"kind": "board_session", "used": 1, "carried_in": 0}]])
     response = TestClient(app, headers=auth_header()).get("/api/quotas/me")
     assert response.status_code == 200
     body = response.json()

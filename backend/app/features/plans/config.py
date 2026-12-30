@@ -55,8 +55,6 @@ PLANS: tuple[Plan, ...] = (
         board_sessions=3,
         when_used_up=WhenUsedUp.BUY_TOKEN,
         deep_research=0,
-        quick_tasks=3,
-        quick_tasks_refill=Refill.DAILY,
         calls=0,  # each call costs ₹99, or ₹9 with a promo code
         ad_images=0,
         seats=1,
@@ -82,14 +80,13 @@ PLANS: tuple[Plan, ...] = (
         board_sessions=7,
         when_used_up=WhenUsedUp.BUY_TOKEN,
         deep_research=1,
-        quick_tasks=5,
-        quick_tasks_refill=Refill.NEVER,
         calls=1,
         ad_images=10,
         seats=1,
         carry_over_sessions=0,
         expires_after_months=3,  # was 6 in the PDF (ANSWERS row 71)
         discussion_round=True,
+        document_upload=True,  # "Included in every paid plan" (ANSWERS 107)
         services=(
             "Market research: size, trends, segments, competitors",
             "Idea and data validation: demand, problem fit, willingness to pay, assumptions",
@@ -112,8 +109,6 @@ PLANS: tuple[Plan, ...] = (
         board_sessions=10,
         when_used_up=WhenUsedUp.BUY_TOKEN,
         deep_research=2,
-        quick_tasks=10,
-        quick_tasks_refill=Refill.NEVER,
         calls=1,
         ad_images=15,
         seats=1,
@@ -121,6 +116,7 @@ PLANS: tuple[Plan, ...] = (
         expires_after_months=3,  # 3 months + 15 days; was 6 in the PDF (ANSWERS row 71)
         expires_after_extra_days=15,
         discussion_round=True,
+        document_upload=True,  # "Included in every paid plan" (ANSWERS 107)
         services=(
             "Product planning: feature priorities, roadmap, build or buy",
             "Customer discovery: interview guides, feedback analysis",
@@ -142,14 +138,13 @@ PLANS: tuple[Plan, ...] = (
         board_sessions=50,
         when_used_up=WhenUsedUp.UNLIMITED_STANDARD,
         deep_research=10,
-        quick_tasks=None,
-        quick_tasks_refill=Refill.MONTHLY,
         calls=2,
         ad_images=30,
         seats=3,
         carry_over_sessions=10,
         expires_after_months=None,
         discussion_round=True,
+        document_upload=True,  # "Included in every paid plan" (ANSWERS 107)
         extras=("Model swap",),
         services=(
             "Financial model: revenue model, unit economics, projections, Excel download",
@@ -176,8 +171,6 @@ PLANS: tuple[Plan, ...] = (
         board_sessions=50,
         when_used_up=WhenUsedUp.UNLIMITED_STANDARD,
         deep_research=12,
-        quick_tasks=None,
-        quick_tasks_refill=Refill.MONTHLY,
         calls=2,
         ad_images=30,
         seats=5,
@@ -185,6 +178,7 @@ PLANS: tuple[Plan, ...] = (
         expires_after_months=13,
         free_months=1,  # 13 months of use for the yearly price (ANSWERS row 71)
         discussion_round=True,
+        document_upload=True,  # "Included in every paid plan" (ANSWERS 107)
         extras=(
             "1 month free: 13 months of use for the yearly price",
             "Model swap",

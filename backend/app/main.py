@@ -2,7 +2,7 @@
 
 Run locally from backend/ (APP_ENV=development turns on the /docs page):
     $env:APP_ENV = "development"
-    .\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --port 8000
+    uv run uvicorn app.main:app --reload --port 8000
 """
 
 from __future__ import annotations
@@ -12,8 +12,6 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastapi import APIRouter, Depends, FastAPI
-from fastapi.exceptions import RequestValidationError
-from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import Settings, get_settings
 from app.core.container import (
@@ -26,18 +24,9 @@ from app.core.container import (
     check_counters,
     open_databases,
 )
-from app.core.db import Databases, DatabaseUnavailableError
+from app.core.db import Databases
 from app.core.logging import configure_logging
-from app.core.ports import CountersUnavailableError, LLMBusyError, LLMError
-from app.core.security import (
-    ApiError,
-    NotSignedInError,
-    SecurityMiddleware,
-    api_error,
-    not_signed_in,
-    service_unavailable,
-    validation_error,
-)
+from app.core.security import install as install_security
 from app.features.agents.routes import router as dev_agents_router
 from app.features.billing.routes import router as billing_router
 from app.features.billing.routes import webhook_router
@@ -45,13 +34,16 @@ from app.features.boardroom.routes import router as boardroom_router
 from app.features.businesses.routes import router as businesses_router
 from app.features.calculators.routes import router as calculators_router
 from app.features.consent.routes import router as consent_router
+from app.features.consultant.routes import router as consultant_router
 from app.features.memory.routes import router as memory_router
 from app.features.plans.routes import router as plans_router
 from app.features.privacy.routes import router as privacy_router
 from app.features.quotas.routes import router as quotas_router
 from app.features.sessions.routes import router as sessions_router
+from app.features.uploads.routes import router as uploads_router
 from app.features.users.routes import router as users_router
 from app.features.users.service import current_user
+from app.features.verdicts.routes import router as verdicts_router
 
 API_PREFIX = "/api"  # Caddy forwards /api/* to this app unchanged
 
@@ -101,27 +93,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     api.state.knowledge = None  # opened at startup
     api.state.redactor = build_redactor()
 
-    # The last middleware added is the outermost, so SecurityMiddleware sees every request first.
-    if settings.cors_origins:
-        api.add_middleware(
-            CORSMiddleware,
-            allow_origins=settings.cors_origins,
-            allow_methods=["GET", "POST"],
-            allow_headers=["Authorization", "Content-Type"],
-            max_age=600,  # browsers cache the preflight for 10 minutes: fewer round trips
-        )
-    api.add_middleware(
-        SecurityMiddleware,
-        max_body_bytes=settings.max_body_bytes,
-        production=settings.is_production,
-    )
-    api.add_exception_handler(RequestValidationError, validation_error)
-    api.add_exception_handler(DatabaseUnavailableError, service_unavailable)
-    api.add_exception_handler(CountersUnavailableError, service_unavailable)
-    api.add_exception_handler(LLMBusyError, service_unavailable)
-    api.add_exception_handler(LLMError, service_unavailable)
-    api.add_exception_handler(NotSignedInError, not_signed_in)
-    api.add_exception_handler(ApiError, api_error)
+    install_security(api, settings)  # CORS, SecurityMiddleware and error handlers (rule 28)
 
     # Deny by default (CLAUDE.md rule 23): every router goes inside `protected`, which needs a
     # signed-in user. Only two endpoints are public: the health check, and the payment webhook,
@@ -135,9 +107,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     protected.include_router(sessions_router)
     protected.include_router(quotas_router)
     protected.include_router(boardroom_router)
+    protected.include_router(verdicts_router)
+    protected.include_router(uploads_router)
     protected.include_router(memory_router)
     protected.include_router(privacy_router)
     protected.include_router(billing_router)
+    protected.include_router(consultant_router)
     if not settings.is_production:
         protected.include_router(dev_agents_router)  # development only: try one agent
     api.include_router(protected, prefix=API_PREFIX)

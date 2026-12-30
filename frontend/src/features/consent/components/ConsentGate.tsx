@@ -5,7 +5,7 @@
 
 import { type FormEvent, type ReactNode, useState } from "react";
 
-import { errorText } from "@/shared/lib/api";
+import { useAction } from "@/shared/lib/useAction";
 import { useLoad } from "@/shared/lib/useLoad";
 import { Button } from "@/shared/ui/button";
 import { Checkbox } from "@/shared/ui/checkbox";
@@ -19,32 +19,25 @@ export function ConsentGate({ children }: { children: ReactNode }) {
   const [storage, setStorage] = useState(false);
   const [disclaimer, setDisclaimer] = useState(false);
   const [anonymised, setAnonymised] = useState(false);
-  const [sendError, setSendError] = useState<string | null>(null);
-  const [sending, setSending] = useState(false);
+  const { busy: sending, error: sendError, run } = useAction();
 
   if (loading && !data) return <Loading />;
   if (error) return <ErrorLine text={error} />;
   if (!data) return null;
   if (data.accepted) return <>{children}</>;
 
-  async function accept(event: FormEvent) {
+  const version = data.notice.version;
+  function accept(event: FormEvent) {
     event.preventDefault();
-    if (!data) return;
-    setSending(true);
-    setSendError(null);
-    try {
+    void run(async () => {
       await giveConsent({
-        version: data.notice.version,
+        version,
         accept_storage: storage,
         accept_disclaimer: disclaimer,
         anonymised_use: anonymised,
       });
       reload();
-    } catch (err) {
-      setSendError(errorText(err));
-    } finally {
-      setSending(false);
-    }
+    });
   }
 
   const notice = data.notice;

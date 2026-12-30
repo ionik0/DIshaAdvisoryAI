@@ -107,16 +107,18 @@ async def _main(args: argparse.Namespace) -> int:
             if not _BUSINESS_ID.fullmatch(args.business_id):
                 _say("A business ID is 32 lower-case hex characters.")
                 return 2
-            _say(await service.restore_business(
+            restored = await service.restore_business(
                 databases, args.business_id, kb=kb, kb_required=kb_required
-            ))
+            )
+            _say(restored.message)
         elif args.command == "restore-account":
             if not _USER_ID.fullmatch(args.user_id):
                 _say("A user ID looks like user_2NNEqL2nrIRdJ194ndJqAHwEfxC.")
                 return 2
-            _say(await service.restore_account(
+            restored = await service.restore_account(
                 databases, args.user_id, kb=kb, kb_required=kb_required
-            ))
+            )
+            _say(restored.message)
     except PurgeRefusedError as refused:
         _say(str(refused))
         return 2

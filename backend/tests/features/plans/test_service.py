@@ -20,12 +20,20 @@ def test_every_plan_once_in_order():
     ]
 
 
+def test_only_paid_plans_can_upload_documents():
+    # ANSWERS 107: document upload is part of the paid plans.
+    assert {p.id: p.document_upload for p in PLANS} == {
+        PlanId.FREE: False, PlanId.STARTER: True, PlanId.GROWTH: True,
+        PlanId.PRO_MONTHLY: True, PlanId.PRO_YEARLY: True,
+    }
+
+
 def test_free_plan_is_the_three_agent_board_on_free_models():
     free = service.get_plan("free")
     assert free.agents == (A.STRATEGIST, A.CMO, A.FUNDING_FINDER)
     assert (free.price_inr, free.billing, free.models) == (0, Billing.NONE, ModelTier.FREE)
     assert (free.board_sessions, free.refill) == (3, Refill.WEEKLY)
-    assert (free.quick_tasks, free.quick_tasks_refill) == (3, Refill.DAILY)
+    assert not hasattr(free, "quick_tasks")  # removed (docs/ANSWERS.md, row 142)
     assert (free.deep_research, free.ad_images, free.calls) == (0, 0, 0)
 
 
@@ -37,7 +45,7 @@ def test_starter_is_one_time_at_299_and_adds_the_cco():
     assert starter.refill is Refill.NEVER
     assert starter.agents == (A.STRATEGIST, A.CMO, A.FUNDING_FINDER, A.CCO)
     assert starter.models is ModelTier.BETTER
-    assert (starter.board_sessions, starter.deep_research, starter.quick_tasks) == (7, 1, 5)
+    assert (starter.board_sessions, starter.deep_research) == (7, 1)
     assert (starter.calls, starter.ad_images) == (1, 10)
     # Valid 3 months, not the PDF's 6 (ANSWERS row 71).
     assert (starter.expires_after_months, starter.expires_after_extra_days) == (3, 0)
@@ -48,7 +56,7 @@ def test_growth_is_one_time_at_599_adds_the_cfo_on_starter_models():
     assert (growth.price_inr, growth.billing, growth.label) == (599, Billing.ONE_TIME, "MVP stage")
     assert growth.agents == (A.STRATEGIST, A.CMO, A.FUNDING_FINDER, A.CCO, A.CFO)
     assert growth.models is ModelTier.BETTER  # same as Starter (ANSWERS row 63)
-    assert (growth.board_sessions, growth.deep_research, growth.quick_tasks) == (10, 2, 10)
+    assert (growth.board_sessions, growth.deep_research) == (10, 2)
     assert (growth.calls, growth.ad_images, growth.seats) == (1, 15, 1)
     assert growth.refill is Refill.NEVER
     # Valid 3 months + 15 days (ANSWERS row 71).
@@ -68,7 +76,7 @@ def test_pro_monthly_and_yearly():
     assert (monthly.seats, yearly.seats) == (3, 5)
     assert (monthly.carry_over_sessions, yearly.carry_over_sessions) == (10, 15)
     for plan in (monthly, yearly):
-        assert (plan.board_sessions, plan.quick_tasks, plan.ad_images) == (50, None, 30)
+        assert (plan.board_sessions, plan.ad_images) == (50, 30)
     # Yearly gives 1 month free (13 months of use); monthly gives none (ANSWERS row 71).
     assert (monthly.free_months, yearly.free_months) == (0, 1)
     # Only yearly has the priority queue.
@@ -188,3 +196,19 @@ def test_valid_boards(plan_id, executives):
 def test_invalid_boards(plan_id, executives, text):
     with pytest.raises(PlanRuleError, match=text):
         service.check_board(plan_id, executives)
+
+
+def test_pro_goes_on_with_the_same_board_on_standard_models():
+    pro = service.get_plan("pro_monthly")
+    standard = service.on_standard_models(pro)
+    assert standard.models is ModelTier.STANDARD
+    assert (standard.id, standard.agents, standard.discussion_round) == (
+        pro.id, pro.agents, pro.discussion_round
+    )
+    assert pro.models is ModelTier.PREMIUM  # the catalogue's plan is not changed
+
+
+@pytest.mark.parametrize("plan_id", ["free", "starter", "growth"])
+def test_plans_whose_sessions_stop_have_no_standard_models(plan_id):
+    with pytest.raises(ValueError, match="standard"):
+        service.on_standard_models(service.get_plan(plan_id))

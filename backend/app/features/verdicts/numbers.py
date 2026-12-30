@@ -9,6 +9,11 @@ tag stands next to it: on the same line, at most TAG_WINDOW characters away (doc
 "Quality rules"). An approximate (indicative) figure also needs "about" or "indicative" there.
 The session's own source tags, such as "[Case Studies: Sample, Mar 2026]", are skipped when
 looking for numbers, so the date in a tag is not taken for a fact.
+
+A number one step of arithmetic away from the allowed ones also passes (ANSWERS 104): the sum,
+difference, product or ratio of two of them, a ratio as a percentage, or one of them per day,
+week, month or year. The code works each one out, so every number the founder reads is still
+checked by code; the model only chose which sum to show.
 """
 
 from __future__ import annotations
@@ -16,7 +21,7 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
-from decimal import Decimal
+from decimal import ROUND_CEILING, ROUND_FLOOR, ROUND_HALF_UP, Decimal
 
 # A number with optional Indian or Western thousands commas and decimals, such as 25,00,000 or 2.35.
 _NUMBER = re.compile(r"(?<![\w.])(\d{1,3}(?:,\d{2,3})+|\d+)(\.\d+)?(?![\w])")
@@ -24,6 +29,13 @@ _MONEY_BEFORE = re.compile(r"(₹|rs\.?|inr)\s*$", re.IGNORECASE)
 _APPROXIMATE = ("about", "indicative")
 
 TAG_WINDOW = 120  # how far, in characters, a figure's tag may be from the number
+
+# Time factors, used only to multiply or divide one allowed number, so "₹40,000 a month" may be
+# shown as "₹1,333 a day" or "₹4,80,000 a year": weeks in a month, days in a week, months in a
+# year, days in a month, weeks in a year, days in a year.
+TIME_FACTORS = tuple(Decimal(n) for n in (4, 7, 12, 30, 52, 365))
+MAX_OPERANDS = 100  # at most 100 x 100 pairs are combined; numbers after the first 100 are not
+_WHOLE, _ONE_PLACE, _TWO_PLACES = Decimal(1), Decimal("0.1"), Decimal("0.01")
 # What may follow a tag's type and source name up to its "]": a date like ", Jan 2026" or
 # " 2026", and the KB's repeat number like " (2)". Nothing else, so no other number can hide in
 # a tag.
@@ -113,24 +125,65 @@ def _tagged_here(text: str, match: re.Match[str], figures: list[TaggedFigure]) -
     return False
 
 
+def _rounded(value: Decimal) -> set[Decimal]:
+    """A ratio as it may be written: exact, or rounded to a whole number (nearest, down or up)
+    or to one or two decimals."""
+    try:
+        return {
+            value,
+            value.quantize(_WHOLE, ROUND_HALF_UP),
+            value.quantize(_WHOLE, ROUND_FLOOR),
+            value.quantize(_WHOLE, ROUND_CEILING),
+            value.quantize(_ONE_PLACE, ROUND_HALF_UP),
+            value.quantize(_TWO_PLACES, ROUND_HALF_UP),
+        }
+    except ArithmeticError:  # far too large to round (more digits than Decimal keeps)
+        return {value}
+
+
+def derived_numbers(operands: list[Decimal]) -> set[Decimal]:
+    """Every number one step of arithmetic away from the operands, worked out here in code."""
+    results: set[Decimal] = set()
+    for a in operands:
+        for b in operands:
+            results.add(a + b)
+            results.add(abs(a - b))
+            results.add(a * b)
+            if b != 0:
+                results |= _rounded(a / b)
+                results |= _rounded(a / b * 100)  # a as a percentage of b
+        for factor in TIME_FACTORS:  # only with an allowed number, never two factors together
+            results.add(a * factor)
+            results |= _rounded(a / factor)
+    return results
+
+
 def unverified(
     text: str,
     sources: Iterable[str],
     figures: Iterable[TaggedFigure] = (),
     tags: Iterable[str] = (),
 ) -> list[str]:
-    """Important numbers in `text` that appear in none of the `sources` and are not a tagged
-    figure with its tag next to it, as plain strings. `tags` are the stems (tag_stem) of every
-    KB tag of this session; numbers inside them are not checked."""
-    allowed: set[Decimal] = set()
+    """Important numbers in `text` that appear in none of the `sources`, are not one step of
+    arithmetic away from them (derived_numbers) and are not a tagged figure with its tag next
+    to it, as plain strings. `tags` are the stems (tag_stem) of every KB tag of this session;
+    numbers inside them are not checked. Put the most important sources first: only the first
+    MAX_OPERANDS numbers are combined."""
+    allowed: dict[Decimal, None] = {}  # a dict keeps the sources' order (used as an ordered set)
     for source in sources:
-        allowed |= all_numbers(source)
+        for match in _NUMBER.finditer(source):
+            allowed[_value(match)] = None
     figure_list = list(figures)
     stems = {stem for stem in tags if stem} | {figure.tag for figure in figure_list if figure.tag}
+    derived: set[Decimal] | None = None  # worked out only if a number is not allowed as it is
     missing: set[Decimal] = set()
     for match in _important(_mask_tags(text, stems)):
         value = _value(match)
         if value in allowed or _tagged_here(text, match, figure_list):
+            continue
+        if derived is None:
+            derived = derived_numbers(list(allowed)[:MAX_OPERANDS])
+        if value in derived:
             continue
         missing.add(value)
     return sorted(format(value, "f") for value in missing)

@@ -1,13 +1,15 @@
 // Shape of GET /api/quotas/me (backend: app/features/quotas/models.py).
 
-export type Kind = "board_session" | "deep_research" | "quick_task";
+export type Kind = "board_session" | "deep_research" | "call";
 
 export type Allowance = {
   kind: Kind;
-  limit: number | null; // null: no fixed limit (fair use)
+  limit: number; // 0: not in the plan; includes sessions carried over
   used: number;
-  left: number | null;
+  left: number;
   refills_at: string | null;
+  carried_over: number; // unused sessions brought from last month (Pro)
+  standard_after: boolean; // when these run out, sessions go on with standard models (Pro)
 };
 
 export type FairUse = { kind: Kind; limit_per_day: number; used_today: number };

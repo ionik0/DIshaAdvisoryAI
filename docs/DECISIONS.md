@@ -40,6 +40,282 @@ Ask the user before acting on any of these.
 18. **Old deletion records:** `deletion_records` grows by one row per removed business or account.
     Rows could be removed once no backup can still hold that business (the longest backup
     retention). Not decided; nothing is removed for now.
+19. ~~Number check versus simple sums~~ Answered 2026-12-23: code-checked sums (see below).
+
+## 2026-12-25: Pro carry-over and standard models; quick tasks removed
+- **Decision:** quick tasks and Quick questions are removed (ANSWERS 142). Pro's unused board
+  sessions carry over one month only (ANSWERS 144), and after the month's sessions Pro goes on with
+  the same board on Claude Haiku 4.5 (ANSWERS 143).
+- **How:** the carried number is saved on the month's `allowance_usage` row (`carried_in`) at its
+  first session, so a month never needs more than the month before it and the limit check stays
+  one MERGE. Pro monthly's month before must have been renewed with no gap over the 4-day autopay
+  grace. A used-up Pro session gets a "standard" reservation (counted by fair use, not taken from
+  the plan); the boardroom swaps the models and checks the daily spending limit again for them.
+- **Consequence:** the old `quick_task` value stays allowed in the table's check so old rows keep
+  passing (no destructive migration). The DECISIONS entry of 2026-12-23 on quick questions no longer
+  applies.
+
+## 2026-12-25: Board mascots: our own pixel-art animals, in full colour
+- **Decision:** each board member has a small pixel-art mascot (ANSWERS 141): Strategist owl, CMO
+  peacock, CFO squirrel with a coin, Funding Finder fox, CEO tiger with a crown, COO elephant in a
+  hard hat, CCO otter with a shell. They stand as a party next to the session title, only the
+  members the plan seats, and act out the progress (working ones hop, finished ones get a tick,
+  failed or unpicked ones go grey).
+- **Not GitHub's mascots:** the user asked for those first. GitHub's brand page says mascots must
+  not be used as app or product branding and public use needs GitHub's approval, so we drew our own.
+- **Full colour** is the one exception to "one signal red" (the user chose it over monochrome).
+- **No image files:** each sprite is a 16 x 16 letter grid in `frontend/src/features/boardroom/sprites.ts`,
+  turned into inline SVG rectangles once at load. It ships in the page's JavaScript (a few KB), so
+  there is nothing to download, prefetch or cache and no extra request.
+
+## 2026-12-25: Session view stays still while the board answers
+- On Ask, the question is shown at once after the earlier messages and scrolled to the top of the
+  screen once (smooth, or instant with reduce motion); the progress and then the verdict grow under
+  it with no further scrolling, as in other chat apps. The conversation keeps a minimum height so the
+  page does not shrink or jump when the saved messages reload and take the live copy's place.
+
+## 2026-12-25: Founder website design: Swiss minimalist, one signal red
+- **Decision:** the real founder website keeps the current Swiss style (ANSWERS 137): black, white,
+  cream bands, Helvetica, square corners, no shadows, a 2px black rule opening each section. Added:
+  one signal red (`--signal`, `#D52B1E` light, `#FF6B5E` dark) used only for "Not viable", errors and
+  the "working now" dot (`--destructive` now uses it too, so there is one red); a 4/8 column split
+  (`.split`) for label and content; fixed-width digits (`.num`) for numbers.
+- The verdict shows filled squares out of three (3 Viable, 2 Viable with conditions, 1 Not viable),
+  so it reads without relying on colour.
+- Helvetica stays for now (Android phones show Arial or Roboto); Inter through `next/font` is the
+  option if the look must match on every phone.
+- Session and verdict were built first; the user then asked for every other screen at once
+  (2026-12-25, ANSWERS 138): sidebar session list, Home, sign-in and sign-up pages, Businesses, the
+  business page, All sessions, Plans. Privacy and terms pages wait for Disha's text.
+- Sign-in uses our own `/sign-in` and `/sign-up` pages with Clerk's form, set in code
+  (`proxy.ts`, `AuthProvider.tsx`), so no environment variable is needed.
+- The sidebar learns which business is on screen from a small shared context
+  (`shared/lib/currentBusiness.tsx`): the business and session pages mark their business ID, which
+  they already loaded from the backend. It changes only what the menu lists; the backend still
+  checks ownership on every call.
+- All sessions asks for each business's sessions at the same time, because the backend has no
+  "all my sessions" endpoint; founders have only a few businesses. Add the endpoint if that grows.
+- **Why:** the style already works and passes contrast checks; a single accent keeps it minimal and
+  makes a Not viable verdict impossible to miss.
+
+## 2026-12-25: Paid plans run on Amazon Bedrock, India-only routing
+- **Decision:** paid plans' models run on Amazon Bedrock (ANSWERS 136), only through India
+  geographic inference profiles (`in.` model IDs, Mumbai and Hyderabad). The Bedrock adapter refuses
+  any other model ID or region, so founders' questions never leave India through it.
+- Starter and Growth use Claude Sonnet 5 for every agent; Pro uses Opus 5 for the Strategist and
+  Sonnet 5 for the executives. Only India IDs that AWS itself shows are used; Haiku 4.5 and GPT-5.6
+  can be added once their India IDs and prices are confirmed.
+- Billing is automatic: founders pay Disha through Razorpay into Disha's bank account; AWS bills that
+  account monthly by UPI AutoPay (at most ₹15,000 per debit). Limits: the app's daily spend limit,
+  each founder's quota, and an AWS budget action that blocks Bedrock when the month's budget is
+  reached. This replaces "prepaid credit, auto-recharge off" in BOARD.md.
+- No new package: the adapter uses httpx and an Amazon Bedrock API key as a bearer token. AWS calls
+  long-term Bedrock API keys "for exploration"; our servers are on Oracle, not AWS, so some
+  long-lived secret is needed either way. The key is limited to Bedrock on the India profiles, has
+  an expiry date and is renewed.
+- Prices are the list price plus 10% until AWS's exact India prices are copied in.
+- **Why:** UPI AutoPay for monthly bills (no international card), models inside India (rule 10), a
+  built-in hard spending cap, and AWS Activate credits can pay for Claude on Bedrock.
+
+## 2026-12-25: Admin Deletions page lists deleted accounts and businesses (second rule 9 exception)
+- **Decision:** the admin Deletions page lists every account and every business founders deleted
+  that is waiting out its 30 days, across all founders, soonest removed first, with Restore
+  (ANSWERS 131). This is a second admin-only exception to rule 9, limited like the first: admin
+  API only, behind the admin list, 20 rows a page, reading only IDs, business names and
+  `deleted_at`.
+- Restore uses privacy's own `restore_business` and `restore_account`, the same code as the
+  `purge.py restore-*` commands, so there is one restore path: the KB first, then Alpha, and in
+  production never without the KB. A business of a deleted account is listed only with its
+  account and comes back only with it. Rows past 30 days have no Restore; the next run removes them.
+- A refused restore answers 200 with `restored: false` and the reason, because the admin needs the
+  reason, and nothing changed. Only restores that worked go in the activity log.
+- The restore functions now return a `RestoreResult` (restored, message, the founder's ID) instead
+  of text, so the admin API can log the founder. If the 30 days end during an account restore,
+  the result is "Too late" (it used to say "Restored, with 0 businesses."). These are changes to
+  privacy code, so they need both developers' review before merge (Rule 0).
+- **Why:** founders ask Disha to undo a deletion by email or phone; Disha needs to see what can
+  still come back without the command line.
+
+## 2026-12-24: Admin Calls queue reads call requests across businesses (rule 9 exception)
+- **Decision:** the admin Calls queue lists included-call requests from all businesses: open ones
+  oldest first, closed ones most recently closed first (ANSWERS 129). This is an approved exception
+  to rule 9 (ANSWERS 130), limited to the admin API, behind the admin list, 20 rows a page, reading
+  only `call_requests` and business names by ID. Closing a request still updates one row by
+  `request_id` and `business_id`, only from `requested`.
+- Mark done keeps the call used; Cancel gives it back to the plan period it came from, as the
+  founder's own cancel does. The admin API has no Redis, so calls are given back through
+  `quotas.give_back`, which touches only the database (calls have no fair-use counter).
+- Founder names come from Clerk for the page's founders in one call; if Clerk is not set up or
+  fails, the queue still shows (without names), because handling requests matters more.
+- **Why:** Disha does not know who asked until it looks, so a per-founder view would not work.
+  Keeping the exception inside the separate admin app keeps the founders' API fully per-business.
+  Later the admin API gets its own database login, so this read cannot happen anywhere else.
+- **Free-tier limits used:** one Clerk call and two small queries per page; one index.
+
+## 2026-12-24: Admin Check with Razorpay reuses the webhook's code; autopay setups shown
+- **Decision:** "Check with Razorpay" (ANSWERS 124, 127) is the founder's own "Check again" run by an
+  admin for one of that founder's orders or autopay setups: it asks Razorpay and records a payment
+  only through the same `_confirm` / `_confirm_month` the webhook uses, which check the amount, the
+  currency and the payment page, and are safe to run many times. Both now return what happened, so
+  the admin sees "now paid", "already paid", "not paid", "does not match" or "ended".
+- The founder page also lists Pro monthly autopay setups, because a first month that Razorpay took
+  while our webhook was missed leaves no row in the payments list, only a setup still "created".
+- The activity log's allowed actions were widened once for slices 2 to 4 (ANSWERS 128), so the
+  constraint is changed only once.
+- **Why:** one confirmation path means an admin can never record a payment the webhook would have
+  refused, and never start a plan without money Razorpay confirms (rule 25).
+- **Free-tier limits used:** one Razorpay API call per check (reading a payment page or a
+  subscription; Razorpay charges a fee only on payments).
+
+## 2026-12-24: Admin dashboard: a separate API app and site, admins by Clerk ID, read-only first
+- **Decision:** the admin endpoints run as their own FastAPI app (`backend/app/admin_main.py`, port
+  8010 locally) from the same code, and the admin website is its own Next.js project in `admin/`
+  with the same package versions as `frontend/` (ANSWERS 122). Admins sign in through the same
+  Clerk app as founders (ANSWERS 121) and are listed by Clerk user ID in `ADMIN_USER_IDS`
+  (ANSWERS 120). Anyone else gets 404, as for another founder's object.
+- **Daily active** = founders whose `users.last_seen_on` is today (India time), written when the
+  founders' app loads consent, at most once a day thanks to a Redis key (ANSWERS 123). Clerk's own
+  "last active" was not used: counting it would need Clerk calls over every founder.
+- **Founder names and emails stay in Clerk.** The list and search ask Clerk (`GET /users`, ANSWERS
+  125) and join our data by user ID in one query of at most 20 IDs. Nothing personal is copied
+  into our database for the dashboard.
+- **Slice 1 is read only** (overview, founders list with search, founder page, activity log). Payment
+  fixes come next and only as "Check with Razorpay" (ANSWERS 124): no starting a plan by hand.
+  Then call requests, then deletions with Restore (ANSWERS 126).
+- **Why:** a separate app means a bug in the founders' API can never expose admin routes, and the
+  admin API can later get its own limited database login. Same Clerk app: no second sign-in system
+  to run (zero budget). Read only first: the riskiest actions (payments, deletions) come one at a
+  time, each with its own review.
+- **Free-tier limits used:** Clerk Backend API calls on the free plan (one per founders page or
+  search, one per founder page; its rate limit is met with capped retries), one Redis key per
+  founder per day, a second Vercel project on the free plan.
+
+## 2026-12-24: Consultant calls: requested in the app, extra calls on Topmate
+- **Decision:** a founder requests an included call in the app (a business and an optional note);
+  one call is taken from the plan (quotas, kind `call`) and saved in `call_requests`. Cancelling an
+  open request gives the call back. Disha is not emailed and no phone or email is stored; Disha
+  sees requests in the admin dashboard (not built yet) and reads the founder's sign-in email from
+  Clerk. Extra calls are booked and paid on Topmate and are not counted (ANSWERS 113-115). Calls
+  are counted in `allowance_usage`, whose check constraint was dropped and added again with
+  `call` (ANSWERS 116).
+- **Why:** Topmate has no API or webhook, so the app can't see bookings there. Counting calls with
+  the other allowances reuses tested code (period, refill, give back) and shows them on My usage.
+  Not storing contact details keeps less personal data and nothing leaves India.
+- **Consequence:** until the admin dashboard is built, nobody at Disha is told about a request;
+  only a founder can close one (cancel). Marking a request done comes with the admin dashboard.
+  Pro yearly's quarterly 60-minute review and priority booking stay catalogue text. The phone,
+  email and Topmate link are settings (`CONSULTANT_PHONE`, `CONSULTANT_EMAIL`,
+  `CONSULTANT_TOPMATE_URL`), empty until Disha gives them (QUESTIONS_FOR_LATER row 14).
+
+## 2026-12-25: Side chat dropped for now; voice built last
+- **Decision:** the side chat (a small chat about one answer, not added to the session) is dropped
+  for now: not built and not planned (ANSWERS 132). Copy and Make a branch stay. Voice (Groq
+  Whisper) is built last, after every other feature.
+- **Why:** the user's choice, to spend the build time on paid models and the features founders pay
+  for first.
+
+## 2026-12-24: Chat language rule, Copy and Make a branch; side chat on hold
+- **Decision:** a board question or quick question that looks like another language than English
+  or Hinglish is refused with a 422 before any model call (ANSWERS 110), using a copy of the KB's
+  check. Devanagari Hindi is refused too, the same as the KB. Chat judges a text from 6 words and 8
+  letters; the KB waits for 30 words. "Make a branch" starts a new session holding copies of the
+  messages up to and including the chosen answer, and copies of their answers without feedback.
+  The side chat is on hold (ANSWERS 111).
+- **Why:** the board and the KB should accept the same languages, and refusing early costs no
+  session and no Groq capacity. With the KB's 30-word minimum almost no chat question would be
+  judged. Copying (not pointing at the old messages) keeps each session in one sessions DB (rule
+  15) and lets the founder go a different way without changing the original.
+- **Consequence:** the language check lives in two places (`kb/` and `backend/app/adapters/presidio/language.py`);
+  a change to the rule must be made in both. A branch counts toward the business's session limit.
+  Its copies are not tied to the original, so deleting one session never touches the other; the
+  DPDP job removes both by `business_id`. Agent outputs (`agent_outputs`) are not copied.
+
+## 2026-12-23: Uploads: paid plans, no original kept, read in a background task
+
+- **Decision:** a founder on a paid plan uploads a file (PDF, DOCX, TXT, CSV, JPG, PNG; at most
+  10 MB) as base64 JSON to `POST /api/businesses/{business_id}/documents`. The reply comes at once
+  (202, `reading`); a FastAPI background task sends the file to the KB's `/documents` (180 s, no
+  retry, at most 2 at a time) and saves the result in the Alpha table `documents`. The original file
+  is not kept. 20 files per business, 10 uploads a day per founder (ANSWERS 107). Removing a file
+  deletes its KB passages first, then its row; a file still being read can't be removed.
+- **Why:** the four choices were the user's (ANSWERS 107). Base64 JSON needs no new package
+  (multipart would need `python-multipart`). Not keeping the file means no Object Storage, nothing
+  more for the DPDP job and no paid storage. A background task keeps the request short (the KB
+  may take 2 minutes) without Celery, which is not set up yet. The KB first, then the row, so a
+  failed KB delete leaves the file listed and the founder can try again; nothing can be left in
+  the KB without a row pointing at it. Remove is a POST, like the privacy and autopay actions, so
+  CORS stays GET and POST.
+- **Consequence:** a file being read when the backend restarts is lost; after 10 minutes it shows as
+  failed and the founder uploads it again (its day count is not given back in that case). When the
+  KB can't read a file, its own sentence for the founder is shown (cleaned, at most 300 characters,
+  in `documents.message`; the user asked for it, ANSWERS 108). The file
+  can't be downloaded or shown again. When Celery exists, the reading can move to a worker without
+  changing the API. Next.js passes on only 10 MB of a body by default, so `next.config.ts` raises
+  `proxyClientMaxBodySize` to 15 MB; the production limit on Vercel must be checked before launch.
+
+## 2026-12-23: Quick questions: a quick task each, given back when no checked answer came
+
+- **Decision:** a quick question is `POST /api/businesses/{business_id}/quick-questions`, answered
+  by the KB's `/ask`. It uses one quick task (ANSWERS 104 of the KB table), given back when the KB
+  is not set up, down, busy, at its shared daily cap, or sends its fixed reply. General guidance
+  keeps the quick task. Answers are not saved, no `model_usage` row is written, the call is never
+  retried and gets 30 s.
+- **Why:** the founder should pay only for a checked answer, like the board session that is given
+  back when no verdict is saved. Not saving answers keeps the first version small (no table, no
+  migration, nothing more for the DPDP job to delete); the model call is the KB's, on the free
+  Groq model, already capped by the KB per day. A retry would use the KB's cap and a model call
+  twice; the KB may search web sites, so `/retrieve`'s 8 s is too short.
+- **Consequence:** a quick answer is gone when the page is left. Saving them (a history list) and
+  recording their tokens can be added later with a migration if wanted.
+
+## 2026-12-23: The number check accepts one step of arithmetic, worked out in code
+
+- **Decision:** a verdict number passes if the code finds it one step away from the allowed
+  numbers (founder, business details, calculator results, history): the sum, difference, product
+  or ratio of two of them, a ratio as a percentage, or one of them times or divided by a time
+  factor (4, 7, 12, 30, 52, 365). Ratios may be rounded to a whole number (nearest, down, up) or
+  to one or two decimals. Time factors are never combined with each other. At most the first 100
+  numbers are combined; the history is listed last. Two steps or more are still refused.
+- **Why:** the user chose this (ANSWERS 104). With a real model the verdict kept writing simple
+  sums (rent + other costs, a month's break-even per day), which failed about 3 of 4 sessions on
+  questions with numbers. Every number the founder sees is still worked out by code (rule 19);
+  the model only picks which sum to show. A wrong sum is still caught (seen on 2026-12-23:
+  "Rs 24,000 (3334 x 8)" was refused; the right answer is 26,672).
+- **Consequence:** in tests with real Groq, 3 of 4 such sessions passed instead of 1 of 4. A
+  made-up number can now pass if it happens to equal a one-step sum of the founder's numbers;
+  the judge model (paid plans) is the later safeguard. The verdict prompt tells the model it may
+  do one simple step and no more.
+
+## 2026-12-23: Helpful/Wrong feedback is saved on the verdict row and sent to the KB
+
+- **Decision:** the founder's choice (`helpful` or `wrong`) and its time are two columns on
+  `verdicts` in the sessions DB, next to the IDs of the KB passages the answer cites
+  (`kb_chunk_ids`, at most 10, only those whose tag appears in the answer). The KB's `/feedback`
+  gets those IDs, the choice and the optional note (personal details removed). The note itself is
+  not stored by the backend.
+- **Why:** the choice belongs to one answer of one business, so it lives with the answer and is
+  deleted with it (DPDP job). The KB keeps its own counts per passage (kb/CLAUDE.md), so the backend
+  needs no feedback table and no copy in the Maint DB.
+- **Consequence:** one additive migration on the sessions DB. Pressing again changes the choice; the
+  KB is called again only if the choice changed or a note was given. A KB failure never loses the
+  choice (it is saved first).
+
+## 2026-12-23: Low reasoning for every board call; an agent's over-long lists are cut
+
+- **Decision:** the plan, the agents and the verdict ask Groq for `reasoning_effort: "low"`. A Groq
+  `json_validate_failed` refusal counts as a bad answer (agent left out, plan fails, verdict gets
+  its retry), not a crash. An agent's list longer than its limit keeps its first items, and a
+  missing confidence counts as "low"; everything else outside `AgentFinding` is still refused. The
+  agents' prompt lists each calculator with its exact input names.
+- **Why:** measured on 2026-12-23 with SAMPLE questions. With Groq's default reasoning the hidden
+  thinking used most of the 1,500 output tokens: Groq refused 2 of 6 agent answers and every
+  verdict of a real session as cut-off JSON. With "low": no refusals, about a third of the tokens.
+  The 20b model wrote too many points, or left out confidence, in most answers at every reasoning
+  level, and refusing those lost the executive. Without the input names every calculation was
+  refused, because the model guessed the names.
+- **Consequence:** fewer tokens per session (helps the 8,000 tokens a minute free limit). If answer
+  quality drops, the verdict's level can go back up only together with a larger output budget
+  (rule 17 would need changing). The number check is unchanged (open question 19).
 
 ## 2026-12-22: Privacy reaches the KB; deletion records in the Maint DB; reapply after a restore
 

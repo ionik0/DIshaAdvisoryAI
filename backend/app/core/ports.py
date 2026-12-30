@@ -11,7 +11,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, LiteralString
+from typing import Any, Literal, LiteralString
 
 Row = dict[str, Any]
 """One result row: lower-case column name -> value. Oracle NUMBER values arrive as Decimal."""
@@ -105,11 +105,27 @@ class LLMReply:
 
 class LLMBusyError(Exception):
     """The model provider kept refusing (rate limit or outage) after the allowed retries.
-    The API answers 503; the boardroom can queue the session instead."""
+    The API answers 503; the boardroom can queue the session instead.
+
+    `retry_after_s` is how long the provider asked us to wait, in seconds, when it said so
+    (Groq's `retry-after` on a 429), else None. A long wait means a daily limit was reached."""
+
+    def __init__(self, message: str, retry_after_s: float | None = None) -> None:
+        super().__init__(message)
+        self.retry_after_s = retry_after_s
 
 
 class LLMError(Exception):
     """The provider answered with an error or a reply we can't read."""
+
+
+class LLMOutputError(LLMError):
+    """The provider refused the model's own reply as malformed (Groq: json_validate_failed, the
+    model did not write valid JSON). Callers treat it like a reply in the wrong format: an
+    executive is left out, the Strategist's verdict gets its one retry."""
+
+
+Reasoning = Literal["low", "medium", "high"]
 
 
 class LLM(ABC):
@@ -117,10 +133,18 @@ class LLM(ABC):
 
     @abstractmethod
     async def complete(
-        self, model: str, system: str, user: str, max_tokens: int, json_mode: bool
+        self,
+        model: str,
+        system: str,
+        user: str,
+        max_tokens: int,
+        json_mode: bool,
+        reasoning: Reasoning | None = None,
     ) -> LLMReply:
         """One model call: system instructions, one user message, at most `max_tokens` out.
-        With json_mode the model is asked for a single JSON object."""
+        With json_mode the model is asked for a single JSON object. `reasoning` sets how much a
+        reasoning model thinks first (its hidden reasoning counts toward `max_tokens`); None
+        keeps the provider's default."""
 
     @abstractmethod
     async def close(self) -> None:
@@ -174,9 +198,59 @@ class KbResult:
     figures: tuple[KbFigure, ...] = ()
 
 
+@dataclass(frozen=True)
+class KbCitation:
+    """A source a quick answer cites. `url` is "" or an https address (checked by the adapter)."""
+
+    label: str
+    name: str
+    url: str
+
+
+@dataclass(frozen=True)
+class KbAnswer:
+    """The KB's answer to one quick question (POST /ask). `kind` is "sources" (checked against
+    KB or trusted web sources), "general" (nothing found anywhere: guidance with no numbers) or
+    "fixed" (the answer failed the KB's check, so a fixed reply came instead)."""
+
+    kind: str
+    answer: str
+    citations: tuple[KbCitation, ...] = ()
+
+
+@dataclass(frozen=True)
+class KbDocumentResult:
+    """What the KB did with one uploaded file. `status` is "loaded" (stored, private to the
+    business) or "needs_changes" (nothing stored: `flagged_lines` look like instructions to the
+    AI, so the founder must remove them and upload again)."""
+
+    status: str
+    passages: int
+    personal_details_removed: int
+    flagged_lines: tuple[str, ...] = ()
+
+
 class KnowledgeBaseError(Exception):
     """The KB could not be reached, refused the request, or sent something we can't read.
     The board goes on without it; the deletion job tries that business again on its next run."""
+
+
+class KnowledgeBaseLimitError(KnowledgeBaseError):
+    """The KB's shared daily cap for quick questions is used up (its 429)."""
+
+
+class KnowledgeBaseBusyError(KnowledgeBaseError):
+    """The KB's answer model is busy or not set up (its 503)."""
+
+
+class KnowledgeBaseUnreadableError(KnowledgeBaseError):
+    """The KB could not read an uploaded file (its 422 on /documents). `message` is the KB's
+    sentence for the founder, such as "The PDF is password-protected. Upload an unlocked copy."
+    It never holds the file's contents (kb/CLAUDE.md); the adapter cleans and shortens it."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__("kb could not read the file")
+        self.message = message
 
 
 class KnowledgeBase(ABC):
@@ -213,6 +287,39 @@ class KnowledgeBase(ABC):
         """Remove the business's files and feedback from the KB for good. Cannot be undone."""
 
     @abstractmethod
+    async def send_feedback(
+        self, business_id: str, chunk_ids: Sequence[str], verdict: str, note: str | None
+    ) -> int:
+        """The founder pressed Helpful or Wrong under an answer that cited these KB passages (at
+        most 10). A new click replaces the earlier one. Returns how many passages were saved.
+        Raises KnowledgeBaseError (also when a passage is no longer visible to the business)."""
+
+    @abstractmethod
+    async def ask(self, query: str, business_id: str, profile: KbProfile) -> KbAnswer:
+        """Answer one quick question from the KB (then trusted web sites), with the business's
+        own files included. Raises KnowledgeBaseLimitError (shared daily cap used up),
+        KnowledgeBaseBusyError (answer model busy) or KnowledgeBaseError."""
+
+    @abstractmethod
+    async def upload_document(
+        self,
+        business_id: str,
+        document_id: str,
+        file_name: str,
+        kind: str,
+        content_base64: str,
+        keep_names: Sequence[str],
+    ) -> KbDocumentResult:
+        """Send one of the founder's files (base64, at most 10 MB) to be read and stored for this
+        business only. May take up to about 2 minutes. Raises KnowledgeBaseUnreadableError (the
+        file could not be read; its message is for the founder) or KnowledgeBaseError."""
+
+    @abstractmethod
+    async def delete_document(self, business_id: str, document_id: str) -> int:
+        """Delete one uploaded file's passages (and their feedback) for good. Safe to call again.
+        Returns how many passages were deleted. Raises KnowledgeBaseError."""
+
+    @abstractmethod
     async def close(self) -> None:
         """Close the HTTP client. Called once, at shutdown."""
 
@@ -226,6 +333,12 @@ class Redactor(ABC):
     @abstractmethod
     async def redact(self, text: str) -> str:
         """The text with names, contact details and ID numbers replaced by tags like <PERSON>."""
+
+    @abstractmethod
+    async def other_language(self, text: str) -> bool:
+        """True when the text looks like a language other than English or Hinglish (Hindi typed
+        in English letters). Names are found only in English, so such text can't be cleaned of
+        personal details and must not reach a model (the same rule as the KB's uploads)."""
 
 
 # --- sign-in --------------------------------------------------------------------------------
@@ -264,8 +377,29 @@ class AccountDirectoryError(Exception):
     """The sign-in provider refused or could not be reached. The caller tries again later."""
 
 
+@dataclass(frozen=True)
+class Account:
+    """One sign-in account, as the admin dashboard shows it. Name and email stay in the sign-in
+    provider; they are read when needed and never stored by us."""
+
+    user_id: str
+    name: str | None
+    email: str | None
+    signed_up_at: datetime | None
+
+
 class AccountDirectory(ABC):
     """The founders' sign-in accounts (Clerk today): name, email and password live there."""
+
+    @abstractmethod
+    async def find_accounts(self, query: str | None, limit: int, offset: int) -> list[Account]:
+        """Accounts whose name, email or ID contains `query` (all accounts when None), newest
+        first. Raises AccountDirectoryError if the provider can't be reached."""
+
+    @abstractmethod
+    async def get_accounts(self, user_ids: list[str]) -> list[Account]:
+        """The accounts with these IDs (at most 100); a missing one is left out. Raises
+        AccountDirectoryError if the provider can't be reached."""
 
     @abstractmethod
     async def delete_account(self, user_id: str) -> None:

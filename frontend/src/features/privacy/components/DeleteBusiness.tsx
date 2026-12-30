@@ -5,9 +5,9 @@
 import Link from "next/link";
 import { useState } from "react";
 
-import { errorText } from "@/shared/lib/api";
 import { ChevronRightIcon } from "lucide-react";
 
+import { useAction } from "@/shared/lib/useAction";
 import { Button } from "@/shared/ui/button";
 import { Field } from "@/shared/ui/Field";
 import { Input } from "@/shared/ui/input";
@@ -18,21 +18,14 @@ import type { DeletionOut } from "../types";
 
 export function DeleteBusiness({ businessId }: { businessId: string }) {
   const [name, setName] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<DeletionOut | null>(null);
+  const { busy, error, run } = useAction();
 
-  async function submit(event: React.FormEvent) {
+  function submit(event: React.FormEvent) {
     event.preventDefault();
-    setBusy(true);
-    setError(null);
-    try {
+    void run(async () => {
       setDone(await deleteBusiness(businessId, name));
-    } catch (caught) {
-      setError(errorText(caught));
-    } finally {
-      setBusy(false);
-    }
+    });
   }
 
   if (done) {

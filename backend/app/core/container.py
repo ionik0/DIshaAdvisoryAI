@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import logging
 
+from app.adapters.bedrock.llm import BedrockLLM
 from app.adapters.clerk.accounts import ClerkAccountDirectory
 from app.adapters.clerk.verifier import ClerkTokenVerifier
 from app.adapters.fake.counters import FakeCounters
@@ -18,6 +19,7 @@ from app.adapters.oracle.database import OracleDatabase
 from app.adapters.presidio.redactor import PresidioRedactor
 from app.adapters.razorpay.payments import RazorpayGateway
 from app.adapters.redis.counters import RedisCounters
+from app.adapters.router.llm import ModelRouter
 from app.core.config import Settings
 from app.core.db import DB_NAMES, Databases, DatabaseUnavailableError, DbName, configured_targets
 from app.core.ports import (
@@ -36,13 +38,35 @@ log = logging.getLogger(__name__)
 
 
 def build_llm(settings: Settings) -> LLM | None:
-    """The Groq client, or None without GROQ_API_KEY (development only: production refuses to
-    start without it). Called at startup; closed at shutdown."""
-    key = settings.groq_api_key.get_secret_value()
-    if not key:
+    """The model router over Groq (Free plan) and Amazon Bedrock (paid plans), or None when
+    neither key is set. Each provider is built only when its key is set; the router answers 503
+    for a model whose provider is missing. Production refuses to start without GROQ_API_KEY, and
+    without BEDROCK_API_KEY when paid models are switched on. Called at startup; closed at
+    shutdown."""
+    groq: LLM | None = None
+    groq_key = settings.groq_api_key.get_secret_value()
+    if groq_key:
+        groq = GroqLLM(
+            groq_key, settings.groq_base_url, settings.groq_timeout_s, settings.groq_max_retries
+        )
+    else:
         log.warning("GROQ_API_KEY is empty: endpoints that need a model answer 503")
+
+    bedrock: LLM | None = None
+    bedrock_key = settings.bedrock_api_key.get_secret_value()
+    if bedrock_key:
+        bedrock = BedrockLLM(
+            bedrock_key,
+            settings.bedrock_region,
+            settings.bedrock_timeout_s,
+            settings.bedrock_max_retries,
+        )
+    else:
+        log.warning("BEDROCK_API_KEY is empty: paid plans' boards answer 503")
+
+    if groq is None and bedrock is None:
         return None
-    return GroqLLM(key, settings.groq_base_url, settings.groq_timeout_s, settings.groq_max_retries)
+    return ModelRouter(groq, bedrock)
 
 
 def build_account_directory(settings: Settings) -> AccountDirectory | None:

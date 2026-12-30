@@ -6,6 +6,7 @@ no cross-origin access, HSTS on). Local development sets APP_ENV=development.
 
 from __future__ import annotations
 
+import re
 from decimal import Decimal
 from functools import lru_cache
 from typing import Literal
@@ -74,7 +75,6 @@ class Settings(BaseSettings):
     redis_url: SecretStr = SecretStr("")
     # Fair use per founder per day (pricing PDF v4, "Suggested"): stops scripts and resold accounts.
     fair_use_sessions_per_day: int = Field(default=10, ge=1, le=1000)
-    fair_use_quick_tasks_per_day: int = Field(default=30, ge=1, le=10_000)
 
     # Groq (free tier) for the Free plan's models. GROQ_API_KEY is required in production; in
     # development without it, endpoints that need a model answer 503.
@@ -82,6 +82,15 @@ class Settings(BaseSettings):
     groq_base_url: str = "https://api.groq.com/openai/v1"
     groq_timeout_s: float = Field(default=60.0, gt=0, le=300)  # one model call
     groq_max_retries: int = Field(default=2, ge=0, le=5)  # on 429 or 5xx
+
+    # Amazon Bedrock for the paid plans' models. BEDROCK_API_KEY is a Bedrock API key, sent as a
+    # bearer token. Empty: paid models are off (their boards answer 503 and production sells no
+    # paid plan). Required in production when DAILY_SPEND_LIMIT_USD is above 0.
+    bedrock_api_key: SecretStr = SecretStr("")
+    # India only (user decision): Mumbai or Hyderabad, so client data stays in India (rule 10).
+    bedrock_region: Literal["ap-south-1", "ap-south-2"] = "ap-south-1"
+    bedrock_timeout_s: float = Field(default=90.0, gt=0, le=300)  # one model call
+    bedrock_max_retries: int = Field(default=2, ge=0, le=5)  # on 429 or 5xx
 
     # Most money (US dollars, India-time day) that sessions on paid models may spend per day,
     # across all founders (usage feature). 0 keeps paid models switched off. Free models are
@@ -108,6 +117,25 @@ class Settings(BaseSettings):
     kb_api_key: SecretStr = SecretStr("")
     kb_timeout_s: float = Field(default=8.0, gt=0, le=60)  # one /retrieve call
 
+    # Disha's consultant contact, shown on the Personalised Call page (consultant feature). All
+    # empty until Disha gives them (docs/QUESTIONS_FOR_LATER.md row 14); the page then says that
+    # calling turns on later. They become links in the browser, so each has a strict shape: an
+    # Indian mobile number (+91 and 10 digits), a plain email address, and a topmate.io page.
+    consultant_phone: str = Field(default="", pattern=r"^(\+91[6-9][0-9]{9})?$")
+    consultant_email: str = Field(
+        default="",
+        max_length=254,
+        pattern=r"^([A-Za-z0-9._%+-]{1,64}@([A-Za-z0-9-]{1,63}\.)+[A-Za-z]{2,24})?$",
+    )
+    consultant_topmate_url: str = Field(
+        default="", pattern=r"^(https://topmate\.io/[A-Za-z0-9_-]{1,100}(/[A-Za-z0-9_-]{1,100})?)?$"
+    )
+
+    # The Disha team members who may use the admin API (app/admin_main.py), as a JSON list of
+    # Clerk user IDs (ANSWERS 120). Empty: nobody is an admin (fail closed). The admin API
+    # checks it on every request; the founders' API never reads it.
+    admin_user_ids: list[str] = Field(default=[], max_length=20)
+
     # Most businesses one founder may have, so one account can't fill the Alpha DB (API4).
     max_businesses_per_user: int = Field(default=20, ge=1, le=1000)
     # Most sessions one business may have, so empty sessions can't pile up without end (API4).
@@ -127,6 +155,9 @@ class Settings(BaseSettings):
             raise ValueError("CLERK_API_URL must start with https://.")
         self._check_payments()
         self._check_knowledge_base()
+        for admin_id in self.admin_user_ids:
+            if not re.fullmatch(r"user_[A-Za-z0-9]{1,59}", admin_id):
+                raise ValueError("ADMIN_USER_IDS must list Clerk user IDs (user_...).")
         if not self.is_production:
             return self
         if self.dev_sign_in:
@@ -150,6 +181,9 @@ class Settings(BaseSettings):
             raise ValueError("REDIS_URL is required in production.")
         if not self.groq_api_key.get_secret_value():
             raise ValueError("GROQ_API_KEY is required in production.")
+        # Paid models switched on (a spend limit above 0) but no way to reach them: refuse.
+        if self.daily_spend_limit_usd > 0 and not self.bedrock_api_key.get_secret_value():
+            raise ValueError("BEDROCK_API_KEY is required when DAILY_SPEND_LIMIT_USD is above 0.")
         return self
 
     def _check_knowledge_base(self) -> None:

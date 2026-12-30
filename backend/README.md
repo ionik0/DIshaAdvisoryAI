@@ -15,34 +15,45 @@ One feature at a time; each is tested and approved before the next (CLAUDE.md, "
 
 Built: calculators -> DB foundation -> users -> consent -> businesses -> sessions -> plans (replaced
 the earlier `stages` feature) -> quotas -> agents -> boardroom + verdicts -> memory -> usage ->
-privacy -> billing -> knowledge (KB connection) -> privacy job calls the KB.
+privacy -> billing -> knowledge (KB connection) -> privacy job calls the KB -> Helpful/Wrong
+feedback on answers -> quick questions (KB `/ask`, removed 2026-12-25) -> uploads (KB `/documents`) -> chat language
+rule, Copy and Make a branch -> consultant (included calls requested in the app) -> admin dashboard
+slice 1 (overview, founders list and page, activity log) -> admin slice 2 (Check with Razorpay) ->
+admin slice 3 (Calls queue) -> admin slice 4 (Deletions page with Restore) -> paid models (Amazon
+Bedrock, India-only routing) -> Pro carry-over and standard models after the premium sessions;
+quick tasks and Quick questions removed (ANSWERS 142-144).
 
-Next, KB work (planned with the user 2026-12-22, one at a time): Helpful/Wrong feedback -> quick questions (`/ask`) -> uploads -> chat language rule and the buttons
-under an answer. Also: paid models (the user decides which) -> consultant (calls per plan, Topmate)
--> voice -> admin dashboard (folders only so far). Later: team seats.
+The KB work planned with the user on 2026-12-22 is done. The side chat is dropped for now (ANSWERS 132).
+The admin dashboard's four planned slices are built (ANSWERS 126). Next: to be agreed with the user.
+Paid models are wired to Amazon Bedrock (India only) but not yet tried with a real AWS key. Voice is built last, after every other feature (ANSWERS 132). Later: team seats.
 
-## Not done yet (as of 2026-12-22)
+## Not done yet (as of 2026-12-25)
 
 Features not built:
-- **KB**: the board uses KB passages (knowledge feature), but feedback, quick questions (`/ask`) and
-  uploads don't call the KB yet. Searching past sessions by meaning also waits for the KB.
-- **uploads**, **voice** (Groq Whisper), **consultant** (booking the calls each plan includes).
+- **KB**: the board, Helpful/Wrong feedback and uploads use the KB. Searching past sessions by
+  meaning waits for the KB. The KB client's `ask()` is kept for deep research later.
+- **uploads** don't keep the original file (ANSWERS 107), so there is no download or preview; a
+  file with flagged lines must be fixed and uploaded again.
+- **Side chat** (a question about one answer that is not added to the session) is dropped for
+  now (ANSWERS 132).
+- **voice** (Groq Whisper): built last, after every other feature (ANSWERS 132).
+- **consultant**: Disha is not emailed about a new request (ANSWERS 114); it sees them in the admin
+  Calls queue, which shows the waiting count on the Overview. Pro yearly's quarterly review and priority booking
+  are catalogue text. The phone, email and Topmate link wait for Disha.
 - **privacy** is built and reaches the KB, but the daily run of the deletion job (and of `reapply`)
-  waits for `infra/`, and it does not yet reach Object Storage (uploads, not built). Old backups
-  roll over on their own; `reapply` covers a restore from one.
+  waits for `infra/`. Uploaded files are not kept in Object Storage, so there is nothing there to
+  delete. Old backups roll over on their own; `reapply` covers a restore from one.
 - **billing**: no refunds (made by hand in Razorpay; a refund does not end the plan), invoices,
   payment history page, reminder before a plan ends, or use of the college code beyond saving it. **Team seats** are not built.
-- **Deep research** and **quick tasks**: the allowances are counted, but there are no endpoints that
-  use them yet. **Ad images** and the plan **services** (financial model, Excel download, alerts,
+- **Deep research**: the allowance is counted, but there is no endpoint that uses it yet. **Ad images** and the plan **services** (financial model, Excel download, alerts,
   decision log, share links, weekly check-in and so on) are catalogue text only.
 
 Parts of built features that wait for something:
-- **Pro plans**: unused sessions don't carry over yet, and after the 50 premium sessions the board
-  stops until the next month instead of going on with standard models. Both must be built with the
-  paid models, before Pro is sold for real.
-- **Paid models**: only the Groq free models are wired up. Starter, Growth and Pro models need your
-  yes for each paid API (CLAUDE.md rule 3). Until then a founder on Starter or Growth gets a 503
-  from the board, so production refuses to sell those plans. Model swap and the priority queue are not built.
+- **Pro plans**: carry-over and standard models are built (ANSWERS 143-144) but, like every paid
+  model, not yet tried with a real AWS key. The Haiku 4.5 price is the list price plus 10%.
+- **Paid models**: built on Amazon Bedrock with India-only routing (ANSWERS 136), but not yet tried
+  with a real AWS account and key. The prices in `usage/config.py` are the list price plus 10% until
+  the exact India prices are copied from AWS. Model swap and the priority queue are not built.
 - **Verdict judge**: verdicts are checked by code (shape and numbers); a second model check is later.
 - **Free plan extras**: what Free keeps from "Included in every paid plan" is undecided.
 - **Celery workers**: none yet; every board session runs inside the request.
@@ -64,6 +75,7 @@ uv run ruff check .                            # lint, including security checks
 
 $env:APP_ENV = "development"                   # once per terminal: turns on /docs
 uv run uvicorn app.main:app --reload --port 8000
+uv run uvicorn app.admin_main:app --reload --port 8010   # the admin API (admin/ site)
 
 uv run alembic --name alpha upgrade head --sql  # print migration SQL, no database needed
 uv run alembic --name alpha upgrade head        # apply migrations to Alpha (needs DB_ALPHA_*)
@@ -118,11 +130,14 @@ From env vars or `backend/.env` (gitignored). With none set, the app runs as pro
 | `GROQ_BASE_URL` | `https://api.groq.com/openai/v1` | Must be `https://` |
 | `GROQ_TIMEOUT_S` | `60` | Seconds one model call may take |
 | `GROQ_MAX_RETRIES` | `2` | Retries on 5xx and network errors (waits at most 30 s). A 429 (rate limit) is not retried |
+| `BEDROCK_API_KEY` | empty | Amazon Bedrock API key (sent as a bearer token) for the paid plans' models. Required in production when `DAILY_SPEND_LIMIT_USD` is above 0; empty makes paid plans' boards answer 503 and production refuses to sell them |
+| `BEDROCK_REGION` | `ap-south-1` | `ap-south-1` (Mumbai) or `ap-south-2` (Hyderabad) only: client data stays in India |
+| `BEDROCK_TIMEOUT_S` | `90` | Seconds one model call may take |
+| `BEDROCK_MAX_RETRIES` | `2` | Retries on 5xx and network errors (waits at most 30 s). A 429 (throttling) is not retried |
 | `REDIS_URL` | empty | Redis (Valkey) for fair-use counters, for example `redis://127.0.0.1:6379/0` (on Windows use `127.0.0.1`, not `localhost`: `localhost` tries IPv6 first and the local container listens on IPv4 only). Required in production; empty in development keeps counts in memory |
 | `FAIR_USE_SESSIONS_PER_DAY` | `10` | Board sessions per founder per day (pricing PDF, Suggested) |
-| `FAIR_USE_QUICK_TASKS_PER_DAY` | `30` | Quick tasks per founder per day (Suggested) |
 | `DAILY_SPEND_LIMIT_USD` | `0` | Most US dollars sessions on paid models may spend per India-time day, all founders together (0 to 1000, 2 decimals). 0 keeps paid models off. Free models are never limited by it |
-| `CLERK_SECRET_KEY` | empty | Clerk secret key (`sk_...`, dashboard, API keys). Used only by the deletion job to delete sign-in accounts. Empty: account deletions wait (logged), everything else works |
+| `CLERK_SECRET_KEY` | empty | Clerk secret key (`sk_...`, dashboard, API keys). Used by the deletion job to delete sign-in accounts, and by the admin API to list and search founders' names and emails. Empty: account deletions wait (logged) and the admin founders pages answer 503; everything else works |
 | `CLERK_API_URL` | `https://api.clerk.com/v1` | Clerk Backend API. Must be `https://` |
 | `CLERK_TIMEOUT_S` | `10` | Seconds one Clerk call may take |
 | `CLERK_MAX_RETRIES` | `2` | Retries on 429, 5xx and network errors (waits at most 30 s) |
@@ -134,6 +149,10 @@ From env vars or `backend/.env` (gitignored). With none set, the app runs as pro
 | `KB_URL` | empty | The KB service (`kb/`), for example `https://kb.internal:8100`. Must be `https://`; development also accepts `http://localhost:` or `http://127.0.0.1:`. Empty: the board answers without the KB |
 | `KB_API_KEY` | empty | The KB's shared signing key (the same `KB_API_KEY` as in `kb/.env`). Set both or neither |
 | `KB_TIMEOUT_S` | `8` | Seconds one KB call may take (one retry on a network error or 5xx) |
+| `CONSULTANT_PHONE` | empty | Disha's consultant number for the Call button, `+91` and a 10-digit mobile number. Empty: the button waits |
+| `CONSULTANT_EMAIL` | empty | Disha's contact email shown on the Personalised Call page |
+| `CONSULTANT_TOPMATE_URL` | empty | Where extra calls are booked, `https://topmate.io/...` only, no query string |
+| `ADMIN_USER_IDS` | `[]` | Admin API only: the Clerk user IDs allowed in, as a JSON list, for example `["user_abc"]` (at most 20, each `user_...`). Anyone else gets 404. Empty: nobody can use it (logged at startup) |
 | `DEV_SIGN_IN` | `false` | Development only: the token `dev` signs in as `user_dev`. Production refuses to start with it on |
 | `MAX_BUSINESSES_PER_USER` | `20` | Most businesses one founder may have (also the list page size) |
 | `MAX_SESSIONS_PER_BUSINESS` | `1000` | Most sessions one business may have |
@@ -158,14 +177,15 @@ meets: docs/SECURITY_UPDATES.md.
 ```
 backend/
   app/
-    main.py            builds the app: middleware, routers, health check
+    main.py            builds the founders' API: middleware, routers, health check
+    admin_main.py      builds the admin API (admin/ site), a separate app on its own port
     core/              config, logging, formatting, models (InputModel), security,
                        ports.py, container.py, db.py (logical DB names only)
     adapters/          one folder per external service, each with a fake in fake/
       oracle/          python-oracledb pools for alpha, sessions, maint
       groq/            LLM calls (gpt-oss-120b, gpt-oss-20b)
       redis/           cache, rolling window, Celery broker
-      clerk/           verify Clerk session tokens
+      clerk/           verify Clerk session tokens; look up and delete accounts
       kb_client/       HTTP client for the kb/ service
       tavily/          web search
       firecrawl/       page fetch
@@ -194,6 +214,7 @@ backend/
       uploads/         founder documents
       consultant/      Personalised Call requests
       privacy/         DPDP deletion job (only hard-delete path)
+      admin/           admin dashboard: overview, founders, activity log (admin API only)
   migrations/
     runner.py          shared Alembic runner
     alpha/             Alembic for the Alpha DB
@@ -209,6 +230,208 @@ Each feature folder holds `models.py`, `service.py` (the only entry point for ot
 `repository.py`, and `routes.py` / `tasks.py` when needed.
 
 ## Built features
+
+### paid models (Amazon Bedrock, India-only routing)
+Paid plans' boards run on Amazon Bedrock (ANSWERS 136). Not a feature folder: an adapter, a router
+and settings, plus the models per plan tier.
+- `app/adapters/bedrock/llm.py`: `BedrockLLM`, the Converse API over httpx with an Amazon Bedrock API
+  key as a bearer token (no new package). HTTPS only, a timeout on every call, 5xx and network
+  errors retried (at most 30 s wait), 429 not retried (503 to the founder), reply treated as
+  untrusted. It only calls Mumbai or Hyderabad and refuses any model ID that is not an India
+  geographic inference profile (`in.`), before any network call. A JSON answer cut off at
+  `max_tokens` counts as broken JSON. Nothing of the prompt, the reply or AWS's error message is
+  logged (only status, model and the error type).
+- `app/adapters/router/llm.py`: `ModelRouter`, the one LLM feature code sees: `in.` IDs go to
+  Bedrock, every other ID to Groq. A provider without a key answers 503 (never sent elsewhere).
+- Models (`agents/config.py`, `boardroom/config.py`): Starter and Growth run every agent on
+  `in.anthropic.claude-sonnet-5`; Pro runs the Strategist on `in.anthropic.claude-opus-5` and the
+  executives on Sonnet 5. Free stays on Groq.
+- Prices (`usage/config.py`): Sonnet 5 $2.20 / $11.00 and Opus 5 $5.50 / $27.50 per million tokens
+  in / out: the list price plus 10% for the reported regional premium, so the daily spend limit errs
+  on the safe side. Replace with AWS's exact India prices before going live.
+- Production: refuses to start when `DAILY_SPEND_LIMIT_USD` is above 0 without `BEDROCK_API_KEY`,
+  and billing refuses to sell a paid plan without it.
+- Not tried with a real AWS account yet: the reply format, error headers and whether Claude thinks
+  before answering by default (it would use up `max_tokens`) must be checked with a real key.
+- AWS account setup (outside code): an IAM user limited to `bedrock:InvokeModel` on the India
+  profiles, a Bedrock API key with an expiry date (renewed before it ends), UPI AutoPay, and a
+  monthly AI budget action that blocks Bedrock.
+- Tests: `tests/adapters/test_bedrock.py` (53), `tests/adapters/test_router.py` (7), settings and
+  container tests in `tests/core/`, billing and model tests updated.
+
+### admin (slice 1: overview, founders, activity log; slice 2: Check with Razorpay; slice 3: Calls; slice 4: Deletions)
+The admin dashboard's backend (ANSWERS 119-126). It is a **separate app**, `app/admin_main.py`
+(port 8010 locally), from the same code: the founders' API has no admin routes, so a mistake there
+can't open them. The website is `admin/` (see `admin/README.md`).
+- Who may call it: a signed-in Clerk user (same Clerk app as founders) whose ID is in
+  `ADMIN_USER_IDS`. Everyone else gets **404** "Not found." (not 403), logged as "admin access denied".
+- `GET /api/admin/overview`: founders (not deleted), new this week, active today (India time),
+  businesses, founders on Free now, and each plan and token board with purchases, founders who
+  bought it and founders on it now, most bought first.
+- `GET /api/admin/founders?q=&offset=`: 20 founders a page, newest first, from Clerk (name, email,
+  sign-up) joined with our data (accepted the terms, last seen, plan, due date, being deleted).
+  `q` (optional) is searched by Clerk in names and emails: 1 to 100 letters, digits, spaces and
+  `@ . + ' - _`, else 422. `offset` 0 to 10,000. 503 `accounts_unavailable` without `CLERK_SECRET_KEY`.
+- `GET /api/admin/founders/{user_id}` (`user_` and up to 59 letters or digits, else 422): one
+  founder, read only: Clerk details, our dates, number of businesses, plan, start, due date,
+  autopay, tokens left, and the last 20 payments with amount (Decimal), paid or not yet, paid at and
+  plan end. 404 if neither Clerk nor our database knows the ID. No payment links are sent.
+- `GET /api/admin/activity`: the last 50 admin actions, newest first.
+- `POST /api/admin/founders/{user_id}/payments/{order_id}/check` (slice 2, ANSWERS 124, 127):
+  Check with Razorpay. `order_id` is one of the founder's orders or autopay setups (32 lower-case
+  hex characters, else 422; another founder's is 404). It asks Razorpay and records the payment
+  only if Razorpay confirms it and it matches the order (amount, INR, payment page), through the
+  same `_confirm` and `_confirm_month` as the webhook. It never starts a plan by hand. Answer:
+  `outcome` `now_paid`, `already_paid`, `not_paid`, `does_not_match` (logged, nothing changed) or
+  `ended`, and `plan_ends_at`; never a payment link. 503 `payments_unavailable` without the
+  Razorpay keys or when Razorpay can't be reached (then nothing is logged as checked).
+- The founder page also lists the founder's Pro monthly autopay setups (at most 10), so a first
+  month Razorpay took but we missed (status `created`) can be checked too.
+- `GET /api/admin/call-requests?status=open|closed&offset=` (slice 3, ANSWERS 129-130): the Calls
+  queue, 20 a page: open requests oldest first, closed ones most recently closed first, across all
+  businesses (an admin-only exception to rule 9, ANSWERS 130). Each row: the request, the note,
+  the business name, and the founder's name and email from Clerk. Without Clerk, or if Clerk
+  fails, the queue still works without names (`names_shown: false`, logged). `status` other than
+  open or closed, or `offset` outside 0 to 10,000, is 422.
+- `POST /api/admin/call-requests/{request_id}/done`: the call took place; the call stays used.
+  `POST /api/admin/call-requests/{request_id}/cancel`: the call goes back to the founder's plan
+  period it came from (`quotas.give_back`, no Redis needed). Both change one row, by request_id
+  and business_id and only from `requested`: 409 `call_closed` if already closed, 404 if unknown,
+  422 for an ID that is not 32 lower-case hex characters. Logged in the activity log
+  (`marked_call_done`, `cancelled_call`).
+- The overview adds `calls_waiting`, the number of open requests.
+- `GET /api/admin/deletions?kind=accounts|businesses&offset=` (slice 4, ANSWERS 131): what
+  founders deleted that is waiting out its 30 days, soonest removed first, 20 a page, across all
+  founders (a second admin-only exception to rule 9). `accounts`: each deleted account with the
+  number of businesses deleted with it. `businesses`: businesses deleted on their own (a business
+  of a deleted account comes back only with the account). Each row: founder name and email from
+  Clerk (works without Clerk, `names_shown: false`), business name, `deleted_at`,
+  `removed_after` (deleted_at + 30 days) and `can_restore` (false past 30 days: the next run of
+  the deletion job removes it). Read only. `kind` other than accounts or businesses, or `offset`
+  outside 0 to 10,000, is 422.
+- `POST /api/admin/deletions/businesses/{business_id}/restore` (32 lower-case hex characters) and
+  `POST /api/admin/deletions/accounts/{user_id}/restore` (`user_` and letters or digits), else
+  422. They call privacy's own `restore_business` and `restore_account` (the same code as the
+  `purge.py restore-*` commands): the KB first, then Alpha; in production they refuse without the
+  KB. Answer: `{"restored", "message"}`, always 200; `restored: false` with the reason (not
+  found or not deleted, too late, restore the account instead, the KB did not answer) means
+  nothing changed. Only a restore that worked goes in the activity log (`restored_business`,
+  `restored_account`, with the founder's ID). Nothing here can remove data.
+- The admin app opens the KB client at startup (`KB_URL`, `KB_API_KEY`), used only by Restore.
+- Activity log: table `admin_activity` records listed, searched, viewed and checked a payment
+  (with the founder's ID; the log line also has the order ID and outcome).
+  The search text is never stored or logged. When a founder's account is purged, the deletion job
+  sets `subject_user_id` to NULL in these rows (needs both developers' review, CLAUDE.md Rule 0).
+- Last seen: `users.last_seen_on` is set when the founders' app loads consent (`GET /api/consent`)
+  for an accepted founder, at most once a day: a Redis key `seen:<user>:<India date>` (kept 2 days)
+  makes later calls that day skip the database. If Redis is down, the day is not recorded (logged).
+- Clerk lookups (`GET /users` with `query` or repeated `user_id`): HTTPS, timeout, capped retries on
+  429, 5xx and network errors; anything but a JSON list is an error; names and emails are cut to
+  printable text of fixed length (rule 29).
+- Migration `7e2b5d8c3a41` (additive): `users.last_seen_on` with an index, table `admin_activity`.
+  Migration `5b9e1f3c7d20` drops and re-adds the check constraint on `admin_activity.action` to
+  allow `checked_payment` and the planned slice 3 and 4 actions (no rows change; ANSWERS 128).
+- Shared: security middleware and error handlers moved into `app/core/security.install()`, used by
+  both apps, so the admin API has exactly the same headers, body limits and error answers.
+- Migration `8d3a6c1e4f52` (additive): index `ix_call_requests_status` (status, created_at) for
+  the queue.
+- Tests: `tests/features/admin/` (96), `tests/features/privacy/` (restore results, waiting lists), `tests/features/users/test_last_seen.py`,
+  `tests/features/billing/test_admin_reads.py`, `tests/features/billing/test_admin_check.py` (19),
+  `tests/features/consultant/test_admin_queue.py` (12), Clerk lookup tests in
+  `tests/adapters/clerk/`.
+
+### consultant
+A founder talks to a human Disha consultant (ANSWERS 113-115). Included calls (Starter 1, Growth 1,
+Pro 2 a month, Free none) are requested here; extra calls (₹99, ₹9 with a promo code) are booked
+and paid on Topmate, which has no API, so the app does not count them.
+- `GET /api/consultant`: Disha's phone, email and Topmate link (each null until set), the plan's
+  calls per period, how many are left, when they refill (Pro) and the extra call prices.
+- `GET /api/businesses/{business_id}/call-requests`: the business's requests, newest first (at
+  most 20).
+- `POST /api/businesses/{business_id}/call-requests`, body `{"note"?}` (trimmed, at most 500
+  characters; unknown fields 422): takes one included call (quotas, kind `call`) and saves the
+  request. 201. Free 403 `not_in_plan`; used up 403 `plan_used_up` (Starter, Growth) or 429
+  `allowance_used` with Retry-After (Pro); both point to Topmate. A failed save gives the call back.
+- `POST /api/businesses/{business_id}/call-requests/{request_id}/cancel`: cancels an open request
+  and gives the call back to the period it came from. 409 `call_closed` if already closed.
+- All need sign-in and consent; another founder's business or request is 404.
+- Disha is not emailed and no phone or email is stored: Disha sees requests in the admin Calls
+  queue and reads the founder's sign-in email from Clerk; it marks them done or cancels them
+  there (see admin above).
+- Settings: `CONSULTANT_PHONE` (+91 mobile), `CONSULTANT_EMAIL`, `CONSULTANT_TOPMATE_URL`
+  (`https://topmate.io/...` only); all empty by default, checked at startup.
+- Table `call_requests` in Alpha and `call` in `allowance_usage` (migration `4c7d2e9a1b36`, which
+  drops and re-adds the kind check constraint, ANSWERS 116). The privacy deletion job removes a
+  deleted business's requests. Calls also show on `GET /api/quotas/me` (My usage).
+- Logs the plan and whether a note was given; never the note.
+- Frontend: `/call` (Personalised Call in the menu).
+
+### chat language rule, Copy and Make a branch
+Three small parts in existing features (ANSWERS 110); no new feature folder, table or migration.
+- **Language rule** (`agents.require_supported_language`): a board question
+  (`POST /api/sessions/{chat_id}/ask`) that looks like another language than
+  English or Hinglish gets 422 `other_language` ("Right now only questions in English and Hinglish
+  can be answered.") before any model call, so no session or Groq capacity is used.
+  Hindi in Devanagari script is refused too, the same as the KB. The check is a copy of the KB's
+  (`app/adapters/presidio/language.py`, spaCy stop words, already a dependency), reached through
+  the `Redactor` port; the KB needs 30 words to judge a text, chat needs only 6 words and 8
+  letters because questions are short. Shorter texts and a Hindi name inside English pass. Logs
+  only "question refused: another language", never the text.
+- **Copy**: a button under each board answer copies its text in the browser. No backend.
+- **Make a branch**: `POST /api/sessions/{chat_id}/verdicts/{verdict_id}/branch` (sign-in and
+  consent; any body is ignored). 201 with the new session. The new session ("Branch of <title>",
+  at most 80 characters) holds copies of the messages up to and including that answer (at most
+  100) and of their answers, with new IDs, the same times and no feedback. The original session is
+  not changed. An unknown answer, or one from another founder's or another session, is 404
+  "Answer not found."; a business already at its session limit is 409 `session_limit`, with
+  nothing copied. The new messages go to the sessions DB new sessions use; the Alpha chat row is
+  written last, so a failed copy leaves no session the founder can see. Every statement is keyed
+  by `business_id`, so the DPDP deletion job covers branches. Logs only the counts of copied
+  messages and answers.
+- Frontend: Copy and Make a branch under each answer on the session page (Make a branch opens the
+  new session); a board question in another language shows the 422 message.
+
+### uploads
+A founder's own files for one business (paid plans only, ANSWERS 107). The KB (`POST /documents`)
+reads each file, removes personal details and keeps its passages for that business only; the board
+then searches them. The file itself is not kept anywhere.
+- `GET /api/businesses/{business_id}/documents`: the files, newest first (at most 50), plus
+  `can_upload` (from the plan) and `max_files` (20).
+- `POST /api/businesses/{business_id}/documents`, body `{"file_name", "kind", "content"}`:
+  `kind` is pdf, docx, txt, csv, jpg or png; `content` is the whole file in standard base64, at most
+  10 MB decoded. The name must end like the kind (jpg also .jpeg), hold no folders or control
+  characters and be at most 200 characters; the content must start like that kind (PDF, ZIP, JPEG,
+  PNG signatures) and text files must be UTF-8 without NUL. Unknown fields 422. Answers 202 at once
+  with status `reading`; the reading runs as a background task after the reply.
+- `POST /api/businesses/{business_id}/documents/{document_id}/delete`: deletes the file's passages
+  in the KB (which needs the words "delete permanently"), then its row. 204. 409 while it is still
+  being read; 503 if the KB can't delete it (then nothing is removed). A POST, like the other delete
+  actions, so CORS stays GET and POST only.
+- Status: `reading`, then `loaded` (with the number of passages), `needs_changes` (nothing stored:
+  up to 10 lines that look like instructions to the AI, shown so the founder can remove them) or
+  `failed`. When the KB could not read the file (its 422 on `/documents`), its sentence for the
+  founder is saved in `message` (for example "The PDF is password-protected. Upload an unlocked
+  copy."): characters that don't print are dropped and it is cut to 300 characters; it is never
+  logged. A file still `reading` after 10 minutes (for example after a restart) becomes `failed`.
+- Limits: Free plan 403 `not_in_plan`; 20 files per business that are reading or loaded (409
+  `too_many_files`); 10 uploads a day per founder, India time (429 `uploads_today` with
+  Retry-After to midnight; a failed reading gives the upload back); at most 2 files read by the KB
+  at the same time. The KB adds its own limits (25 pages, English and Hinglish).
+- The business name is sent as a name the KB must not remove as a personal detail. The KB call is
+  signed like `/retrieve`, has a 180 s limit and is never retried (a second try reads the whole file
+  again). Removing is retried once (safe to repeat).
+- Body limit: only `POST` to `/api/businesses/{id}/documents` may be up to 14.2 MB
+  (`app/core/security.py`); every other body keeps the normal limit.
+- Table `documents` in Alpha (migrations `1fcd6b19693c`, and `89bea774bb15` for `message`). The privacy deletion job removes a deleted
+  business's rows; the KB removes its passages through `/privacy/delete`.
+- Logs the kind, size, status, passage count and time; never the file name or its content.
+- Frontend: "Your files" on the business page (upload button, status, flagged lines, the KB's
+  reason for a file it could not read, Remove with
+  a confirm step; asks again every 5 s while a file is being read). The Free plan sees a note with a
+  link to the plans page. `next.config.ts` raises Next's forwarded body limit to 15 MB.
+
+To try it: apply the migration (`uv run alembic --name alpha upgrade head`), run the KB with
+`KB_URL` and `KB_API_KEY` set, sign in with a paid plan, open a business and upload a file.
 
 ### knowledge
 Disha's knowledge base (`kb/`, the teammate's service) in the board session. No endpoint of its
@@ -233,7 +456,10 @@ own: it runs inside `POST /api/sessions/{chat_id}/ask`.
 - Logs: counts, failures and time only; never the question, passages or key.
 - The privacy feature uses the same client for `/privacy/hide`, `/restore` and `/delete`; the
   KB's reply must name the same business and action, or it counts as a failure.
-- Not yet: Helpful/Wrong feedback on cited passages, `/ask`, uploads.
+- The verdict row keeps the IDs of the KB passages the answer cites (their tags appear in its
+  text, at most 10); Helpful/Wrong feedback sends them to the KB (see "boardroom + verdicts").
+- Uploads use the same client for `/documents` and `/documents/delete` (see "uploads"). Its
+  `ask()` (the KB's `/ask`) is kept, unused, for deep research later.
 
 To try it: run the KB locally (`kb/CLAUDE.md`, port 8100, needs its models and database), set
 `KB_URL=http://localhost:8100` and the same `KB_API_KEY` in both `.env` files, then ask the board in
@@ -314,6 +540,9 @@ to it before merge.
   `restore-account <user_id>` (an account comes back with the businesses deleted with it). The KB
   is asked first (`/privacy/restore`); if it doesn't answer, nothing changes and it says to try
   again. In production a restore refuses without the KB; in development it says the KB was skipped.
+  The admin Deletions page (admin slice 4) runs the same restore code. A restore returns
+  `RestoreResult(restored, message, user_id)`; if the 30 days end during an account restore, it
+  now says "Too late" instead of "Restored, with 0 businesses."
 - After 30 days the deletion job removes it for good:
   `python -m app.features.privacy.purge due` (or `run`) shows what is due and changes nothing;
   `run --apply` removes it. It refuses to start without the Maint DB (`DB_MAINT_*`), and in
@@ -361,7 +590,7 @@ Records what each session costs in model tokens, and keeps paid-model spending u
   at the provider with auto-recharge off.
 - Logs: counts and cost only (models, calls, tokens, cost), no IDs or text. A failed save is
   logged and never hides the founder's answer.
-- Not yet: deep research and quick tasks (they will use the same Meter), cost reports, a separate
+- Not yet: deep research (it will use the same Meter), cost reports, a separate
   limit per provider.
 
 ### memory
@@ -401,11 +630,49 @@ Ask the board one question and get one checked verdict, streamed.
 - Number check: every money amount, percentage and number of 100 or more (or with decimals) in
   the verdict must appear in your question, the business details, the session history or a
   calculator result, or be a KB benchmark figure from this session with its tag next to it
-  (see "knowledge"). Otherwise the Strategist gets one fix-up retry, then the session fails.
+  (see "knowledge"), or be one step of arithmetic from those numbers, worked out by the code: a
+  sum, difference, product or ratio of two of them (ratios and percentages may be rounded), or
+  one of them times or divided by 4, 7, 12, 30, 52 or 365 (per week, day, month or year). Only the
+  first 100 numbers are combined; the history comes last. Otherwise the Strategist gets one
+  fix-up retry, then the session fails.
 - Saved in the sessions DB: your question and the board's answer (`messages`), the verdict
-  (`verdicts`) and each agent's work (`agent_outputs`). If no verdict is saved (busy model,
-  failure, lost connection, or a clarifying question), the board session goes back to your quota.
-- Groq rate limits (429) fail fast: "The board is busy. Please try again in a minute."
+  (`verdicts`) and each agent's work (`agent_outputs`). The board session is used once the
+  answer is saved. It goes back to your quota if our side fails first (busy model, failure,
+  database down). A clarifying question gives it back too, but counts toward today's fair-use
+  limit. If you close the tab after the first model call has started, it stays used (before
+  that, it goes back). The session's model cost is saved in every case.
+- Groq rate limits (429) fail fast: "The board is busy. Please try again in a minute." When
+  Groq's `retry-after` asks for more than a minute (a daily limit), the message says roughly how
+  long instead: "The board has reached its limit for now. Please try again in about 3 hours."
+- Reasoning: the gpt-oss models think before answering, and that counts toward the output limit.
+  The plan, the agents and the verdict all ask Groq for `reasoning_effort: "low"`: with Groq's
+  default the verdict ran out of tokens and Groq refused the cut-off JSON (`json_validate_failed`).
+  Such a refusal counts as a bad answer: that agent is left out; the plan fails the session; the
+  verdict gets its one retry.
+- A session's earlier answers (sign-in and consent; your own session, else 404; 2026-12-25,
+  ANSWERS 139):
+  - `GET /api/sessions/{chat_id}/verdicts?limit=` (1-100, default 50), newest first: each answer's
+    `verdict_id`, `message_id`, saved `feedback` (`helpful`, `wrong` or null), `verdict` (what the
+    founder sees: kind, answer, conditions, next steps, risks, assumptions, pivots, follow-up,
+    confidence; never the memory summary or new facts; null if the stored verdict no longer
+    reads), `agents` (who was on the board) and `calculations` (name, status, value as text, unit,
+    formula, message; never the founder's inputs). The frontend shows them in the verdict layout.
+  - Two queries however many answers: the verdicts, then the agents' work behind them
+    (`agent_outputs` joined to `verdicts`, both filtered by `business_id`, from the oldest answer
+    on the page, at most 6 agents each). Only each stored calculation result is read, so a later
+    change to the agent output's other fields can't break old answers; a result that no longer
+    reads is left out. An answer copied into a branch has no agents or numbers (they stay with the
+    original). Logs only "stored verdict unreadable" with the verdict ID, never its text.
+- Helpful/Wrong feedback (sign-in and consent; your own session, else 404):
+  - `POST /api/sessions/{chat_id}/verdicts/{verdict_id}/feedback`, body `{"verdict":
+    "helpful"|"wrong", "note"?}` (note up to 500 characters, trimmed). Another session's answer or
+    an unknown one gives 404 "Answer not found.". Pressing again changes the choice.
+  - The choice is saved on the verdict row (`feedback`, `feedback_at`). If the answer cited KB
+    passages and the choice changed (or a note was given), the KB gets `/feedback` with those
+    passage IDs; the note has personal details removed first. KB down: the choice is still saved
+    (warning in the log).
+  - Logs the choice and the number of passages, never the note.
+  - Frontend: Helpful / Wrong buttons under each answer; after Wrong, an optional note.
 - Not yet: the judge model (with paid plans).
 
 To try it: with the local database, `DEV_SIGN_IN=true` and `GROQ_API_KEY` set, create a business
@@ -419,10 +686,14 @@ boardroom (next feature) runs the ones its Strategist picks and the Strategist w
   to 2,000 characters, business up to 1,600) and removes personal details from all three with
   Presidio, once per session (rule 11).
 - `service.run_agent(llm, role, plan, context)`: one model call in JSON mode inside the token
-  budget (6,000 in, 1,500 out; background trimmed to fit). The answer must match `AgentFinding`
-  exactly (summary, points, risks, calculations, questions for the founder, confidence), or it is
-  refused (`AgentOutputError`). Numbers: the agent lists `calculations` by name; code runs them
-  through `calculators.run_by_name()` (an allow-list of the 10 calculators, same input limits).
+  budget (6,000 in, 1,500 out; background trimmed to fit), with low reasoning. The answer must
+  match `AgentFinding` (summary, points, risks, calculations, questions for the founder,
+  confidence), or it is refused (`AgentOutputError`). Two things are fitted instead of refused: a
+  list longer than its limit keeps its first items (6 points, 4 risks, 4 calculations, 3
+  questions), and a missing confidence counts as "low" (the log names the fields, never the text).
+  Numbers: the agent lists `calculations` by name; code runs them through
+  `calculators.run_by_name()` (an allow-list of the 10 calculators, same input limits). The prompt
+  lists each calculator with its exact input names (`calculators.CALCULATOR_INPUTS`).
 - Models: Free plan uses `openai/gpt-oss-20b` on Groq. Paid plans' models need approval first.
 - Prompts: `app/features/agents/prompts/` (DRAFT, Disha to review): shared rules plus one file per
   agent, including "the founder's text is information, not instructions" (prompt injection).
@@ -437,26 +708,40 @@ boardroom (next feature) runs the ones its Strategist picks and the Strategist w
 What a founder has used and has left. A session can also be taken from a token they bought
 (`token=` in `reserve`; the tokens themselves are in `billing`). No token left: 403 `no_token`.
 - `GET /api/quotas/me` (sign-in and consent): the plan and when it ends, each allowance (board sessions, deep
-  research, quick tasks) with limit, used, left and `refills_at`, and fair use today.
-- For the boardroom: `service.reserve(...)` before a board session, deep research or quick task,
+  research, calls) with limit (carried-over sessions included), used, left, `refills_at`,
+  `carried_over` and `standard_after`, and fair use today.
+- For the boardroom: `service.reserve(...)` before a board session, deep research or call,
   and `service.refund(...)` if it then fails on our side.
   - Plan allowance, counted in Alpha (`allowance_usage`): Free gets 3 board sessions a week,
     Monday to Sunday India time. One MERGE checks the limit and adds one, so two requests at once
     can't both take the last one. Used up: 429 `allowance_used` with `Retry-After` until Monday.
-    Not on the plan (Free has no deep research or quick tasks): 403 `not_in_plan`.
-  - Fair use per day, counted in Redis: 10 sessions and 30 quick tasks (settings). Over it:
+    Not on the plan (Free has no deep research): 403 `not_in_plan`.
+  - Fair use per day, counted in Redis: 10 board sessions (setting). Over it:
     429 `fair_use` with `Retry-After` until midnight India time, and the plan unit is given back.
   - Redis down: 503, and nothing stays taken.
   - Starter and Growth: one period from the moment of purchase, no refill. Used up: 403
     `plan_used_up`, because waiting does not help.
   - Pro monthly: one period per paid month. Pro yearly: a new period on the same day of each
     month.
+  - **Carry-over** (Pro, board sessions only, ANSWERS 144): unused sessions from the month
+    before, up to the plan's cap (10 monthly, 15 yearly), are added to this month and last one
+    month only (no stacking): carried = min(cap, max(0, 50 - max(0, used - carried in))). The
+    number is saved as `carried_in` on the month's `allowance_usage` row at its first session, so
+    the MERGE checks `used < limit + carried_in` and never looks back more than one month. Pro
+    yearly's "month before" is inside the same purchase (none in its first month). Pro monthly's
+    is the paid month before, only when autopay renewed it without a gap of more than 4 days
+    (`billing.previous_month_start`). A missing row for the month before means nothing was used.
+  - **Standard models** (Pro, ANSWERS 143): when the month's sessions are used up, `reserve`
+    returns a standard reservation instead of 429. Fair use still counts it; nothing is taken from
+    the plan. The boardroom then runs the same board on Claude Haiku 4.5 (Bedrock, India) and
+    checks the spending limit again for those models (503 and fair use given back if over).
+    The first status event says `"models": "standard"`. Tokens are never standard.
 
 ### plans
 The plan table from docs/BOARD.md (`Disha_plan2.pdf`), in `app/features/plans/config.py`, the only
 copy. Every value is an editable default there; `DRAFT = True` until Disha confirms them.
 - `GET /api/plans`: every plan (label, agents, model tier, price, billing, board sessions, refill,
-  what happens when sessions run out, deep research, quick tasks and their refill, calls, ad images,
+  what happens when sessions run out, deep research, calls, ad images,
   seats, carry-over, expiry, extras, services), the four token types (₹19 / ₹49 / ₹59 / ₹79, each
   with its 5-for-4.5 bundle price as a Decimal string such as `"85.50"`) and the extra-call price.
   `draft: true`.
@@ -549,6 +834,9 @@ How every feature reaches Oracle. No endpoints.
   max 4), timeouts on connect, pool wait and each query.
 - `adapters/fake/database.py`: `FakeDatabase` for feature tests (queue answers, read calls).
 - `core/container.py`: opens the pools at startup, checks each database, logs the result.
+- `core/dates.py`: shared time helpers: India's "today" and next midnight (daily limits),
+  seconds until a moment (Retry-After), and moments as stored in Oracle DATE columns (UTC, whole
+  seconds). `core/retry.py`: the wait between retries of a model call (Groq and Bedrock).
 - A database that is not set up or is down gives 503 "Service temporarily unavailable." with
   the request ID. The log gets the logical name and an error code, never the host.
 - Alembic for Alpha, the sessions DB and the Maint DB (`alembic.ini`, `migrations/`). Downgrades raise an

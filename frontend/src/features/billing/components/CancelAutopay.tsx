@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 
-import { errorText } from "@/shared/lib/api";
+import { useAction } from "@/shared/lib/useAction";
 import { Button } from "@/shared/ui/button";
 import { ErrorLine } from "@/shared/ui/Status";
 
@@ -10,19 +10,13 @@ import { cancelAutopay } from "../api";
 
 export function CancelAutopay({ onDone }: { onDone: () => void }) {
   const [asking, setAsking] = useState(false);
-  const [sending, setSending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { busy: sending, error, run } = useAction();
 
-  async function cancel() {
-    setSending(true);
-    setError(null);
-    try {
+  function cancel() {
+    void run(async () => {
       await cancelAutopay();
       onDone();
-    } catch (err) {
-      setError(errorText(err));
-      setSending(false);
-    }
+    }, { keepBusy: true });
   }
 
   if (!asking) {

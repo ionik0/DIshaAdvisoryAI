@@ -16,6 +16,7 @@ import asyncio
 import threading
 from typing import Any
 
+from app.adapters.presidio.language import looks_like_another_language
 from app.core.ports import Redactor
 
 SPACY_MODEL = "en_core_web_lg"
@@ -57,6 +58,10 @@ class PresidioRedactor(Redactor):
         if not text.strip():
             return text
         return await asyncio.to_thread(self._redact_now, text)
+
+    async def other_language(self, text: str) -> bool:
+        # In a thread: the first call imports spaCy's word lists (about a second).
+        return await asyncio.to_thread(looks_like_another_language, text)
 
     def _redact_now(self, text: str) -> str:
         from presidio_anonymizer.entities import OperatorConfig

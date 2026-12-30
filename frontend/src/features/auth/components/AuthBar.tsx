@@ -1,7 +1,8 @@
 // Sign-in button when signed out, the account menu (profile, sign out) when signed in.
 // Must be inside AuthProvider.
 
-import { Show, SignInButton, UserButton } from "@clerk/nextjs";
+import { Show, UserButton } from "@clerk/nextjs";
+import Link from "next/link";
 
 import { DEV_SIGN_IN } from "@/shared/lib/api";
 import { Badge } from "@/shared/ui/badge";
@@ -19,9 +20,9 @@ export function AuthBar() {
   return (
     <span className="flex items-center">
       <Show when="signed-out">
-        <SignInButton mode="modal">
-          <Button type="button" size="sm">Sign in</Button>
-        </SignInButton>
+        <Button asChild size="sm">
+          <Link href="/sign-in">Sign in</Link>
+        </Button>
       </Show>
       <Show when="signed-in">
         <UserButton />
