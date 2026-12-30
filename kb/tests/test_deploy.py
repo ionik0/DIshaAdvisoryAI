@@ -56,8 +56,8 @@ def test_only_the_api_has_a_port_and_it_is_private_by_default() -> None:
 
 def test_owner_and_backup_secrets_reach_only_the_jobs_that_need_them() -> None:
     files = {name: mounts(name)["/app/.env"]["source"] for name in SERVICES if name != "models"}
-    assert files == {"kb": "../.env", "daily": "../.env", "backup": "../.env.owner",
-                     "migrate": "../.env.owner"}
+    assert files == {"kb": "../.env", "watch": "../.env", "daily": "../.env",
+                     "backup": "../.env.owner", "migrate": "../.env.owner"}
     writable = {(name, target) for name in SERVICES for target, volume in mounts(name).items()
                 if not volume.get("read_only")}
     assert writable == {("backup", "/backups"), ("models", "/app/models")}
@@ -67,6 +67,9 @@ def test_jobs_never_start_by_themselves_and_run_real_scripts() -> None:
     for name, service in SERVICES.items():
         if name == "kb":
             continue
-        assert service["profiles"] == ["jobs"]
+        if name == "watch":  # runs all the time next to the KB, so it restarts like the KB
+            assert "profiles" not in service and service["restart"] == "unless-stopped"
+        else:
+            assert service["profiles"] == ["jobs"]
         if service["command"][0] == "python":
             assert (KB / service["command"][1]).is_file()

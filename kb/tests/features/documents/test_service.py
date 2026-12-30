@@ -36,6 +36,7 @@ async def test_a_file_is_stored_for_its_business_only_without_personal_details()
     assert chunk["business_id"] == "biz1" and chunk["batch_id"] == DOC
     assert "me@example.com" not in chunk["text"] and "[EMAIL]" in chunk["text"]
     assert chunk["title"] == "plan"
+    assert chunk["embed_model"] == FakeEmbedder.version
     assert chunk["text"].startswith("plan\n\nOur plan")
     assert db.saved["kb_sources"][0]["source_id"] == "founder-documents"
     assert db.saved["kb_ingest_log"][0]["actor"] == "founder"  # no personal data in the log

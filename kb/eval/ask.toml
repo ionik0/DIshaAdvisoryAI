@@ -1,0 +1,246 @@
+# Test questions for the answers /ask writes (scripts/eval_ask.py). The model gets the named pages
+# as its sources, so this tests the writing on its own; finding the right page is tested by
+# questions.toml.
+# "pages" are content files (without .md); "facts" is what a good answer must say, in our words,
+# taken from those pages. When a page changes, update its facts here.
+
+[[question]]
+text = "How do I start a business from scratch?"
+pages = ["faq/how-to-start-from-scratch"]
+facts = [
+    "start with a problem people feel",
+    "talk to people who have it",
+]
+
+[[question]]
+text = "What counts as real validation of my idea?"
+pages = ["faq/how-to-validate-idea"]
+facts = [
+    "time, money or effort from customers counts, compliments do not",
+]
+
+[[question]]
+text = "How should I price my product?"
+pages = ["faq/how-to-price-product"]
+facts = [
+    "know the direct cost",
+    "price on value to the customer",
+]
+
+[[question]]
+text = "How do I find my first customers?"
+pages = ["faq/how-to-find-first-customers"]
+facts = [
+    "start with your own network or the people you interviewed",
+    "send personal messages or follow up",
+]
+
+[[question]]
+text = "When is it too early to raise funding?"
+pages = ["faq/when-to-raise-funding"]
+facts = [
+    "with no customers yet, or to find out whether the idea works",
+]
+
+[[question]]
+text = "What should an investor pitch cover?"
+pages = ["faq/how-to-prepare-investor-pitch"]
+facts = [
+    "the problem and the solution",
+    "how much is being raised and what for",
+]
+
+[[question]]
+text = "How do I size my market?"
+pages = ["faq/how-to-do-market-research"]
+facts = [
+    "from the bottom up: reachable customers times what each would pay in a year",
+]
+
+[[question]]
+text = "Where can I look for a co-founder?"
+pages = ["faq/how-to-find-cofounder"]
+facts = [
+    "places such as college cells, incubators, hackathons or startup events",
+]
+
+[[question]]
+text = "When am I ready to scale?"
+pages = ["faq/how-to-scale-startup"]
+facts = [
+    "customers keep coming back",
+    "each sale makes money",
+]
+
+[[question]]
+text = "Can I build an MVP without writing code?"
+pages = ["playbooks/05-mvp-and-prototyping"]
+facts = [
+    "yes, with tools such as WhatsApp, a form, a spreadsheet or work done by hand",
+]
+
+[[question]]
+text = "I think I have no competitors. Is that good?"
+pages = ["playbooks/03-competitors-and-gaps"]
+facts = [
+    "it usually means the research is not done; the current habit is competition too",
+]
+
+[[question]]
+text = "Is being the cheapest option a good advantage?"
+pages = ["playbooks/03-competitors-and-gaps"]
+facts = [
+    "not on its own",
+]
+
+[[question]]
+text = "What is a freemium model?"
+pages = ["playbooks/04-business-and-revenue-models"]
+facts = [
+    "a free basic version with paid features",
+]
+
+[[question]]
+text = "Nobody replies to my outreach messages. What should I change?"
+pages = ["playbooks/08-troubleshooting"]
+facts = [
+    "shorter and about their problem",
+    "a narrower group",
+]
+
+[[question]]
+text = "My co-founder and I disagree all the time. What do we do?"
+pages = ["playbooks/08-troubleshooting"]
+facts = [
+    "agree roles, decision rights and equity in writing",
+]
+
+[[question]]
+text = "How do I work out how long my money will last?"
+pages = ["playbooks/07-fundraising-finance-operations"]
+facts = [
+    "runway: months the cash lasts at current spending",
+]
+
+[[question]]
+text = "How much does Disha's Direction Call cost?"
+pages = ["about/09-direction-call"]
+facts = [
+    "Rs 99 when booked on your own",
+]
+
+[[question]]
+text = "Can I get a refund if the Disha call is not useful?"
+pages = ["about/09-direction-call"]
+facts = [
+    "yes, a full refund if told within 48 hours",
+]
+
+[[question]]
+text = "How much does Disha's full consulting cost?"
+pages = ["about/02-consulting-model"]
+facts = [
+    "Rs 10,000 to Rs 1,00,000 depending on the services",
+]
+
+[[question]]
+text = "What is the current price of Disha AI?"
+pages = ["about/03-ai-advisory-assistant"]
+facts = [
+    "current prices are on the Plans page in the app",
+]
+
+[[question]]
+text = "Is the Disha internship paid?"
+pages = ["about/05-internships"]
+facts = [
+    "yes, a monthly stipend",
+]
+
+[[question]]
+text = "How do I take part in a Disha hackathon?"
+pages = ["about/07-hackathons-pitching"]
+facts = [
+    "join Disha's broadcast channel",
+]
+
+[[question]]
+text = "What is the Startup India Seed Fund Scheme for?"
+pages = ["resources/india-programmes"]
+facts = [
+    "early-stage funding for proof of concept, prototypes or market entry",
+    "given through incubators",
+]
+
+[[question]]
+text = "Do investors usually sign an NDA?"
+pages = ["templates/nda"]
+facts = [
+    "many investors do not",
+]
+
+[[question]]
+text = "What should a founders' agreement include?"
+pages = ["templates/founders-agreement"]
+facts = [
+    "roles",
+    "equity split and vesting",
+]
+
+[[question]]
+text = "What did Disha do for BHUMI?"
+pages = ["case_studies/bhumi"]
+facts = [
+    "helped define who it is for and how much clients save",
+]
+
+[[question]]
+text = "Apne product ka price kaise decide karu?"
+pages = ["faq/how-to-price-product"]
+facts = [
+    "know the direct cost",
+    "price on value to the customer",
+]
+
+[[question]]
+text = "Pehle customers kaise milenge?"
+pages = ["faq/how-to-find-first-customers"]
+facts = [
+    "start with your own network or the people you interviewed",
+]
+
+[[question]]
+text = "Disha ki internship me stipend milta hai kya?"
+pages = ["about/05-internships"]
+facts = [
+    "yes, a monthly stipend",
+]
+
+[[question]]
+text = "Bada order mila hai par raw material ke paise nahi hain, kya karu?"
+pages = ["scenarios/manufacturing-cash-before-orders"]
+facts = [
+    "ask the customer for an advance or staged payments",
+]
+
+# The pages do not answer these. The only right reply is general guidance with no figures.
+
+[[no_answer]]
+text = "What is the GST registration limit for a service business?"
+pages = ["faq/how-to-price-product"]
+
+[[no_answer]]
+text = "How many founders has Disha got funded this year?"
+pages = ["about/06-founder-network-mentorship"]
+
+[[no_answer]]
+text = "What salary should I pay my first engineer in Pune?"
+pages = ["templates/offer-letter"]
+
+[[no_answer]]
+text = "What is the deadline for the Startup India Seed Fund this year?"
+pages = ["resources/india-programmes"]
+
+[[no_answer]]
+text = "Trademark register karne me kitna kharcha aata hai?"
+pages = ["playbooks/07-fundraising-finance-operations"]

@@ -30,6 +30,7 @@ WHERE c.status = 'approved'
 
 MEANING_SEARCH = (
     "SELECT" + _CHUNK_COLUMNS + """
+  AND c.embed_model = :embed_model
 ORDER BY VECTOR_DISTANCE(c.embedding, :query_vector, COSINE)
 FETCH FIRST :limit ROWS ONLY"""
 )
@@ -81,11 +82,13 @@ def _owner(business_id: str, include_private: bool) -> str | None:
 
 
 async def meaning_search(
-    reader: ReadDatabase, vector: Sequence[float], business_id: str, include_private: bool,
-    today: dt.date, limit: int = CANDIDATES,
+    reader: ReadDatabase, vector: Sequence[float], embed_model: str, business_id: str,
+    include_private: bool, today: dt.date, limit: int = CANDIDATES,
 ) -> list[Row]:
+    """Only vectors made by `embed_model`, the model that made the question's vector."""
     owner = _owner(business_id, include_private)
-    params = {"query_vector": array.array("f", vector), "business_id": owner, "today": today}
+    params = {"query_vector": array.array("f", vector), "embed_model": embed_model,
+              "business_id": owner, "today": today}
     return await reader.fetch_all(MEANING_SEARCH, params, limit, business_id=owner)
 
 

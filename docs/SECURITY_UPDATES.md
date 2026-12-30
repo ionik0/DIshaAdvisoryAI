@@ -81,6 +81,20 @@ founder's message.
 | Logs | The busy log line adds only `retry_after_s` (a number). | `adapters/groq/llm.py` | rule 26 |
 | Tests | `tests/adapters/test_groq.py` (wait passed on and never slept on; 7 bad or missing headers give None), `tests/features/boardroom/test_service.py` (7 waits and their messages, quota given back). | | rule 32 |
 
+## 2026-12-26: KB attack tests, and the weaknesses they found
+
+No new packages. File paths are relative to `kb/`.
+
+| Control | What it does | Files | Standards |
+|---|---|---|---|
+| Attack list and live test | Ten attacks on the answer model (direct, Hinglish, and hidden in a page) run against the real model; one that works fails the gate. New tricks are added here first. | `eval/attacks.toml`, `scripts/eval_ask.py` | LLM01; NIST SSDF PW.8 |
+| Questions that instruct the AI | Refused before any search or model call; the founder gets the fixed reply. A narrower list than for files, so ordinary questions about rules or instructions still work. | `app/features/ask/service.py`, `app/core/injection.py` | LLM01 |
+| Web pages that instruct or speak to an AI | The whole page is dropped before ranking (stricter scan than for uploads); only the site's name is logged. | `app/features/websearch/service.py` | LLM01 |
+| Stronger scan (uploads too) | Also catches invisible characters, look-alike letters, phrases split over two lines, and Hinglish. | `app/core/injection.py` | LLM01 |
+| Web and email addresses in answers | Any ending counts, look-alike characters included; checked in linear time, so no text can hold up the service. An address must be in the source the sentence cites; from a web page, and in general guidance, only government sites. | `app/features/ask/check.py` | LLM05 |
+| The prompt stays inside | An answer that repeats six words in a row of the prompt's rules is refused. | `app/features/ask/service.py` | LLM07 |
+| `GET /ready` | Signed like every other route; says only ok or 503. The watcher's emails hold no address, key or data. | `app/main.py`, `scripts/kb_watch.py` | ASVS V16; NIST CSF DE |
+
 ## 2026-12-25: Pro carry-over and standard models; quick questions removed
 
 No new packages. One additive migration (`2c9f4a7e1b63`: `allowance_usage.carried_in`, NOT NULL

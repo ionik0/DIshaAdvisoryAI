@@ -12,6 +12,7 @@ import dataclasses
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, FastAPI
 from fastapi.exceptions import RequestValidationError
@@ -19,15 +20,16 @@ from starlette.exceptions import HTTPException
 
 from app.adapters.documents.reader import FileReader
 from app.adapters.groq.client import GroqAnswerModel
+from app.adapters.onnx.manifest import EMBEDDER, RERANKER
 from app.adapters.onnx.runtime import ModelFileError, load_engines
 from app.adapters.oracle.database import open_databases
 from app.adapters.tavily.client import TavilySearch
 from app.core.auth import NotAuthorisedError, ReplayGuard, verify_signature
 from app.core.config import Settings, get_settings
-from app.core.db import Databases, DatabaseUnavailableError
-from app.core.engines import Engines, ModelsUnavailableError
+from app.core.db import Databases, DatabaseUnavailableError, get_reader, ping
+from app.core.engines import Engines, ModelsUnavailableError, get_engines
 from app.core.logging import configure_logging
-from app.core.ports import AnswerModel, DocumentError, PiiRedactor
+from app.core.ports import AnswerModel, DocumentError, PiiRedactor, ReadDatabase
 from app.core.security import (
     SecurityMiddleware,
     bad_document,
@@ -119,8 +121,16 @@ def create_app(
     signed = APIRouter(dependencies=[Depends(verify_signature)])
 
     @signed.get("/ping")
-    async def ping() -> dict[str, str]:
+    async def signed_ping() -> dict[str, str]:
         """Signed check, so the backend can confirm its key and clock are right."""
+        return {"status": "ok"}
+
+    @signed.get("/ready", dependencies=[Depends(get_engines)])
+    async def ready(reader: Annotated[ReadDatabase, Depends(get_reader)]) -> dict[str, str]:
+        """200 only when the models are loaded and the database answers, else 503. Called by the
+        watcher (scripts/kb_watch.py)."""
+        if not await ping(reader):
+            raise DatabaseUnavailableError("read", "no answer")
         return {"status": "ok"}
 
     signed.include_router(retrieval_router)
@@ -166,6 +176,8 @@ async def _load_models(settings: Settings) -> Engines | None:
         engines = await asyncio.to_thread(load_engines, settings)
         redactor = await asyncio.to_thread(_load_redactor)
         reader = await asyncio.to_thread(_load_reader, settings.model_threads)
+        log.info("models loaded", extra={"embedder": EMBEDDER.version,
+                                         "reranker": RERANKER.version})
         return dataclasses.replace(engines, redactor=redactor, reader=reader)
     except ModelFileError:
         if settings.is_production:

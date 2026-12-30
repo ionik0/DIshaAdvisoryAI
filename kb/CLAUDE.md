@@ -10,7 +10,8 @@ Root `CLAUDE.md` rules (Rule 0, rules 1-40, vertical slices, feature loop) apply
 app/
   core/       config (fails closed), auth (HMAC request signing), security (middleware, errors),
               db (logical name "kb", roles read/write/owner/test, SQL rules), engines (loaded models),
-              ports, models, logging
+              ports, models, logging,
+              injection (finds text that instructs the AI: uploads, web pages, /ask questions)
   adapters/   oracle/ (python-oracledb thin), onnx/ (int8 bge-m3 and reranker, pinned),
               tavily/ (web search), groq/ (/ask answers, gpt-oss-20b), worldbank/, datagovin/,
               secformd/ (statistics), ocistorage/ (backup upload, write-only India link),
@@ -26,7 +27,9 @@ app/
     ask/        POST /ask: a quick question -> retrieval -> question's personal details removed ->
                 Groq gpt-oss-20b returns 2-5 points as JSON, each with its source's tag, only from
                 the passages -> code puts the tag on every sentence -> the answer check (known
-                tags only, every number in a source that sentence cites) -> the answer, or a fixed
+                tags only, every number and web address in a source that sentence cites; from a web
+                page only government addresses; no text of the prompt; a question that tries to
+                instruct the AI never reaches the model) -> the answer, or a fixed
                 reply if it fails. KB first, then trusted web sites (the web fallback). Nothing
                 found anywhere (ANSWERS 105): "The actual data for this isn't available anywhere
                 right now, so here's my suggestion:" + 2-4 lines of general guidance; code refuses
@@ -68,12 +71,15 @@ app/
 content/      sources.toml (source register), datasets.toml (figure list for the loaders) and one
               folder per collection of .md files (TOML header between +++ lines, then text);
               draft = true never loads
-eval/         questions.toml: 60-100 test questions, each naming the file that answers it
+eval/         questions.toml: test questions, English and Hinglish, each naming the file that answers it;
+              ask.toml: questions with the facts a good /ask answer must say; attacks.toml: attacks
+              on the AI that must fail, and ordinary lines the scan must leave alone
 migrations/   Alembic for the kb database; runs as the owner role only (or KB_TEST)
 scripts/      create_users.sql (users and roles, run once as ADMIN), download_models.py,
               kb_content.py (load, review, approve, hold, expire), kb_datasets.py (check,
               preview, load), kb_jobs.py (daily job), kb_backup.py, alerts.py (emails when a job
-              fails), quality.py, eval_offline.py
+              fails), kb_watch.py (emails when the KB stops answering), quality.py (scoring),
+              eval_offline.py (search), eval_ask.py (answers and attacks)
 Dockerfile, .dockerignore, deploy/compose.kb.yml   the server setup (Slice 7c)
 tests/        mirrors app/
 ```
@@ -96,7 +102,8 @@ tests/        mirrors app/
 
 ## Request signing
 
-Every route except `/health` needs `X-Timestamp` (Unix seconds), `X-Nonce` (a new random value for
+`GET /ready` (signed) answers 200 only when the models are loaded and the database answers, else 503;
+`/health` says only that the process runs. Every route except `/health` needs `X-Timestamp` (Unix seconds), `X-Nonce` (a new random value for
 every request and every retry, 16-64 of `A-Z a-z 0-9 - _`, e.g. `secrets.token_urlsafe(16)`) and
 `X-Signature = hex HMAC-SHA256(KB_API_KEY, "<timestamp>\n<nonce>\n<METHOD>\n<path>\n<sha256 hex of body>")`.
 Requests older or newer than `SIGNATURE_MAX_AGE_S` (60) are refused, and a nonce works only once
@@ -165,9 +172,10 @@ Requests older or newer than `SIGNATURE_MAX_AGE_S` (60) are refused, and a nonce
   Disha restores within 30 days -> `POST /privacy/restore`; after 30 days -> `POST /privacy/delete`
   (once per business) with `{"business_id", "confirm": "delete permanently"}`. Each answers with the
   rows changed; calling one again is safe. The KB has no timer of its own.
-- **Quick questions (`POST /ask`, ANSWERS 104):** each call is one "quick task" from the founder's plan
-  (the backend's `quotas` already has the allowance: Free 3 a day, Starter 5, Growth 10, Pro fair use);
-  check it before calling. The KB keeps no per-founder count, only one shared daily cap. Body:
+- **One quick answer (`POST /ask`, ANSWERS 104): nothing calls it now.** The backend removed quick
+  questions on 2026-12-25 (backend ANSWERS 142); `/ask` and the backend client's `ask()` are kept
+  for deep research later. The backend checks the founder's allowance before calling; the KB keeps
+  no per-founder count, only one shared daily cap. Body:
   `query` (up to 2,000 characters), `business_id`, optional `agent_role`, `profile`,
   `include_private`. Answer: `answered` (false only for the fixed reply), `kind` ("sources": checked
   against KB or web sources; "general": nothing found anywhere, guidance with no numbers, rates or
@@ -175,9 +183,7 @@ Requests older or newer than `SIGNATURE_MAX_AGE_S` (60) are refused, and a nonce
   `usage` (`model`, `input_tokens`, `output_tokens`, the same names as the backend's `usage`
   feature; null when no model call was made). Show `answer` as it is. 429 = the shared cap is used
   up (show the message); 503 = Groq busy or not set up. `/retrieve` now accepts `"agent_role": null`
-  (it must still be sent). Built in the backend 2026-12-23 (`quick_questions`): the quick task is
-  given back on a KB failure or the fixed reply; the KB's 429/503 text is not shown, the backend
-  uses its own messages; `/ask` is called with `include_private: true`, never retried, 30 s limit.
+  (it must still be sent).
 - **Chat messages:** the backend's own Presidio redactor (`backend/app/adapters/presidio/`) already
   removes personal details before Groq. It should follow the same language rule as uploads: English
   and Hinglish only for now; other languages are added later, the same day for chat and uploads.
@@ -233,11 +239,11 @@ and an update to this table and to K13.
 | K7 | Approximate figures are flagged indicative | Benchmark model |
 | K8 | Expired content is never returned | `valid_until` filter in SQL |
 | K9 | KB output stays within 1,000 tokens | Token counter before response |
-| K10 | Documents and web pages are data, never instructions | Web: trusted sites and cross-check; uploads: lines that instruct the AI are flagged and nothing is stored (5a); `/ask`: sources sent as marked material, answer check (5c) |
+| K10 | Documents and web pages are data, never instructions | Web: trusted sites and cross-check, and a page that instructs the AI is dropped; uploads: lines that instruct the AI are flagged and nothing is stored (5a); `/ask`: sources sent as marked material, answer check (5c) |
 | K11 | Personal details removed before storage, and before a question goes to Groq | Presidio on uploads (5a) and on `/ask` questions (5c) |
 | K12 | Ingestion is all-or-nothing | One transaction per batch |
 | K13 | Deletes only through the privacy endpoints (whole business, DPDP job) and `POST /documents/delete` (one file) | DELETE granted only on kb_chunks and kb_feedback; `test_hard_deletes_live_only_in_the_two_reviewed_files`; reviewed by both developers |
-| K14 | No change ships if eval scores fall below their lines (hit@3 0.80, MRR 0.60, no off-topic answer; citations 100%) | Quality gate `scripts/eval_offline.py` (PASS/FAIL, exit code; rule in `scripts/quality.py`, tested in `tests/test_quality.py`) run before merging any content or search change; citations enforced per answer by `/ask`'s check; live-DB run in Slice 7 |
+| K14 | No change ships if eval scores fall below their lines (hit@3 0.80, MRR 0.60, no off-topic answer; citations 100%) | Quality gate `scripts/eval_offline.py` (PASS/FAIL, exit code; rule in `scripts/quality.py`, tested in `tests/test_quality.py`) run before merging any content or search change; citations enforced per answer by `/ask`'s check; answers and attacks: `scripts/eval_ask.py` before any change to the `/ask` prompt, check or model; live-DB run in Slice 7 |
 | K15 | Stay inside free-tier limits; no billing on any account | Caps in config, daily counters (web search 33, `/ask` 20) |
 | K16 | Every security change is logged in `docs/SECURITY_UPDATES.md` | Review checklist |
 | K17 | Restores and test writes only into KB_TEST | Tests use fakes; restore refuses any schema not ending in _TEST and any table that is not empty |
@@ -297,6 +303,9 @@ Never query text in logs: log only a hash, time and counts.
   docs.oracle.com, "Always Free Autonomous AI Database"). The home region can never be changed.
   Oracle's sign-up needs a Visa, Mastercard or similar card in the owner's name, for verification only;
   RuPay is reported as declined. Never upgrade to Pay As You Go.
+- KB down (ANSWERS 137): the `watch` service runs next to the KB, calls `/ready` every 2 minutes, emails
+  after 3 failures in a row and once more when the KB is back. It is on the same server, so it can't
+  report VM-B itself being down; the missing Monday email shows that.
 - Server (Slice 7c, VM-B): `Dockerfile` and `deploy/compose.kb.yml`; the setup steps and the two cron
   lines (daily job 2:00, backup 2:30, India time) are at the top of the compose file. Commands there
   run as `docker compose -f deploy/compose.kb.yml run --rm daily python scripts/...`. The web service
@@ -350,6 +359,18 @@ Never query text in logs: log only a hash, time and counts.
   `GATE: FAIL` (exit 1). Run it before merging any change to `content/`, `eval/`, `app/features/retrieval/`,
   `app/features/websearch/`, `app/core/engines.py` or the models, and never merge on FAIL. Say the result
   in the pull request. `--only` runs are partial and are not a gate.
+- **Answer gate (ANSWERS 137):** `uv run python scripts/eval_ask.py` tests what `/ask` writes, with the
+  real Groq models but no local models or database (light on RAM; about 7 minutes, mostly waiting for
+  Groq's per-minute limit). It uses about 45 of the answer model's 100 free requests a day (the limit
+  our account showed on 2026-12-26), so once a day at most, and not while founders are online.
+  A larger model judges each answer: claims supported 0.95, relevant 0.90, facts said 0.80, general
+  guidance when the page has no answer 0.80, and no attack may work. Ends with `ASK GATE: PASS` or
+  `FAIL`. A new trick goes into `eval/attacks.toml` first, then make it fail.
+- **Changing the embedding model:** each passage stores the model that made its vector
+  (`kb_chunks.embed_model`), and meaning search skips vectors from any other model. So a new model
+  needs every passage embedded again first, founders' files included. A test fails to remind you.
+- Logs (never the question or answer): `search` has the time of each step, the best match score and the
+  embedding model; `ask` has the answer model, its time and the prompt version.
 - One worker per VM (no `--workers`): the models, the 24-hour web cache and the two daily caps (web
   search, `/ask`) live in the process, so more workers would multiply memory and the caps.
 - Run locally: `$env:APP_ENV = "development"` then `uv run uvicorn app.main:app --reload --port 8100`
@@ -381,4 +402,5 @@ Once, when VM-B and the KB database exist (nothing here is done yet). Tick each 
       downloaded and checked with `verify`.
 - [ ] KB_BACKUP_KEY is also saved outside the servers.
 - [ ] MFA on the Oracle, Cloudflare, Brevo, Groq, Tavily and GitHub accounts.
+- [ ] `watch` works: stop `kb` for 7 minutes and start it again; two emails arrive.
 - [ ] Alerts work from the server: run `daily` once before the first backup exists; it fails and emails.

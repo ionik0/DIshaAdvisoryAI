@@ -83,7 +83,7 @@ async def load_batch(
 
     used = {item.source for item in items} | {b.source for b in benchmarks}
     chunk_rows = [
-        repository.chunk_row(str(uuid.uuid4()), batch_id, item, text, vector)
+        repository.chunk_row(str(uuid.uuid4()), batch_id, item, text, vector, embedder.version)
         for (item, text), vector in zip(passages, vectors, strict=True)
     ]
     benchmark_rows = [repository.benchmark_row(batch_id, b) for b in benchmarks]

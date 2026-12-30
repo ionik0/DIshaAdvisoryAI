@@ -10,6 +10,8 @@ from app.core.ports import EMBEDDING_DIMS, Embedder
 
 
 class FakeEmbedder(Embedder):
+    version = "fake-embedder@1"
+
     def __init__(self) -> None:
         self.calls = 0
 

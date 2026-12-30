@@ -12,9 +12,9 @@ from app.core.ports import Params, ReadDatabase
 # Disha reviews it, and retrieval returns it only to the same business.
 INSERT_PRIVATE_CHUNK = """
 INSERT INTO kb_chunks (chunk_id, source_id, batch_id, collection, title, text, embedding,
-    country, business_id, published_on, status)
+    country, business_id, published_on, embed_model, status)
 VALUES (:chunk_id, :source_id, :batch_id, 'uploads', :title, :text, :embedding,
-    :country, :business_id, :published_on, 'approved')
+    :country, :business_id, :published_on, :embed_model, 'approved')
 """
 
 # Any business: a document ID is a UUID made by the backend, so a match means a resend.
@@ -41,11 +41,13 @@ WHERE batch_id = :document_id AND business_id = :business_id AND collection = 'u
 
 
 def chunk_row(chunk_id: str, source_id: str, document_id: str, business_id: str, title: str,
-              text: str, vector: list[float], country: str, published_on: object) -> Params:
+              text: str, vector: list[float], country: str, published_on: object,
+              embed_model: str) -> Params:
     return {
         "chunk_id": chunk_id, "source_id": source_id, "batch_id": document_id,
         "title": title, "text": text, "embedding": array("f", vector), "country": country,
         "business_id": business_id, "published_on": published_on,
+        "embed_model": embed_model,
     }
 
 

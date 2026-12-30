@@ -8,7 +8,7 @@ import re
 import pytest
 
 from app.adapters.onnx import runtime
-from app.adapters.onnx.manifest import MODELS, Model, ModelFile
+from app.adapters.onnx.manifest import EMBEDDER, MODELS, Model, ModelFile
 from app.core.config import Settings
 from app.main import _load_models
 
@@ -21,6 +21,13 @@ def test_models_are_pinned_to_a_commit_and_a_hash() -> None:
         for file in (model.weights, model.tokenizer):
             assert re.fullmatch(r"[0-9a-f]{64}", file.sha256)
             assert model.url(file).startswith("https://huggingface.co/")
+
+
+def test_the_embedding_model_is_the_one_the_stored_vectors_came_from() -> None:
+    """If this fails you changed the embedding model. Every stored passage must then be embedded
+    again, founders' files included: meaning search skips vectors from another model. Plan that
+    first, then update this line."""
+    assert EMBEDDER.version == "bge-m3@a206e10e995a"
 
 
 def tiny_model(tmp_path, content: bytes, sha: str) -> Model:
