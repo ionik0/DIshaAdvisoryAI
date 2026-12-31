@@ -9,14 +9,16 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Path, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, Path, Query
 
 from app.core.config import Settings, app_settings
+from app.core.counters import get_counters
 from app.core.db import Databases, get_databases
-from app.core.ports import KnowledgeBase, Redactor
+from app.core.ports import Counters, KnowledgeBase, Redactor
 from app.features.agents.service import get_redactor
 from app.features.consent.service import require_consent
 from app.features.knowledge.service import get_knowledge
+from app.features.monitoring import service as monitoring
 from app.features.sessions import service as sessions
 from app.features.sessions.service import SessionOut
 from app.features.users.service import CurrentUser
@@ -50,6 +52,8 @@ async def give_feedback(
     chat_id: Annotated[str, HexId],
     verdict_id: Annotated[str, HexId],
     data: FeedbackInput,
+    background: BackgroundTasks,
+    counters: Annotated[Counters, Depends(get_counters)],
     user: Founder,
     databases: Dbs,
     kb: Annotated[KnowledgeBase | None, Depends(get_knowledge)],
@@ -58,9 +62,11 @@ async def give_feedback(
     """Mark one answer Helpful or Wrong, with an optional note (up to 500 characters). A new
     click replaces the earlier one."""
     chat = await sessions.get_chat(databases, user, chat_id)
-    return await service.give_feedback(
+    saved = await service.give_feedback(
         databases, chat, verdict_id, data, kb=kb, redactor=redactor
     )
+    background.add_task(monitoring.feedback, counters, saved.feedback.value)
+    return saved
 
 
 @router.post("/sessions/{chat_id}/verdicts/{verdict_id}/branch", status_code=201)

@@ -26,6 +26,9 @@ class _Pipe:
     def incr(self, key):
         self.queued.append(("incr", key))
 
+    def incrby(self, key, delta):
+        self.queued.append(("incrby", key, delta))
+
     def expire(self, key, seconds, nx=False):
         self.queued.append(("expire", key, seconds, nx))
 
@@ -33,6 +36,12 @@ class _Pipe:
         if self.client.broken:
             raise RedisConnectionError("down")
         self.client.calls.extend(self.queued)
+        if self.queued[0][0] == "incrby":
+            for command in self.queued:
+                if command[0] == "incrby":
+                    _, key, delta = command
+                    self.client.values[key] = self.client.values.get(key, 0) + delta
+            return []
         self.client.values[self.queued[0][1]] = self.client.values.get(self.queued[0][1], 0) + 1
         return [self.client.values[self.queued[0][1]], True]
 
@@ -65,6 +74,9 @@ class _Client:
         value = self.values.get(key)
         return None if value is None else str(value)
 
+    async def mget(self, keys):
+        return [await self.get(key) for key in keys]
+
     async def ping(self):
         self._check()
         return True
@@ -82,6 +94,20 @@ def _counters(monkeypatch, client):
 
     monkeypatch.setattr(redis_module.redis_client, "from_url", fake_from_url)
     return RedisCounters("redis://localhost:6379/0"), seen
+
+
+async def test_monitoring_batch_and_expiry(monkeypatch):
+    client = _Client()
+    counters, _ = _counters(monkeypatch, client)
+    await counters.increment_metrics({"answered": 1, "tokens": 400}, 604800)
+    await counters.increment_metrics({"answered": 1, "tokens": 300}, 604800)
+    assert await counters.read_metrics(["tokens", "missing", "answered"]) == [700, 0, 2]
+    assert ("expire", "tokens", 604800, True) in client.calls
+    client.broken = True
+    with pytest.raises(CountersUnavailableError):
+        await counters.read_metrics(["tokens"])
+    with pytest.raises(CountersUnavailableError):
+        await counters.increment_metrics({"answered": 1}, 10)
 
 
 async def test_client_has_short_time_limits(monkeypatch):

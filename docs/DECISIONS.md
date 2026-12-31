@@ -2,6 +2,16 @@
 
 Short log of deliberate choices. Newest first. Format: date, decision, why, consequence.
 
+## 2026-12-31 — Evaluation checks and admin monitoring
+
+Run the fast offline checks in Actions. Keep live models, retrieval and deployment separate
+so a push cannot consume founder quota. The admin API serves a small validated local
+summary and seven India-calendar days of aggregate Redis counters. Software results,
+saved-answer checks and operational data remain separate. Redis writes are best effort,
+so outages can leave gaps. Measurements start after stream admission and include early
+disconnects. Only model calls returning a reply contribute tokens and call counts.
+Feedback totals count successful submissions, including revised choices.
+
 ## Open questions
 
 Ask the user before acting on any of these.

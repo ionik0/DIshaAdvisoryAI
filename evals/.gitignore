@@ -1,0 +1,4 @@
+/reports/
+/responses/
+__pycache__/
+.pytest_cache/

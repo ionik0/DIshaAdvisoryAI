@@ -3,6 +3,14 @@
 What has been done for security, in which file, and why. Newest first. Add to this file in the same change
 as any security work (CLAUDE.md rules 21-33). File paths are relative to `backend/app/` unless shown in full.
 
+## 2026-12-31 — Evaluation access and metrics
+
+Only the protected admin app exposes GET /api/admin/evaluations. The configured summary
+is size-limited and validated, with no request-controlled paths or raw responses. Daily
+Redis keys expire after seven days and contain no founder IDs, prompts, documents, notes
+or replies. The workflow uses read-only checkout with no persisted credentials and
+uploads only the summary. Reports and synthetic saved answers stay ignored by Git.
+
 ## Standards we follow
 
 | Standard | What it covers for us |

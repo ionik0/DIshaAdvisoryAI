@@ -2,6 +2,7 @@
 page and activity log; slice 2, Check with Razorpay; slice 3, the Calls queue; slice 4, the
 Deletions page with Restore. Fakes only: no real database, Clerk, Razorpay or KB."""
 
+import json
 import logging
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -11,6 +12,7 @@ from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from app.adapters.fake.accounts import FakeAccountDirectory
+from app.adapters.fake.counters import FakeCounters
 from app.adapters.fake.database import FakeDatabase
 from app.adapters.fake.knowledge import FakeKnowledgeBase
 from app.adapters.fake.payments import FakePaymentGateway
@@ -29,6 +31,7 @@ from app.features.admin import service
 from app.features.admin.service import get_accounts
 from app.features.billing.service import get_gateway
 from app.features.knowledge.service import get_knowledge
+from app.features.monitoring import service as monitoring
 from app.features.users.service import CurrentUser
 from app.main import create_app
 from tests.clerk_test_keys import USER_ID, auth_header
@@ -649,6 +652,53 @@ def test_deletions_need_an_admin(world):
 @pytest.fixture
 def client(world) -> TestClient:
     return TestClient(_app(world), headers=auth_header())
+
+
+def test_evaluation_access_and_snapshot(world, tmp_path):
+    path = tmp_path / "admin.json"
+    snapshot = {
+        "generated": NOW.isoformat(), "revision": "local", "passed": 12, "failed": 0,
+        "skipped": 0, "incomplete": False,
+        "cases": [{"id": "cmo-campus", "status": "untested", "source": "missing"}],
+    }
+    url = "/api/admin/evaluations"
+    app = _app(world)
+    app.state.settings.evaluation_snapshot = str(path)
+    api = TestClient(app, headers=auth_header())
+    assert TestClient(app).get(url).status_code == 401
+    assert TestClient(_app(world, admins=()), headers=auth_header()).get(url).status_code == 404
+    assert api.post(url).status_code == 405
+    assert api.get(url).json()["report_state"] == "missing"
+    path.write_text(json.dumps(snapshot))
+    result = api.get(url).json()
+    assert result["report_state"] == "available"
+    assert result["snapshot"]["cases"] == snapshot["cases"]
+    path.write_text(json.dumps({**snapshot, "question": "private"}))
+    response = api.get(url)
+    assert response.json()["report_state"] == "invalid"
+    assert "private" not in response.text
+    assert not world.alpha.calls
+
+
+async def test_monitoring_rollup_and_outage():
+    counters = FakeCounters()
+    await monitoring.record(counters, "answered", False, 90, 3, 500)
+    await monitoring.record(counters, "failed", True, 10, 0, 0)
+    await monitoring.record(counters, "unfinished", False, 25, 1, 200)
+    await monitoring.feedback(counters, "helpful")
+    await monitoring.feedback(counters, "wrong")
+    await monitoring.feedback(counters, "unrecognised")
+    days = await monitoring.history(counters)
+    assert days and len(days) == 7
+    today = days[0]
+    assert (today.helpful, today.wrong) == (1, 1)
+    assert not any("unrecognised" in key for key in counters.values)
+    assert (today.answered, today.failed, today.busy, today.interrupted) == (1, 1, 1, 1)
+    assert (today.calls, today.tokens, today.elapsed_ms) == (4, 700, 125)
+    assert set(counters.expiry.values()) == {604800}
+    counters.available = False
+    await monitoring.record(counters, "answered", False, 20, 1, 10)
+    assert await monitoring.history(counters) is None
 
 
 def test_overview_over_http(client, world):

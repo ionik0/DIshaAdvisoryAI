@@ -69,6 +69,7 @@ from app.features.boardroom.models import StrategistPlan
 from app.features.businesses import service as businesses
 from app.features.knowledge import service as knowledge
 from app.features.memory import service as memory
+from app.features.monitoring import service as monitoring
 from app.features.plans import service as plans
 from app.features.plans.service import AgentRole, ModelTier, Plan
 from app.features.quotas import service as quotas
@@ -398,6 +399,7 @@ async def run(
     board session from the quota; _settle() decides at the end whether it goes back (_End)."""
     started = time.perf_counter()
     end = _End.NOT_STARTED
+    busy_seen = False
     llm = usage.Meter(board.llm)  # counts every model call of this session (rule 20)
     try:
         first: dict[str, object] = {"step": "reading"}
@@ -507,6 +509,7 @@ async def run(
             },
         )
     except LLMBusyError as busy:
+        busy_seen = True
         end = _failed(end)
         yield sse("error", {"code": "board_busy", "detail": _busy_detail(busy.retry_after_s)})
     except (BoardFailedError, LLMError, VerdictOutputError):
@@ -527,4 +530,11 @@ async def run(
         settle = asyncio.create_task(_settle(board, llm, user, chat, reservation, end))
         _SETTLING.add(settle)
         settle.add_done_callback(_SETTLING.discard)
+        metrics = asyncio.create_task(monitoring.record(
+            board.counters, end.value, busy_seen, round((time.perf_counter() - started) * 1000),
+            sum(t.calls for t in llm.totals.values()),
+            sum(t.input_tokens + t.output_tokens for t in llm.totals.values()),
+        ))
+        _SETTLING.add(metrics)
+        metrics.add_done_callback(_SETTLING.discard)
         await asyncio.shield(settle)

@@ -1,0 +1,56 @@
+name: Disha evaluations
+
+on:
+  push:
+    branches: [dev02]
+  pull_request:
+    branches: [dev01]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: evaluations-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  offline:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: false
+      - name: Install locked Python environments
+        run: |
+          uv sync --project backend --frozen --python 3.13
+          uv sync --project kb --frozen --python 3.13
+      - name: Run offline checks
+        run: backend/.venv/bin/python evals/check.py
+      - name: Save aggregate report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: disha-evaluations
+          path: evals/reports/admin.json
+          retention-days: 7
+          if-no-files-found: warn
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Verify admin app
+        working-directory: admin
+        run: |
+          npm install --global pnpm@11.25.0 --ignore-scripts
+          pnpm install --frozen-lockfile --ignore-scripts
+          node --test tests/export.test.mjs
+          pnpm typecheck
+          pnpm build

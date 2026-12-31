@@ -167,6 +167,11 @@ A separate website. Top bar: Overview, Founders, Calls, Activity, and the Clerk 
 - **Activity:** when, which admin, what (opened the founders list, searched, opened a founder's
   page, checked a payment with Razorpay, marked a call request done, cancelled a call request,
   restored a deleted business or account) and which founder.
+- **AI evaluations** (`/evaluations`) shows the last published software run, seven days of
+  boardroom outcomes, model calls, tokens, mean time and Helpful/Wrong submissions. Today
+  and 7 days use India time. Busy overlaps with session outcomes. The saved answer table
+  filters by role and result. Refresh reads current data. Download JSON exports all rows.
+  Missing or invalid reports and unavailable Redis are labelled separately.
 - Someone not on the admin list sees "Not found" on every page.
 
 ## Not yet designed
