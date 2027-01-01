@@ -49,6 +49,29 @@ def test_security_headers_and_request_id(client: TestClient) -> None:
     assert len(response.headers["X-Request-ID"]) == 32
 
 
+def test_only_signed_requests_with_one_valid_trace_id_join_the_trace(client, capsys):
+    configure_logging("INFO", json_lines=True)
+    root = "ab" * 16
+    signed = signed_headers("GET", "/ping")
+    ok = client.get("/ping", headers={**signed, "X-Disha-Trace-ID": root})
+    denied = client.get("/ping", headers={"X-Disha-Trace-ID": root})
+    health = client.get("/health", headers={"X-Disha-Trace-ID": root})
+    invalid = client.get("/ping", headers={
+        **signed_headers("GET", "/ping"), "X-Disha-Trace-ID": "not-a-trace",
+    })
+    duplicate = client.get("/ping", headers=[
+        *signed_headers("GET", "/ping").items(),
+        ("X-Disha-Trace-ID", root), ("X-Disha-Trace-ID", root),
+    ])
+    assert [res.status_code for res in (ok, denied, health, invalid, duplicate)] == [200, 401, 200, 200, 200]
+    logs = [json.loads(line) for line in capsys.readouterr().err.splitlines() if line.startswith("{")]
+    requests = {log["request_id"]: log for log in logs if log["msg"] == "request"}
+    assert requests[ok.headers["X-Request-ID"]]["trace_id"] == root
+    assert ok.headers["X-Request-ID"] != root  # Keep a unique local ID for each KB call.
+    for response in (denied, health, invalid, duplicate):
+        assert "trace_id" not in requests[response.headers["X-Request-ID"]]
+
+
 def test_unknown_field_is_rejected(settings: Settings) -> None:
     response = _post(_app_with_echo(settings), {"query": "hi", "extra": 1})
     assert response.status_code == 422

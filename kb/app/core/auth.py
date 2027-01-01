@@ -25,6 +25,7 @@ from fastapi import Request
 log = logging.getLogger(__name__)
 
 _NONCE = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
+_TRACE_ID = re.compile(r"[0-9a-f]{32}")
 MAX_REMEMBERED = 100_000
 """Nonces kept at most (a few MB). Far above the backend's real rate within two minutes."""
 
@@ -85,3 +86,7 @@ async def verify_signature(request: Request) -> None:
     # Checked only after the signature is right, so nobody without the key can fill the memory.
     if not request.app.state.replay_guard.first_use(nonce):
         raise NotAuthorisedError("replayed")
+    # Optional log correlation only. Public and refused requests keep their local request ID.
+    traces = request.headers.getlist("x-disha-trace-id")
+    if len(traces) == 1 and _TRACE_ID.fullmatch(traces[0]):
+        request.state.trace_id = traces[0]

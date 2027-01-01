@@ -260,7 +260,9 @@ async def _verdict(
         note = (
             "\n\nYour last reply used numbers that are not in the founder's message, the business "
             "details or the calculation results, and are not a benchmark figure with its tag "
-            f"next to it: {', '.join(bad_numbers[:10])}. Rewrite it without them."
+            f"next to it: {', '.join(bad_numbers[:10])}. Rewrite it without them. "
+            "Use concise, qualitative steps. Omit example prices, quantities, percentages, "
+            "dates and numbered lists unless needed and supported by those sources."
         )
     raise BoardFailedError("verdict failed the checks twice")
 
@@ -272,8 +274,8 @@ async def _run_agents(
     llm: LLM, plan: Plan, jobs: list[tuple[AgentRole, BoardContext]], results: list[AgentResult]
 ) -> AsyncIterator[str]:
     """Run the agents at the same time (rule 37). Each finished result is added to `results`
-    and reported as an event. An agent that answers in the wrong format is left out; a busy or
-    broken model API stops all of them."""
+    and reported as an event. Retry malformed output once if this is the only specialist.
+    In a group, keep the usable answers. A busy or broken model API stops all of them."""
     for role, _ in jobs:
         yield sse("agent_started", {"agent": role.value})
     tasks = {
@@ -288,8 +290,15 @@ async def _run_agents(
                 try:
                     result = task.result()
                 except agents.AgentOutputError:
-                    yield sse("agent_done", {"agent": tasks[task].value, "ok": False})
-                    continue
+                    if len(jobs) != 1:
+                        yield sse("agent_done", {"agent": tasks[task].value, "ok": False})
+                        continue
+                    role, context = jobs[0]
+                    try:
+                        result = await agents.run_agent(llm, role, plan, context, repair=True)
+                    except agents.AgentOutputError:
+                        yield sse("agent_done", {"agent": role.value, "ok": False})
+                        continue
                 results.append(result)
                 yield sse("agent_done", {"agent": result.role.value, "ok": True})
     finally:
@@ -512,9 +521,9 @@ async def run(
         busy_seen = True
         end = _failed(end)
         yield sse("error", {"code": "board_busy", "detail": _busy_detail(busy.retry_after_s)})
-    except (BoardFailedError, LLMError, VerdictOutputError):
+    except (BoardFailedError, LLMError, VerdictOutputError) as exc:
         end = _failed(end)
-        log.warning("board session failed")
+        log.warning("board session failed", extra={"category": type(exc).__name__})
         yield sse("error", {"code": "board_failed",
                             "detail": "The board could not finish this answer. Please try again."})
     except (DatabaseUnavailableError, CountersUnavailableError):
@@ -524,6 +533,8 @@ async def run(
         end = _failed(end)
         raise
     finally:
+        elapsed_ms = round((time.perf_counter() - started) * 1000)
+        log.info("board outcome", extra={"outcome": end.value, "busy": busy_seen, "ms": elapsed_ms})
         # When the founder closes the tab, the server cancels this stream, and a cancelled task
         # can't await anything more (docs/SECURITY_UPDATES.md, 2026-12-28). So the bookkeeping
         # runs as its own task, which finishes even then; shield() waits for it otherwise.
@@ -531,7 +542,7 @@ async def run(
         _SETTLING.add(settle)
         settle.add_done_callback(_SETTLING.discard)
         metrics = asyncio.create_task(monitoring.record(
-            board.counters, end.value, busy_seen, round((time.perf_counter() - started) * 1000),
+            board.counters, end.value, busy_seen, elapsed_ms,
             sum(t.calls for t in llm.totals.values()),
             sum(t.input_tokens + t.output_tokens for t in llm.totals.values()),
         ))

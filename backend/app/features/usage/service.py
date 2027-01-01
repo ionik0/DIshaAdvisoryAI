@@ -17,6 +17,7 @@ Prepaid credit with auto-recharge off at the provider is the hard ceiling behind
 from __future__ import annotations
 
 import logging
+import time
 import uuid
 from collections.abc import Iterable
 from datetime import UTC, datetime
@@ -77,8 +78,18 @@ class Meter(LLM):
         self, model: str, system: str, user: str, max_tokens: int, json_mode: bool,
         reasoning: Reasoning | None = None,
     ) -> LLMReply:
-        reply = await self._llm.complete(model, system, user, max_tokens, json_mode,
-                                         reasoning=reasoning)
+        started = time.perf_counter()
+        try:
+            reply = await self._llm.complete(model, system, user, max_tokens, json_mode,
+                                             reasoning=reasoning)
+        except Exception as exc:
+            log.warning("model call failed", extra={"model": model, "category": type(exc).__name__,
+                                                     "ms": round((time.perf_counter() - started) * 1000)})
+            raise
+        log.info("model call completed", extra={
+            "model": model, "input_tokens": reply.input_tokens, "output_tokens": reply.output_tokens,
+            "ms": round((time.perf_counter() - started) * 1000),
+        })
         # Keyed by the model we asked for, which is how config.PRICES names it.
         totals = self.totals.setdefault(model, ModelTotals())
         totals.calls += 1

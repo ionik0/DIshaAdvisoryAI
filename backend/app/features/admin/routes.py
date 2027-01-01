@@ -12,7 +12,7 @@ from app.core.config import Settings, app_settings
 from app.core.counters import get_counters
 from app.core.db import Databases, get_databases
 from app.core.ports import AccountDirectory, Counters, KnowledgeBase, PaymentGateway
-from app.features.admin import evaluations, service
+from app.features.admin import evaluation_controls, evaluations, service
 from app.features.admin.config import MAX_OFFSET, SEARCH_PATTERN
 from app.features.admin.models import (
     ActivityOut,
@@ -30,6 +30,7 @@ from app.features.knowledge.service import get_knowledge
 from app.features.users.service import CurrentUser
 
 router = APIRouter(prefix="/admin", tags=["admin"])
+router.include_router(evaluation_controls.router)
 
 Admin = Annotated[CurrentUser, Depends(service.require_admin)]
 Dbs = Annotated[Databases, Depends(get_databases)]

@@ -66,6 +66,7 @@ __all__ = [
 log = logging.getLogger(__name__)
 
 _HTML_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
+_INPUT_PLACEHOLDER = re.compile(r"<[^<>]+>")
 
 
 def get_llm(request: Request) -> LLM:
@@ -173,13 +174,20 @@ def model_for(plan: Plan) -> str:
     return model
 
 
-async def run_agent(llm: LLM, role: AgentRole, plan: Plan, context: BoardContext) -> AgentResult:
+async def run_agent(
+    llm: LLM, role: AgentRole, plan: Plan, context: BoardContext, *, repair: bool = False,
+) -> AgentResult:
     """One executive's analysis. The boardroom has already checked the pick with
     plans.check_board(); this checks again (defence in depth)."""
     if role is AgentRole.STRATEGIST or role not in plan.agents:
         raise ValueError(f"{role.value} is not an executive on the {plan.name} plan.")
     model = model_for(plan)
     system = system_prompt(role)
+    if repair:
+        system += (
+            "\n\nReturn a fresh, short JSON object with the required keys only. "
+            "Use plain strings in the arrays. Use empty arrays for anything you do not need."
+        )
     user = board_message(system, context)
 
     started = time.perf_counter()
@@ -190,6 +198,14 @@ async def run_agent(llm: LLM, role: AgentRole, plan: Plan, context: BoardContext
         log.warning("agent answer refused", extra={"role": role.value})
         raise AgentOutputError(role) from exc
     finding = _parse(role, reply.text)
+    # Placeholder inputs are requests for more information, not runnable calculations.
+    finding.calculations = [
+        request for request in finding.calculations
+        if not any(
+            isinstance(value, str) and _INPUT_PLACEHOLDER.fullmatch(value.strip())
+            for value in request.inputs.values()
+        )
+    ]
     calculations = [_calculate(request) for request in finding.calculations]
     log.info(
         "agent done",

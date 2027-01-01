@@ -27,6 +27,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.core.config import Settings
 from app.core.db import DatabaseUnavailableError
+from app.core.logging import request_trace
 from app.core.ports import (
     AccountDirectoryError,
     CountersUnavailableError,
@@ -81,6 +82,7 @@ class SecurityMiddleware:
             return
 
         request_id = uuid.uuid4().hex
+        trace_token = request_trace.set(request_id)
         scope.setdefault("state", {})["request_id"] = request_id  # error handlers read it
         started = time.perf_counter()
         status = 500
@@ -124,6 +126,7 @@ class SecurityMiddleware:
                     "ms": round((time.perf_counter() - started) * 1000, 1),
                 },
             )
+            request_trace.reset(trace_token)
 
     def _body_problem(self, scope: Scope) -> tuple[int, str] | None:
         """(status, message) if the request body breaks the limits, else None."""

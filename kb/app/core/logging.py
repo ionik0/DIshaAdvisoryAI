@@ -14,6 +14,10 @@ from __future__ import annotations
 import json
 import logging
 import sys
+from contextvars import ContextVar
+
+# The signature dependency can add a trace ID to the current request's state.
+trace_state: ContextVar[dict | None] = ContextVar("trace_state", default=None)
 
 # Attributes every log record already has. Anything else on a record came from extra={...}.
 _STANDARD_FIELDS = set(vars(logging.makeLogRecord({}))) | {"message", "asctime", "taskName"}
@@ -26,6 +30,9 @@ class _Formatter(logging.Formatter):
 
     def format(self, record: logging.LogRecord) -> str:
         fields = {k: v for k, v in vars(record).items() if k not in _STANDARD_FIELDS}
+        state = trace_state.get()
+        if state and (trace_id := state.get("trace_id")):
+            fields.setdefault("trace_id", trace_id)
         if self.json_lines:
             line = {
                 "ts": self.formatTime(record, "%Y-%m-%dT%H:%M:%S"),

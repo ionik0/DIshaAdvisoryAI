@@ -342,10 +342,19 @@ async def test_an_agent_with_a_bad_answer_is_left_out(world):
 
 
 async def test_no_agent_answering_fails_the_session(world):
-    world.llm.answers.extend([_plan(["cmo"]), "bad"])
+    world.llm.answers.extend([_plan(["cmo"]), "bad", "still bad"])
     events = await world.run()
     assert events[-1][1]["code"] == "board_failed"
     assert world.refunded()
+
+
+async def test_the_only_specialist_gets_one_format_retry(world):
+    world.llm.answers.extend([_plan(["cmo"]), "bad", _finding(), _verdict()])
+    world.saves_two_messages()
+    events = await world.run()
+    assert [data for name, data in events if name == "agent_done"] == [{"agent": "cmo", "ok": True}]
+    assert events[-1][0] == "verdict"
+    assert "fresh, short JSON object" in world.llm.calls[2].system
 
 
 async def test_made_up_numbers_get_one_fix_up_retry(world):

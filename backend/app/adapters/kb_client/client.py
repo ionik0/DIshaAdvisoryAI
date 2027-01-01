@@ -30,6 +30,7 @@ from typing import Annotated, Any, Literal, TypeVar
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 
+from app.core.logging import request_trace
 from app.core.ports import (
     KbAnswer,
     KbCitation,
@@ -339,15 +340,22 @@ class KbClient(KnowledgeBase):
         timeout = httpx.USE_CLIENT_DEFAULT if timeout_s is None else timeout_s
         attempt = 0
         while True:  # ends by returning or raising; at most retries + 1 tries
+            started = time.perf_counter()
             try:
                 headers = self._headers(path, body)  # signed again on every try
                 response = await self._client.post(path, content=body, headers=headers,
                                                    timeout=timeout)
             except httpx.HTTPError as exc:  # timeout, connection refused, ...
+                log.warning("kb call", extra={"kb_path": path, "attempt": attempt + 1,
+                                              "outcome": type(exc).__name__,
+                                              "ms": round((time.perf_counter() - started) * 1000)})
                 if attempt >= retries:
                     raise KnowledgeBaseError("kb unreachable") from exc
                 attempt += 1
                 continue
+            log.info("kb call", extra={"kb_path": path, "attempt": attempt + 1,
+                                      "status": response.status_code,
+                                      "ms": round((time.perf_counter() - started) * 1000)})
             if response.status_code >= 500 and attempt < retries:
                 attempt += 1
                 continue
@@ -371,12 +379,15 @@ class KbClient(KnowledgeBase):
     def _headers(self, path: str, body: bytes) -> dict[str, str]:
         timestamp = str(int(time.time()))
         nonce = secrets.token_urlsafe(16)  # 22 characters of A-Z a-z 0-9 - _
-        return {
+        headers = {
             "Content-Type": "application/json",
             "X-Timestamp": timestamp,
             "X-Nonce": nonce,
             "X-Signature": sign(self._key, timestamp, nonce, "POST", path, body),
         }
+        if trace_id := request_trace.get():
+            headers["X-Disha-Trace-ID"] = trace_id
+        return headers
 
     async def close(self) -> None:
         await self._client.aclose()

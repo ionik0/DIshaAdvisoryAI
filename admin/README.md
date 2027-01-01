@@ -60,3 +60,31 @@ Checks: `pnpm typecheck`, `pnpm build`.
   database login.
 - Never show or store more personal data than a page needs. Names and emails are read from Clerk
   on each request and never copied into our database.
+
+## Run and review evaluations
+
+On the admin API host, set `EVALUATION_DATABASE` to an absolute SQLite file path in a private,
+persistent, writable directory. Keep a single admin host with this file. Include the repository's
+`evals/` and backend test files on that host. Offline checks also require the backend and KB
+virtual environments used by the existing evaluation runner.
+
+Set `EVALUATION_FREE_GROQ_KEY` only to a key you have verified belongs to a free-only account.
+The runner sends only the built-in synthetic scenarios and uses the two existing free Groq models.
+The panel limits attempts to 70 across a rolling 24 hours, paces requests, and stops on a quota
+error or when a response indicates ten or fewer daily requests remain. Other applications sharing
+the account can still consume the same quota.
+
+Use **Run and review evaluations** to run offline checks or start a live run. **More options**
+can import trusted synthetic answers from `evals/responses/quality/`. Use the run history to inspect cases and record
+reviews. A stopped or interrupted live run can resume with its saved answers. An abruptly killed
+worker is marked interrupted after 30 minutes. Run history is stored independently of the
+published `EVALUATION_SNAPSHOT` used by the existing summary and JSON export.
+
+The **Overview** shows recent boardroom activity, answer results, and offline test coverage by
+component. **Run and review** holds the run controls and synthetic answer details.
+**Activity and reports** shows daily metrics, feedback counts, and the JSON download. An offline
+retrieval pass verifies the selected software tests. Live Oracle retrieval requires a separate check.
+
+**Needs attention** shows open flags and problem runs from recent history. Use **Compare runs**
+to compare automatic scores for matching scenarios in two saved runs. Cases without results in
+both runs are excluded. Imported answers may predate the run that imported them.

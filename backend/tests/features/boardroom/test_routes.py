@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 from decimal import Decimal
 
 import pytest
+import httpx
 from fastapi.testclient import TestClient
 
 from app.adapters.fake.counters import FakeCounters
@@ -12,6 +13,8 @@ from app.adapters.fake.database import FakeDatabase
 from app.adapters.fake.knowledge import FakeKnowledgeBase
 from app.adapters.fake.llm import FakeLLM
 from app.adapters.fake.redactor import FakeRedactor
+from app.adapters.kb_client.client import KbClient
+from app.core.logging import configure_logging
 from app.core.config import Settings
 from app.core.counters import get_counters
 from app.core.db import Databases, get_databases
@@ -110,6 +113,43 @@ def test_ask_searches_the_knowledge_base_when_it_is_set_up(client, fakes):
     assert response.status_code == 200
     assert '"step": "searching"' in response.text and "event: verdict" in response.text
     assert [(c.query, c.agent_role) for c in kb.calls] == [("Selling chai at college fests", "cmo")]
+
+
+def test_boardroom_trace_follows_the_kb_call_and_model_logs(client, fakes, capsys):
+    configure_logging("INFO", json_lines=True)
+    kb_traces = []
+
+    def reply(request):
+        kb_traces.append(request.headers["X-Disha-Trace-ID"])
+        return httpx.Response(200, json={"passages": [], "benchmarks": []})
+
+    http = httpx.AsyncClient(transport=httpx.MockTransport(reply), base_url="https://kb.test")
+    kb = KbClient("https://kb.test", "synthetic-key", 1, http)
+    client.app.dependency_overrides[get_knowledge] = lambda: kb
+    fakes.alpha.answers.extend([CONSENTED, CHAT_ROW, 1, BUSINESS_ROW])
+    fakes.sessions_db.answers.extend([
+        [], [], 1, {"message_id": "1" * 32, "seq": 1, "role": "founder",
+                    "content": "x", "created_at": WHEN},
+        1, {"message_id": "2" * 32, "seq": 2, "role": "board",
+            "content": "x", "created_at": WHEN},
+    ])
+    fakes.llm.answers.extend([
+        json.dumps({"executives": ["cmo"], "clarifying_question": None, "kb_query": "Test pricing"}),
+        json.dumps({"summary": "Test cautiously.", "points": [], "risks": [], "calculations": [],
+                    "questions_for_founder": [], "confidence": "low"}),
+        json.dumps({"verdict": "viable", "answer": "Start with a small trial.", "confidence": "low"}),
+    ])
+    result = client.post(URL, json={"question": "Private sample question."})
+    trace = result.headers["X-Request-ID"]
+    assert result.status_code == 200 and "event: verdict" in result.text
+    assert kb_traces == [trace]
+    log_text = capsys.readouterr().err
+    events = [json.loads(line) for line in log_text.splitlines() if line.startswith("{")]
+    relevant = [event for event in events if event["msg"] in {
+        "kb call", "model call completed", "board outcome",
+    }]
+    assert len(relevant) == 5 and all(event["trace_id"] == trace for event in relevant)
+    assert "Private sample question." not in log_text and "Start with a small trial." not in log_text
 
 
 def test_someone_elses_session_is_404_and_no_quota_is_used(client, fakes):
