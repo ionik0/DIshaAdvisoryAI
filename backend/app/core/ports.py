@@ -70,6 +70,14 @@ class Counters(ABC):
     """
 
     @abstractmethod
+    async def increment_metrics(self, values: dict[str, int], ttl: int) -> None:
+        """Add a bounded group of monitoring counters in one transaction."""
+
+    @abstractmethod
+    async def read_metrics(self, keys: list[str]) -> list[int]:
+        """Read monitoring counters in key order. Missing counts are zero."""
+
+    @abstractmethod
     async def add_one(self, key: str, expire_after_s: int) -> int:
         """Add 1 and return the new value. The key expires `expire_after_s` after first use."""
 

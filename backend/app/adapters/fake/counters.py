@@ -17,6 +17,16 @@ class FakeCounters(Counters):
         if not self.available:
             raise CountersUnavailableError("fake")
 
+    async def increment_metrics(self, values: dict[str, int], ttl: int) -> None:
+        self._check()
+        for key, value in values.items():
+            self.values[key] = self.values.get(key, 0) + value
+            self.expiry.setdefault(key, ttl)
+
+    async def read_metrics(self, keys: list[str]) -> list[int]:
+        self._check()
+        return [self.values.get(key, 0) for key in keys]
+
     async def add_one(self, key: str, expire_after_s: int) -> int:
         self._check()
         self.values[key] = self.values.get(key, 0) + 1

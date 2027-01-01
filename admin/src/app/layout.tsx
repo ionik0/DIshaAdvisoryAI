@@ -18,6 +18,7 @@ const LINKS = [
   { href: "/calls", label: "Calls" },
   { href: "/deletions", label: "Deletions" },
   { href: "/activity", label: "Activity" },
+  { href: "/evaluations", label: "AI evaluations" },
 ];
 
 export default function RootLayout({ children }: { children: ReactNode }) {
@@ -25,9 +26,9 @@ export default function RootLayout({ children }: { children: ReactNode }) {
     <html lang="en">
       <body>
         <AuthProvider>
-          <header className="sticky top-0 z-10 flex h-14 items-center gap-6 border-b bg-background px-6">
+          <header className="sticky top-0 z-10 flex flex-wrap items-center gap-x-6 gap-y-2 border-b bg-background px-6 py-3">
             <span className="eyebrow">Disha admin</span>
-            <nav className="flex gap-4 text-sm">
+            <nav className="order-last flex w-full flex-wrap gap-x-4 gap-y-1 text-sm lg:order-none lg:w-auto">
               {LINKS.map((link) => (
                 <Link key={link.href} href={link.href} className="hover:underline">
                   {link.label}

@@ -14,6 +14,10 @@ Rules:
 2. viable: it can work, with a plan in next_steps. viable_with_conditions: it can work only if the
    conditions are met. not_viable: a clear stop; give the reasons, and no next_steps.
 3. pivots only if the founder explicitly asks for other directions; otherwise [].
+   Missing inputs alone do not establish that an idea is not viable. Use
+   viable_with_conditions when feasibility depends on collecting those inputs, explicitly
+   state the uncertainty, and give the required validation steps. For a price cut, consider
+   both unit margins and customer demand, including a limited test before a broad rollout.
 4. Use only numbers that appear in the founder's message, the business details or the
    calculation results. Never work out a number yourself, except one simple step from two of
    those numbers (a total, a difference, a per-unit or percentage figure, or a monthly number

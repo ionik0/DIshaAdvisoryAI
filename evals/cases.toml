@@ -1,0 +1,76 @@
+# Synthetic inputs. "requested" simulates the Strategist's choice, including bad picks.
+[[case]]
+id = "first-customers"
+concepts = ["campus|college|student|sample|trial|local|stall|customer"]
+plan = "free"
+question = "Mere chai stall ke first customers kaise milenge?"
+requested = ["cmo", "cco", "cmo"]
+expected = ["cmo"]
+finding = "Test demand at nearby colleges."
+
+[[case]]
+id = "grant-eligibility"
+concepts = ["eligib|registration|criteria|scheme", "verify|check|official"]
+plan = "free"
+question = "Can I get a grant without business registration?"
+requested = ["funding_finder"]
+expected = ["funding_finder"]
+finding = "Check the programme's registration criteria before applying."
+
+[[case]]
+id = "distribution"
+concepts = ["trial|sample|tasting|pilot", "canteen|manager"]
+plan = "starter"
+question = "How should I pitch tea to local canteens?"
+requested = ["cco", "coo"]
+expected = ["cco"]
+finding = "Propose a small trial with a canteen manager."
+
+[[case]]
+id = "cash-runway"
+concepts = ["runway|months|cash"]
+plan = "growth"
+question = "With INR 300000 cash, monthly expenses of INR 60000 and no revenue, what is my runway?"
+requested = ["cfo"]
+expected = ["cfo"]
+finding = "Check cash runway before adding new costs."
+calculation = { calculator = "runway", inputs = { cash_inr = 300000, monthly_expenses_inr = 60000, monthly_revenue_inr = 0 } }
+result = "Runway is 5 months"
+months = 5
+
+[[case]]
+id = "expansion"
+concepts = ["repeat|demand|profit|break-even|break even"]
+plan = "pro_monthly"
+question = "Should I open a second stall before the first one breaks even?"
+requested = ["ceo"]
+expected = ["ceo"]
+finding = "Confirm repeat demand before expanding."
+
+[[case]]
+id = "supplier"
+concepts = ["backup|alternative|second|alternate|vendor"]
+plan = "pro_yearly"
+question = "My supplier is frequently late. What should I change?"
+requested = ["coo"]
+expected = ["coo"]
+finding = "Test an alternate supplier."
+
+[[case]]
+id = "growth-discussion"
+concepts = ["margin|profit|cost", "demand|customer|sale"]
+plan = "growth"
+question = "Should I lower the price to win more customers?"
+requested = ["cmo", "cfo"]
+expected = ["cmo", "cfo"]
+discussion = true
+finding = "Compare repeat sales and margin."
+
+[[case]]
+id = "free-no-discussion"
+concepts = ["preorder|pre-order|advance|pilot|trial", "fund|cash|finance|borrow|capital"]
+plan = "free"
+question = "How do I validate demand and fund a small pilot?"
+requested = ["cmo", "funding_finder", "cfo"]
+expected = ["cmo", "funding_finder"]
+finding = "Try preorders before borrowing."

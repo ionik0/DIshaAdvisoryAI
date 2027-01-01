@@ -9,9 +9,10 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, Path, Query
 
 from app.core.config import Settings, app_settings
+from app.core.counters import get_counters
 from app.core.db import Databases, get_databases
-from app.core.ports import AccountDirectory, KnowledgeBase, PaymentGateway
-from app.features.admin import service
+from app.core.ports import AccountDirectory, Counters, KnowledgeBase, PaymentGateway
+from app.features.admin import evaluations, service
 from app.features.admin.config import MAX_OFFSET, SEARCH_PATTERN
 from app.features.admin.models import (
     ActivityOut,
@@ -41,6 +42,13 @@ MaybeAccounts = Annotated[AccountDirectory | None, Depends(service.get_accounts_
 BusinessId = Annotated[str, Path(pattern=r"^[0-9a-f]{32}$")]
 Knowledge = Annotated[KnowledgeBase | None, Depends(get_knowledge)]
 AppSettings = Annotated[Settings, Depends(app_settings)]
+
+
+@router.get("/evaluations")
+async def evaluation_summary(
+    admin: Admin, settings: AppSettings, counters: Annotated[Counters, Depends(get_counters)],
+) -> evaluations.Dashboard:
+    return await evaluations.dashboard(settings, counters)
 
 
 @router.get("/overview")

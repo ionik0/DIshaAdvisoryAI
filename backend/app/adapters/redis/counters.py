@@ -25,6 +25,22 @@ class RedisCounters(Counters):
             decode_responses=True,
         )
 
+    async def increment_metrics(self, values: dict[str, int], ttl: int) -> None:
+        try:
+            async with self._client.pipeline(transaction=True) as pipe:
+                for key, value in values.items():
+                    pipe.incrby(key, value)
+                    pipe.expire(key, ttl, nx=True)
+                await pipe.execute()
+        except RedisError as exc:
+            raise CountersUnavailableError("redis") from exc
+
+    async def read_metrics(self, keys: list[str]) -> list[int]:
+        try:
+            return [int(value or 0) for value in await self._client.mget(keys)]
+        except (RedisError, ValueError) as exc:
+            raise CountersUnavailableError("redis") from exc
+
     async def add_one(self, key: str, expire_after_s: int) -> int:
         try:
             # One round trip: add 1, and set the expiry only if the key has none yet.

@@ -21,6 +21,7 @@ from fastapi import APIRouter, Depends, FastAPI
 from app.core.config import Settings, get_settings
 from app.core.container import (
     build_account_directory,
+    build_counters,
     build_knowledge_base,
     build_payment_gateway,
     build_token_verifier,
@@ -55,6 +56,7 @@ def create_admin_app(settings: Settings | None = None) -> FastAPI:
         try:
             yield
         finally:
+            await api.state.counters.close()
             await api.state.databases.close()
             if api.state.accounts is not None:
                 await api.state.accounts.close()
@@ -71,6 +73,7 @@ def create_admin_app(settings: Settings | None = None) -> FastAPI:
         lifespan=lifespan,
     )
     api.state.settings = settings
+    api.state.counters = build_counters(settings)
     api.state.databases = Databases({})  # none until startup opens them
     api.state.token_verifier = build_token_verifier(settings)
     api.state.accounts = None  # opened at startup

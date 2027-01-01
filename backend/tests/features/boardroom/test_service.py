@@ -299,6 +299,11 @@ async def test_busy_model_fails_fast_and_gives_the_quota_back(world):
                                     "detail": "The board is busy. Please try again in a minute."})
     assert world.refunded()
     assert world.counters.values.get("fair:k") == 0
+    await asyncio.sleep(0)
+    metrics = {k.split(":")[-1]: v for k, v in world.counters.values.items()
+               if k.startswith("eval:v1:")}
+    assert metrics["busy"] == metrics["failed"] == 1
+    assert metrics["tokens"] == 0
 
 
 @pytest.mark.parametrize(

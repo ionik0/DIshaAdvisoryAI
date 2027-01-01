@@ -1,5 +1,15 @@
 # admin
 
+## AI evaluations
+
+Open `/evaluations` after admin sign-in. Set `EVALUATION_SNAPSHOT` on the admin **API**
+to the report path described in [the evaluation guide](../evals/README.md).
+Production activity uses the same Redis instance and logical database as the founder API.
+Use separate environments for testing and production. Development without Redis shows
+monitoring as unconfigured. Report and monitoring failures are displayed independently.
+The JSON export includes the whole displayed data set, even with filters active.
+The browser never starts tests, calls a model or connects directly to Redis.
+
 The admin dashboard website, for the Disha team only. Next.js, with the same package versions as
 `frontend/` (docs/ANSWERS.md, rows 119-126). It only calls the admin backend
 (`backend/app/admin_main.py`) and never connects to a database.
