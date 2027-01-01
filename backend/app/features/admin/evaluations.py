@@ -1,6 +1,8 @@
 """Read only the explicitly configured summary. Never serve report files or answer text."""
 
 import asyncio
+import json
+import sqlite3
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Literal
@@ -9,6 +11,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationErro
 
 from app.core.config import Settings
 from app.core.ports import Counters
+from app.features.admin.evaluation_runs import store
 from app.features.monitoring.service import Day, history
 
 Count = Annotated[int, Field(ge=0, le=1000000, strict=True)]
@@ -21,6 +24,28 @@ class CaseResult(BaseModel):
     source: Literal["missing", "saved", "Groq record"]
 
 
+class ComponentChecks(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    passed: Count
+    failed: Count
+    skipped: Count
+    failed_checks: list[Annotated[str, Field(max_length=180)]] = Field(max_length=12)
+
+
+class OfflineRun(BaseModel):
+    generated: AwareDatetime
+    components: dict[Literal["specialists", "answers", "retrieval", "app"], ComponentChecks]
+
+
+class LiveRun(BaseModel):
+    generated: AwareDatetime
+    passed: Count
+    failed: Count
+    review: Count
+    total: Count
+    status: Literal["completed", "failed", "stopped", "interrupted"]
+
+
 class Snapshot(BaseModel):
     model_config = ConfigDict(extra="forbid")
     generated: AwareDatetime
@@ -30,6 +55,9 @@ class Snapshot(BaseModel):
     skipped: Count
     incomplete: bool
     cases: list[CaseResult] = Field(min_length=1, max_length=1000)
+    components: dict[Literal["specialists", "answers", "retrieval", "app"], ComponentChecks] = Field(
+        default_factory=dict
+    )
 
 
 class Dashboard(BaseModel):
@@ -38,6 +66,8 @@ class Dashboard(BaseModel):
     report_state: Literal["available", "missing", "invalid"]
     monitoring: Literal["available", "unconfigured", "unavailable"]
     days: list[Day]
+    offline_run: OfflineRun | None = None
+    live_run: LiveRun | None = None
 
 
 def read_snapshot(path: str) -> Snapshot:
@@ -51,6 +81,31 @@ def read_snapshot(path: str) -> Snapshot:
     return snapshot
 
 
+def latest_runs(path: str) -> tuple[OfflineRun | None, LiveRun | None]:
+    with store(Path(path).resolve()) as db:
+        row = db.execute("""
+            SELECT created, summary FROM runs
+            WHERE mode='offline' AND status IN ('completed','failed')
+            AND json_type(summary,'$.components')='object'
+            ORDER BY rowid DESC LIMIT 1
+        """).fetchone()
+        live = db.execute("""
+            SELECT id, created, total, status FROM runs
+            WHERE mode IN ('all','review') AND status IN ('completed','failed','stopped','interrupted')
+            AND complete > 0 ORDER BY rowid DESC LIMIT 1
+        """).fetchone()
+        scores = dict(db.execute(
+            "SELECT status, count(*) FROM results WHERE run=? GROUP BY status", (live["id"],)
+        ).fetchall()) if live is not None else {}
+    offline_report = OfflineRun(generated=datetime.fromtimestamp(row["created"], UTC),
+                               components=json.loads(row["summary"])["components"]) if row else None
+    live_report = LiveRun(generated=datetime.fromtimestamp(live["created"], UTC),
+                          passed=scores.get("pass", 0), failed=scores.get("fail", 0),
+                          review=scores.get("review", 0), total=live["total"],
+                          status=live["status"]) if live else None
+    return offline_report, live_report
+
+
 async def dashboard(settings: Settings, counters: Counters) -> Dashboard:
     result = Dashboard(checked=datetime.now(UTC), snapshot=None, report_state="missing",
                        monitoring="unconfigured", days=[])
@@ -62,6 +117,13 @@ async def dashboard(settings: Settings, counters: Counters) -> Dashboard:
             pass
         except (OSError, ValueError, ValidationError):
             result.report_state = "invalid"
+    if settings.evaluation_database:
+        try:
+            result.offline_run, result.live_run = await asyncio.to_thread(
+                latest_runs, settings.evaluation_database
+            )
+        except (sqlite3.Error, ValueError):
+            pass  # The published report and activity can still be displayed.
     if settings.redis_url.get_secret_value():
         days = await history(counters)
         result.monitoring = "available" if days is not None else "unavailable"

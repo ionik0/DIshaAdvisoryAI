@@ -14,6 +14,7 @@ from app.adapters.fake.counters import FakeCounters
 from app.adapters.fake.database import FakeDatabase
 from app.core.config import Settings
 from app.core.db import Databases, get_databases
+from app.core.logging import request_trace
 from app.core.security import SecurityMiddleware
 from app.main import create_app
 from tests.clerk_test_keys import auth_header
@@ -53,6 +54,21 @@ def test_each_request_gets_its_own_id(prod):
     first = prod.get("/api/health").headers["x-request-id"]
     second = prod.get("/api/health").headers["x-request-id"]
     assert len(first) == 32 and first != second
+
+
+def test_stream_inherits_server_trace_and_ignores_inbound_trace(prod):
+    async def stream():
+        yield request_trace.get()
+
+    @prod.app.get("/test-trace")
+    async def test_trace():
+        return StreamingResponse(stream())
+
+    supplied = "a" * 32
+    first = prod.get("/test-trace", headers={"X-Disha-Trace-ID": supplied})
+    second = prod.get("/test-trace")
+    assert first.text == first.headers["x-request-id"] != supplied
+    assert second.text == second.headers["x-request-id"] != first.text
 
 
 # --- body limits ----------------------------------------------------------------------------

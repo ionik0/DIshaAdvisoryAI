@@ -131,6 +131,19 @@ async def test_numbers_come_from_the_calculators():
     assert calc.result.value == 5  # 3,00,000 / 60,000 a month, computed in code
 
 
+async def test_placeholder_calculations_are_omitted_and_valid_ones_still_run():
+    llm = FakeLLM()
+    inputs = {"cash_inr": 300000, "monthly_expenses_inr": 60000, "monthly_revenue_inr": 0}
+    llm.answers.append(_answer(calculations=[
+        {"calculator": "runway", "inputs": {**inputs, "monthly_expenses_inr": "<expenses>"}},
+        {"calculator": "runway", "inputs": inputs},
+    ]))
+    result = await service.run_agent(llm, A.CMO, FREE, CONTEXT)
+    assert len(result.finding.calculations) == 1
+    [calculation] = result.calculations
+    assert calculation.result.value == 5
+
+
 async def test_bad_calculation_requests_become_notes_not_crashes():
     llm = FakeLLM()
     requests = [

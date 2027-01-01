@@ -136,6 +136,8 @@ class Settings(BaseSettings):
     # checks it on every request; the founders' API never reads it.
     admin_user_ids: list[str] = Field(default=[], max_length=20)
     evaluation_snapshot: str = ""  # optional local JSON summary on the admin host
+    evaluation_database: str = ""  # persistent SQLite file on the admin host
+    evaluation_free_groq_key: SecretStr = SecretStr("")  # dedicated key from a free-only account
 
     # Most businesses one founder may have, so one account can't fill the Alpha DB (API4).
     max_businesses_per_user: int = Field(default=20, ge=1, le=1000)

@@ -21,10 +21,11 @@ SUITES = {
         "features/plans", "features/quotas",
         "features/admin", "features/billing", "features/consent", "features/consultant",
         "features/privacy", "features/uploads", "features/usage", "adapters/test_counters.py",
+        "adapters/test_kb_client.py", "core/test_security.py",
     ],
     "kb": [
         "test_content.py", "test_quality.py", "test_eval_ask.py",
-        "features/retrieval", "features/ask",
+        "features/retrieval", "features/ask", "core/test_security.py",
     ],
 }
 

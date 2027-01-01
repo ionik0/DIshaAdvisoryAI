@@ -7,6 +7,7 @@ import sys
 from collections import Counter
 from datetime import UTC, datetime
 
+from component_checks import offline_components
 from quality import CATALOG, OUTPUTS, assess
 from run import HERE, REPORTS
 
@@ -21,6 +22,7 @@ def summary(report, revision):
         "failed": totals["fail"],
         "skipped": totals["untested"],
         "incomplete": bool(report["errors"] or not report["checks"]),
+        "components": offline_components(report["checks"]),
         "cases": [{k: row[k] for k in ("id", "status", "source")} for row in cases],
     }
 

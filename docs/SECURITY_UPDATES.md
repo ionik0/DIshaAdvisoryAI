@@ -3,6 +3,20 @@
 What has been done for security, in which file, and why. Newest first. Add to this file in the same change
 as any security work (CLAUDE.md rules 21-33). File paths are relative to `backend/app/` unless shown in full.
 
+## Request tracing across the boardroom and knowledge base
+
+The backend generates each request ID and uses it as a trace ID in model, retrieval and
+boardroom outcome logs. The KB keeps its own request ID for each call and adds the shared
+trace ID only after its existing signature and replay checks pass. The trace header is
+optional, checked for format and used only for logging. Retries reuse the trace ID and
+keep their existing signing and nonce behavior.
+
+To investigate a session, search both services' logs for the value from the backend's
+`X-Request-ID` response header, using the `trace_id` field. Model and retrieval logs
+include timings and outcomes. The new log entries omit prompts, answers, documents,
+credentials and provider error payloads. The boardroom tests also check that numbers
+found only in ordinary retrieved or uploaded text cannot bypass verdict validation.
+
 ## 2026-12-31 — Evaluation access and metrics
 
 Only the protected admin app exposes GET /api/admin/evaluations. The configured summary

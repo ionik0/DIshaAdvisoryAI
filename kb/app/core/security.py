@@ -16,6 +16,8 @@ import logging
 import time
 import uuid
 
+from app.core.logging import trace_state
+
 from fastapi import Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -65,6 +67,7 @@ class SecurityMiddleware:
 
         request_id = uuid.uuid4().hex
         scope.setdefault("state", {})["request_id"] = request_id
+        trace_token = trace_state.set(scope["state"])
         started = time.perf_counter()
         status = 500
         response_started = False
@@ -105,6 +108,7 @@ class SecurityMiddleware:
                     "ms": round((time.perf_counter() - started) * 1000, 1),
                 },
             )
+            trace_state.reset(trace_token)
 
     def _body_problem(self, scope: Scope) -> tuple[int, str] | None:
         """(status, message) if the body breaks the limits, else None."""

@@ -8,6 +8,7 @@ import httpx
 import pytest
 
 from app.adapters.kb_client.client import ASK_TIMEOUT_S, DOCUMENT_TIMEOUT_S, KbClient, sign
+from app.core.logging import request_trace
 from app.core.ports import (
     KbProfile,
     KnowledgeBaseBusyError,
@@ -42,6 +43,26 @@ def _client(handler) -> KbClient:
 
 async def _retrieve(kb: KbClient, role="cfo"):
     return await kb.retrieve("Typical margin for a tea stall?", role, "b" * 32, PROFILE, 3, True)
+
+
+async def test_trace_is_forwarded_on_retries_and_is_absent_outside_request():
+    sent = []
+
+    def handler(request):
+        sent.append(request)
+        return httpx.Response(503 if len(sent) == 1 else 200, json=OK)
+
+    kb = _client(handler)
+    token = request_trace.set("ab" * 16)
+    try:
+        await _retrieve(kb)
+    finally:
+        request_trace.reset(token)
+    await _retrieve(kb)
+    await kb.close()
+
+    assert [r.headers.get("x-disha-trace-id") for r in sent] == ["ab" * 16, "ab" * 16, None]
+    assert len({r.headers["x-nonce"] for r in sent}) == 3
 
 
 def _signature_ok(request: httpx.Request) -> bool:
